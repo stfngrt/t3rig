@@ -1,0 +1,35 @@
+# Alternative to running the resident self rig. Use a separate approval label.
+cwd: ../..
+tracker:
+  kind: github
+  repo: stfngrt/t3rig
+  states:
+    ready: tasks-ready
+    running: tasks-running
+    review: tasks-review
+    blocked: tasks-blocked
+    done: tasks-done
+default_workflow: change
+tasks:
+  implement:
+    provider: claude-code
+    mode: auto-accept-edits
+    skills: [agents/impl/skills/tdd/SKILL.md]
+    instructions: |
+      Read docs/development.md, the glossary and relevant ADRs. Implement this
+      issue in the worktree. Run the project's checks. Leave changes for review.
+  review:
+    provider: claude-code
+    skills: [agents/review/skills/code-review/SKILL.md]
+    instructions: |
+      Review the issue's changes including untracked files. Do not edit files.
+      Report findings on correctness, tests and docs in the reply.
+  coordinate:
+    provider: claude-code
+    instructions: |
+      Identify the child issues and their dependencies. Propose any missing
+      issues for human approval. Wait for linked children and verify the outcome.
+workflows:
+  change:
+    steps: [implement, review]
+    max_review_rounds: 2

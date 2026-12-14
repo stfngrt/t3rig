@@ -177,7 +177,7 @@ def _project_id(t3: T3, directory: Path) -> str:
     return max(holding, key=lambda p: len(p["workspaceRoot"]))["id"]
 
 
-def _archive_quietly(t3: T3, thread_id: str) -> None:
+def archive_quietly(t3: T3, thread_id: str) -> None:
     try:
         t3.archive(thread_id)
     except T3Error:
@@ -187,40 +187,64 @@ def _archive_quietly(t3: T3, thread_id: str) -> None:
 def _launch(
     t3: T3, seat: Seat, title: str, workspace: dict[str, Any] | None = None
 ) -> dict[str, Any]:
-    """Launch idle and check T3 applied the settings. Returns the thread, waiting for its brief."""
+    return launch_checked(
+        t3,
+        title,
+        workspace,
+        seat.cwd,
+        seat.seat_id,
+        seat.runtime,
+        seat.runtime_mode,
+        seat.model,
+        seat.effort,
+    )
+
+
+def launch_checked(
+    t3: T3,
+    title: str,
+    workspace: dict[str, Any] | None,
+    cwd: Path,
+    name: str,
+    runtime: str,
+    mode: str | None,
+    model: str | None,
+    effort: str | None = None,
+) -> dict[str, Any]:
+    """Launch an idle thread and verify its settings before giving it work."""
     arguments: dict[str, Any] = {
-        "projectId": _project_id(t3, seat.cwd),
+        "projectId": _project_id(t3, cwd),
         "title": title,
         **({"workspaceStrategy": workspace} if workspace else {}),
     }
-    option = EFFORT_OPTIONS[seat.runtime]
-    if seat.runtime_mode:
-        arguments["runtimeMode"] = seat.runtime_mode
-    if seat.model:
+    option = EFFORT_OPTIONS[runtime]
+    if mode:
+        arguments["runtimeMode"] = mode
+    if model:
         arguments["modelSelection"] = {
-            "instanceId": PROVIDERS[seat.runtime],
-            "model": seat.model,
-            **({"options": {option: seat.effort}} if seat.effort else {}),
+            "instanceId": PROVIDERS[runtime],
+            "model": model,
+            **({"options": {option: effort}} if effort else {}),
         }
     launched = t3.launch(**arguments)
     thread_id = launched["threadId"]
     thread = t3.show_thread(thread_id, messages=0).get("thread", {})
     applied_options = launched.get("modelSelection", {}).get("options") or []
     checks = [
-        ("mode", seat.runtime_mode, thread.get("runtimeMode")),
-        ("provider", PROVIDERS[seat.runtime], thread.get("providerInstanceId")),
-        ("model", seat.model, thread.get("model")),
+        ("mode", mode, thread.get("runtimeMode")),
+        ("provider", PROVIDERS[runtime], thread.get("providerInstanceId")),
+        ("model", model, thread.get("model")),
         (
             "effort",
-            seat.effort,
+            effort,
             next((o.get("value") for o in applied_options if o.get("id") == option), None),
         ),
     ]
-    for name, wanted, actual in checks:
+    for setting, wanted, actual in checks:
         if wanted is not None and wanted != actual:
-            _archive_quietly(t3, thread_id)
+            archive_quietly(t3, thread_id)
             raise RigError(
-                f"{seat.seat_id}: wanted {name} {wanted}, but T3 applied {actual}; "
+                f"{name}: wanted {setting} {wanted}, but T3 applied {actual}; "
                 "archived the thread before it started"
             )
     return {**thread, "threadId": thread_id}
@@ -248,7 +272,7 @@ def _check_started(seat: Seat, title: str, thread: dict[str, Any] | None) -> str
     return f"started {thread['threadId']} ({thread.get('runtimeMode', 'unknown mode')})"
 
 
-def _wait_for_worktree(
+def wait_for_worktree(
     t3: T3, thread_id: str, sleep: Callable[[float], None], wait_seconds: float
 ) -> str | None:
     """The thread's worktree path. T3 checks the worktree out after the launch returns."""
@@ -278,11 +302,11 @@ def _start_in_worktree(
     else:
         workspace = new_worktree(seat.cwd, branch)
     thread = _launch(t3, seat, title, workspace)
-    path = thread.get("worktreePath") or _wait_for_worktree(
+    path = thread.get("worktreePath") or wait_for_worktree(
         t3, thread["threadId"], sleep, wait_seconds
     )
     if not path:  # T3 gives no error when the branch exists already.
-        _archive_quietly(t3, thread["threadId"])
+        archive_quietly(t3, thread["threadId"])
         raise RigError(
             f"{seat.seat_id}: T3 started the thread without a worktree for {branch}, so it was "
             f"archived. If {branch} exists without a worktree, add one with "
@@ -291,7 +315,7 @@ def _start_in_worktree(
     folder = seat_folder(seat.cwd, Path(path))
     plan = plan_worktree_skills(rig, seat, folder)
     if plan.errors:
-        _archive_quietly(t3, thread["threadId"])
+        archive_quietly(t3, thread["threadId"])
         raise RigError("\n".join(plan.errors))
     apply_skills(plan)
     t3.send(thread["threadId"], seat_brief(rig, seat, task, folder))

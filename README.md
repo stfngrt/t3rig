@@ -2,12 +2,9 @@
 
 # t3rig
 
-Run [OpenRig](https://github.com/mvschwarz/openrig)-compatible `rig.yaml` files on
-[T3 Code](https://t3.codes), with every seat as a T3 thread. There is no tmux and no daemon:
-`t3rig run` starts a thread per seat and keeps the rig going, pinging a seat's dispatcher when work
-finishes and serving a status page; `send`, `log` and `ps` talk to the seats.
-
-Status: early, simple version. It has been run on a two-seat Claude rig.
+Run GitLab or GitHub issues as tasks in [T3 Code](https://t3.codes). Each workflow step gets
+a fresh agent thread. Implementation and review share an issue worktree. A coordinator is
+optional. Existing [OpenRig](https://github.com/mvschwarz/openrig) seat configurations still run.
 
 **Documentation: <https://stfngrt.github.io/t3rig/>**
 
@@ -23,7 +20,19 @@ uv run t3rig --version
 
 Once t3rig is on PyPI, `uv tool install 't3rig[serve]'` will install it as a command instead.
 
-## Quick start
+## Board tasks
+
+Copy [the example](examples/tasks/project.yaml) to your project, configure the tracker and
+follow the [board setup](docs/tasks.md). With this repository's example you can validate locally:
+
+```sh
+uv run t3rig tasks examples/tasks/project.yaml --check
+```
+
+With a configured project, run `t3rig tasks tasks.yaml --preview` to inspect the queue and
+`t3rig tasks tasks.yaml` to process approved work.
+
+## OpenRig quick start
 
 ```sh
 uv run t3rig validate examples/two-seat/rig.yaml   # check the spec; starts nothing

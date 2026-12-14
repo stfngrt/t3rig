@@ -30,7 +30,7 @@ class Tracker(Protocol):
     def comments(self, number: int) -> list[str]: ...  # Bodies, oldest first.
 
 
-def _run_json(command: list[str]) -> Any:
+def _run_json(command: list[str], *, json_output: bool = True) -> Any:
     try:
         result = subprocess.run(
             command, capture_output=True, text=True, timeout=TIMEOUT_SECONDS, check=False
@@ -43,7 +43,7 @@ def _run_json(command: list[str]) -> Any:
         detail = result.stderr.strip() or result.stdout.strip()
         raise TrackerError(f"`{' '.join(command[:3])}` exited {result.returncode}: {detail}")
     try:
-        return json.loads(result.stdout)
+        return json.loads(result.stdout) if json_output else result.stdout
     except ValueError as error:
         raise TrackerError(f"`{' '.join(command[:3])}` didn't return JSON") from error
 

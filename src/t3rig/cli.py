@@ -1,10 +1,11 @@
-"""Run OpenRig-compatible rig specs as T3 Code threads."""
+"""Run board tasks or OpenRig seats as T3 Code threads."""
 
 import argparse
 import json
 import sys
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from pathlib import Path
 
 from t3rig import __version__
 from t3rig.mcp import ACCESS_LEVELS, login
@@ -23,7 +24,10 @@ from t3rig.rig import (
 from t3rig.skills import apply_skills, plan_skills
 from t3rig.spec import Rig, SpecError, load_rig
 from t3rig.t3 import T3Cli, T3Error
+from t3rig.task_spec import load_project
+from t3rig.tasks import preview, schedule
 from t3rig.threads import T3, T3Code
+from t3rig.tracker import TrackerError
 from t3rig.watch import dispatchers, last_check, watch, watch_holder, watch_running
 
 
@@ -31,6 +35,18 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="t3rig", description=__doc__)
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     commands = parser.add_subparsers(dest="command", required=True)
+
+    tasks = commands.add_parser("tasks", help="Run board workflows with fresh T3 threads.")
+    tasks.add_argument("project", type=Path, help="path to a task project YAML file")
+    action = tasks.add_mutually_exclusive_group()
+    action.add_argument(
+        "--check", action="store_true", help="validate locally without starting work"
+    )
+    action.add_argument(
+        "--preview", action="store_true", help="read the board without writing or starting tasks"
+    )
+    action.add_argument("--once", action="store_true", help="run one scheduler poll")
+    tasks.add_argument("--interval", type=int, default=30, help="seconds between polls")
 
     validate_parser = commands.add_parser("validate", help="Check that t3rig can run a rig spec.")
     validate_parser.add_argument("rig", help="path to rig.yaml")
@@ -295,6 +311,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "login":
             _login(args.access)
             return 0
+        if args.command == "tasks":
+            project = load_project(args.project)
+            if args.interval < 1:
+                raise RigError("interval must be positive")
+            if args.check:
+                print(f"Valid task project for {project.tracker.kind} {project.tracker.repo}")
+            elif args.preview:
+                preview(project)
+            else:
+                schedule(project, t3, args.once, args.interval)
+            return 0
         rig = load_rig(args.rig)
         if args.command == "validate":
             _validate(rig)
@@ -337,7 +364,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         for problem in error.errors:
             print(f"error: {problem}", file=sys.stderr)
         return 1
-    except (RigError, T3Error) as error:
+    except (RigError, T3Error, TrackerError, OSError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
     return 0

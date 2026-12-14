@@ -1,5 +1,5 @@
 ---
-description: Run OpenRig-compatible rig.yaml files on T3 Code, with every seat as a T3 thread.
+description: Run GitLab and GitHub tasks or OpenRig seats in T3 Code.
 ---
 
 # t3rig
@@ -8,11 +8,11 @@ description: Run OpenRig-compatible rig.yaml files on T3 Code, with every seat a
 <div class="hero">
   <img src="_static/icon.svg" alt="">
   <h1>t3rig</h1>
-  <p class="tagline">Run OpenRig-compatible <code>rig.yaml</code> files on T3 Code, with every seat as a T3 thread. No tmux, no daemon.</p>
+  <p class="tagline">Run GitLab and GitHub tasks or OpenRig seats in T3 Code.</p>
 </div>
 ```
 
-```{button-link} getting-started.html
+```{button-link} tasks.html
 :color: primary
 :class: sd-mr-2
 Get started
@@ -24,7 +24,7 @@ Get started
 View on GitHub
 ```
 
-Status: early, simple version. It has been run on a two-seat Claude rig.
+Start with {doc}`tasks` for board workflows or {doc}`getting-started` for OpenRig seats.
 
 ::::{grid} 1 1 2 3
 :gutter: 3
@@ -80,6 +80,7 @@ Built from the argument parser itself, so it can't drift from the tool.
 :hidden:
 :caption: Guide
 
+tasks
 getting-started
 rig-specs
 permissions

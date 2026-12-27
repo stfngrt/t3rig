@@ -37,7 +37,7 @@ html_theme_options = {
     "source_directory": "docs/",
 }
 
-ogp_site_url = "https://stfngrt.github.io/t3rig/"
+ogp_site_url = "https://stfngrt.gitlab.io/t3rig/"
 ogp_site_name = "t3rig"
-ogp_image = "https://stfngrt.github.io/t3rig/_static/icon.svg"
+ogp_image = "https://stfngrt.gitlab.io/t3rig/_static/icon.svg"
 ogp_description_length = 200

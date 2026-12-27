@@ -18,7 +18,7 @@ uv run sphinx-build -W -b html docs docs/_build/html
 ```
 
 Warnings fail the build. The CLI reference is generated from `t3rig.cli.build_parser`, so it needs
-no manual updates. The site is deployed to GitHub Pages from `main`.
+no manual updates. The site is deployed to GitLab Pages (<https://stfngrt.gitlab.io/t3rig/>) from `main`.
 
 ## Releasing
 

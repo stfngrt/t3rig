@@ -26,7 +26,7 @@ workflows:
 tasks:
   spec:
     provider: claude-code
-    model: claude-opus-5-5
+    model: claude-opus-5-6
     effort: medium
     mode: auto
     writes_spec: true
@@ -59,7 +59,7 @@ tasks:
       pieces of work, say so and end with T3RIG BLOCKED, suggesting workflow::plan.
   challenge:
     provider: claude-code
-    model: claude-opus-5-5
+    model: claude-opus-5-6
     effort: medium
     mode: auto
     returns_to: spec
@@ -75,7 +75,7 @@ tasks:
       builder would get it right, pass it.
   implement:
     provider: claude-code
-    model: claude-opus-5-5
+    model: claude-opus-5-6
     effort: medium
     mode: auto
     instructions: |
@@ -88,7 +88,7 @@ tasks:
       you couldn't check.
   review:
     provider: claude-code
-    model: claude-opus-5-5
+    model: claude-opus-5-6
     effort: medium
     mode: auto
     returns_to: implement
@@ -100,7 +100,7 @@ tasks:
       check only the fixes and what they broke.
   plan:
     provider: claude-code
-    model: claude-opus-5-5
+    model: claude-opus-5-6
     effort: medium
     mode: auto
     waits: true
@@ -113,13 +113,13 @@ tasks:
       When they're all done, check the combined result against the goal and report.
   paper:                        # Writes `t3rig paper`.
     provider: claude-code
-    model: claude-opus-5-5
+    model: claude-opus-5-6
     effort: medium
     mode: auto
     instructions: You are the editor of this project's daily paper.
   research:
     provider: claude-code
-    model: claude-opus-5-5
+    model: claude-opus-5-6
     effort: medium
     mode: auto
     instructions: |

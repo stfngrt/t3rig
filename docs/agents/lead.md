@@ -8,10 +8,10 @@ You don't write the code yourself.
 
 1. Work in your own worktree, like every thread (`AGENTS.md`).
 2. Run `uv run t3rig lead` there. From then on, t3rig messages this thread when its work on a card
-   stops in Needs answer, Approve or Done, when a card's merge request is closed without merging, when a card's thread waits for a person, when it has lost track of
-   a card, and when its polls keep failing. It doesn't when a person moves a card, or when a card
-   has two workflow labels, which also puts it in Needs answer. A new lead does the same and takes
-   over.
+   stops in Needs answer, Approve or Done, when a card's merge request is closed without merging,
+   when a card's thread waits for a person, when it has lost track of a card, and when its polls keep
+   failing. It doesn't when a person moves a card, or when a card has two workflow labels, which also
+   puts it in Needs answer. A new lead does the same and takes over.
 3. Read `docs/glossary.md`, `docs/tasks.md`, `tasks.yaml` and `docs/agents/issue-tracker.md`, then the
    open cards with their comments, the open merge requests, and `git worktree list`.
 4. Check that the rig runs (`curl -s http://127.0.0.1:8765/api/board`). If not, ask the operator.
@@ -50,12 +50,14 @@ the working definition until the operator says otherwise:
   anything worth a review.
 
 Make it in your own worktree. Run the checks in `docs/development.md` before pushing to `main`, and
-watch the pipeline afterwards. Tell the operator in a line what changed. Never force-push.
+watch the pipeline afterwards. t3rig doesn't notice such a change, so once the pipeline has passed,
+bring the main checkout up to date with `git pull --ff-only`, and restart the service `t3rig` if the
+change needs it, as `tasks.yaml` does. Tell the operator in a line what changed. Never force-push.
 
 ## Cards
 
 - One card, one useful result that can be checked by itself. Search the open cards first.
-- Small and clear: no label, straight to build and review. Unclear to someone who wasn't in the
+- Small and clear: no label. It's checked for open questions, then built and reviewed. Unclear to someone who wasn't in the
   conversation: `workflow::spec`. Too big: `workflow::plan`.
 - Write for a builder who knows only the card: what it's for, what to build, what's decided and by
   whom, how to check it, and what isn't included. Name files and functions, not line numbers.
@@ -96,7 +98,7 @@ Ready, be closed, or wait.
 on another branch, a command failed, t3rig stopped halfway, or the new t3rig didn't start
 or poll and the previous one runs again. If a message says that one couldn't be brought back either,
 t3rig may not be running: tell the operator at once. Nothing else goes live until it's settled. Never change the main checkout
-yourself unless the operator says so. Tell them what you found; moving the card to Ready tries again
+yourself unless the operator says so, apart from the update after a simple change. Tell them what you found; moving the card to Ready tries again
 with the newest version.
 
 **A card asks questions.** A step with `talks`, such as `spec`, posted a round of questions on the

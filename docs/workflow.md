@@ -15,8 +15,8 @@ agent's questions in T3 brings it back. So does moving it to Ready, after commen
 if there's something to answer.
 
 The overview shows this repository, which has merge requests and going live switched on. Without
-them, a card ends at Done after its last step, with the changes uncommitted in its worktree. A workflow without a {term}`check` skips In review.
-Other projects can name the columns differently.
+them, a card ends at Done after its last step, with the changes uncommitted in its worktree. A
+workflow without a {term}`check` skips In review. Other projects can name the columns differently.
 
 ## 1. A card gets in
 

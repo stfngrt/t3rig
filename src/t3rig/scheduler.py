@@ -28,6 +28,7 @@ from t3rig.worktrees import card_branch, find_worktree, new_worktree, task_folde
 MAX_REPLY = 12000  # Characters of an agent's reply that go on the card.
 ORIGINAL = "<!-- t3rig: original request -->"  # In a description: what a person wrote is below.
 HANDOVER = "<!-- t3rig: approved work starts here -->"  # In a comment: older ones are settled.
+QUESTIONS = "<!-- t3rig: question round -->"  # In a comment: the answers are the ones after it.
 
 
 def state_file(project: Project) -> Path:
@@ -62,6 +63,17 @@ def open_comments(comments: list[str]) -> list[str]:
     return comments[last + 1 :]
 
 
+def answers(comments: list[str]) -> list[str]:
+    """The comments since the last question round was posted."""
+    last = max((i for i, text in enumerate(comments) if QUESTIONS in text), default=-1)
+    return comments[last + 1 :]
+
+
+def unmarked(text: str) -> str:
+    """An agent's reply without t3rig's markers: only t3rig places them."""
+    return text.replace(HANDOVER, "").replace(QUESTIONS, "")
+
+
 def rules(project: Project) -> str:
     """The project's AGENTS.md, given to every thread. It's read from the project's own checkout, so
     a task can't change its own rules, and agents that don't look for the file get it too."""
@@ -94,12 +106,20 @@ def prompt(
         "merge, close, or approve work. Report your result and checks in your final reply. "
         + (
             "Your reply becomes the issue's description, from its first ## heading to the line "
-            "before the last. Write only the spec, unless you are blocked. "
+            "before the last. Write only the spec, unless you are "
+            + ("blocked or asking. " if template.talks else "blocked. ")
             if template.writes_spec
             else "It will be posted on the issue. "
         )
         + "End with exactly one of these lines, on its own and "
-        "without the explanation in brackets:\n" + "\n".join(endings),
+        "without the explanation in brackets:\n"
+        + "\n".join(endings)
+        + (
+            "\n\nTo ask the operator questions instead, end your turn with them and none of "
+            "these lines. Their answers come back in this thread."
+            if template.talks
+            else ""
+        ),
         f"{card.url}\n{card.title}\n{card.body}",
         *comments,
     ]
@@ -216,6 +236,7 @@ class Scheduler:
 
     def publish(self, card: Card, run: dict) -> None:
         target = run["target"]
+        talking = run.get("talking")  # The conversation goes on, in the same thread.
         if "spec" in run:
             body = with_spec(card.body, run["spec"])
             self.board.update(card, body=body)
@@ -226,7 +247,8 @@ class Scheduler:
             self.board.comment(card.id, run["summary"])
             run.pop("summary")
             self.save()
-        self.retire(run)
+        if not talking:
+            self.retire(run)
         if then := run.get("then"):
             old = run["choice"] if run["choice"] in card.labels else None
             self.board.update(card, add=then, remove=old)
@@ -236,11 +258,12 @@ class Scheduler:
             self.save()
         if card.state != target:
             self.move(card, target)
-        if target in {"blocked", "done"}:
+        if target in {"blocked", "done"} and not talking:
             del self.runs[card.id]
         else:
             run["state"] = target
             del run["target"]
+            run.pop("talking", None)
         self.save()
         self.out(f"{card.ref} → {target}")
         if target in {"blocked", "done"}:
@@ -308,21 +331,72 @@ class Scheduler:
             self.asking.add(card.id)
             return
         self.asking.discard(card.id)
+        if run["state"] == "blocked":  # A conversation waits for the operator.
+            if card.state == "ready":
+                self.answer(card, run, flow, is_busy(thread))
+            elif is_busy(thread):
+                self.carry_on(card, run, flow)  # Answered in T3.
+                return
         if is_busy(thread):
             return
         message = (detail.get("messages") or [{}])[-1]
+        turn = message.get("runId") or thread.get("latestRunId")
+        if "asked" in run and turn == run["asked"]:
+            return  # Still the round that was posted.
         text = (message.get("text") or "").strip() if message.get("role") == "assistant" else ""
         outcome = text.splitlines()[-1] if text and thread.get("status") == "completed" else ""
-        self.settle(card, run, flow, text, outcome, thread.get("status"))
+        self.settle(card, run, flow, text, outcome, thread.get("status"), turn)
+
+    def carry_on(self, card: Card, run: dict, flow: Workflow) -> None:
+        """Back to the step's own column, while the agent works on an answer."""
+        run.update(target=self.project.column(flow.steps[run["step"]]), talking=True)
+        self.save()
+        self.publish(card, run)
+
+    def answer(self, card: Card, run: dict, flow: Workflow, busy: bool) -> None:
+        """The card was moved to Ready: pass its new comments on to the conversation. Without
+        any, the agent goes with its recommended answers, unless it's already working on an
+        answer given in T3."""
+        given = answers(self.board.comments(card.id))
+        if given:
+            self.t3.send(run["thread"], "The answers, from the card:\n\n" + "\n\n".join(given))
+        elif not busy:
+            self.t3.send(
+                run["thread"],
+                "The card was moved to Ready without a comment: go with your recommended answers.",
+            )
+        self.carry_on(card, run, flow)
+
+    def ask(self, card: Card, run: dict, text: str, turn: str | None) -> None:
+        """Post a round of questions on the card, and wait for the operator's answer."""
+        if not turn:
+            raise TaskError("T3 didn't say which turn the reply is from")
+        ready = self.project.tracker.states["ready"]
+        summary = (
+            f"t3rig · {run['steps'][run['step']]} · questions\n\n"
+            f"{QUESTIONS}\n{unmarked(text)[:MAX_REPLY]}\n\n**Your answer is needed.** Reply in "
+            f"{run.get('link') or run['thread']}, or comment here and move this card to {ready}. "
+            f"Moving it to {ready} without a comment accepts the recommended answers."
+        )
+        run.update(asked=turn, target="blocked", summary=summary, talking=True)
+        self.save()
+        self.publish(card, run)
 
     def settle(
-        self, card: Card, run: dict, flow: Workflow, text: str, outcome: str, status: str | None
+        self,
+        card: Card,
+        run: dict,
+        flow: Workflow,
+        text: str,
+        outcome: str,
+        status: str | None,
+        turn: str | None = None,
     ) -> None:
         """Move the card on from a finished step, by the last line of its reply."""
         step = run["step"]
         template = self.project.tasks[flow.steps[step]]
         summary = f"t3rig · {template.name} · round {run['round']}\n\n{text[:MAX_REPLY]}"
-        summary = summary.replace(HANDOVER, "")  # Only t3rig says what's settled.
+        summary = unmarked(summary)  # Only t3rig says what's settled.
         if outcome == "T3RIG DONE":
             if template.writes_spec:
                 spec = text.removesuffix(outcome).strip()
@@ -348,6 +422,9 @@ class Scheduler:
             self.record(card.id, run, "waiting", text)
             run["children"] = children
         else:
+            if outcome != "T3RIG BLOCKED" and template.talks and text and status == "completed":
+                self.ask(card, run, text, turn)
+                return
             if outcome != "T3RIG BLOCKED":
                 note = f"No valid result ({status}). Check {run.get('link') or run['thread']}."
                 summary, text = f"{summary}\n\n{note}", f"{text}\n\n{note}".strip()
@@ -455,7 +532,10 @@ class Scheduler:
             if card is None and not run.get("missing"):
                 run["missing"] = True  # Paging can skip a card that moved. Look once more.
                 self.save()
-            elif card is None or card.state not in {run["state"], run.get("target", run["state"])}:
+            elif card is None or (
+                card.state not in {run["state"], run.get("target", run["state"])}
+                and not (card.state == "ready" and run["state"] == "blocked")  # An answer.
+            ):
                 attempt(self.withdraw, card_id, run)
             else:
                 run.pop("missing", None)
@@ -469,7 +549,10 @@ class Scheduler:
             raise errors[0]
 
     def full(self) -> bool:
-        return sum("children" not in run for run in self.runs.values()) >= self.project.parallel
+        """Whether no more cards may start. Runs that wait for other cards or for the operator
+        don't count."""
+        working = [r for r in self.runs.values() if "children" not in r and r["state"] != "blocked"]
+        return len(working) >= self.project.parallel
 
 
 def preview(project: Project, board: Board) -> list[str]:

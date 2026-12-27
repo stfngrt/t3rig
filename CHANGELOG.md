@@ -18,6 +18,8 @@ the version is 0.x, a minor version can change behaviour.
   archive. Write it from the page, every day at a set time, or with `t3rig paper`.
 - **Work the board from t3rig's own page:** drag cards, choose workflows and approve specs
   ([ADR 0012](docs/adr/0012-the-pages-can-change-the-board.md)).
+- **`talks`:** a step can ask the operator questions in rounds, in one thread, answered in T3 or on
+  the card. This repository's `spec` step uses it ([ADR 0011](docs/adr/0011-the-description-is-the-spec.md)).
 - **`lead`** makes a T3 thread the project's lead. t3rig messages it when a card stops or is done.
 - **`AGENTS.md`** from the project's checkout is given to every thread.
 - On GitLab, cards are taken in board order, agents don't see internal notes, and replies can't run

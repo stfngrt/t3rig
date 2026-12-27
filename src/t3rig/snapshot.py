@@ -28,6 +28,7 @@ def snapshot(scheduler: Scheduler) -> dict[str, Any]:
             {"task": r["task"], "round": r["round"], "result": r["result"], "link": r["link"]}
             for r in records
         ]
+        talking = bool(run) and run["state"] == "blocked"  # Its agent waits for an answer.
         finished = bool(records) and run is None and records[-1]["result"] == "done"
         working, upcoming = False, []
         if run:
@@ -58,11 +59,12 @@ def snapshot(scheduler: Scheduler) -> dict[str, Any]:
             ),
             "started_here": run is not None,
             "needs_input": card.id in scheduler.asking,
+            "talking": talking and card.state == "blocked",
             "waiting_for": [card_ref(str(n)) for n in (run or {}).get("children", [])],
             "started": (run or {}).get("started"),
             "to_approve": card.state == "blocked" and finished,
             "reason": records[-1]["text"]
-            if records and card.state == "blocked" and not finished
+            if records and card.state == "blocked" and not finished and not talking
             else "",
             "unknown": run is None and card.state in {"running", "review"},
         }
@@ -79,6 +81,8 @@ def need(card: dict[str, Any], state: str | None) -> str:
     """What a card needs from the person, or nothing."""
     if card["needs_input"]:
         return "Its agent asks something in T3"
+    if card["talking"]:
+        return "Its agent asks you something: answer in its thread, or on the card"
     if card["to_approve"]:
         return "Its spec is ready: read it, then approve it"
     if state == "blocked":

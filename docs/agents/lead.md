@@ -53,4 +53,10 @@ better card, not another try.
    with `Closes #<n>`. Tell the operator what it does, what you checked and what you couldn't.
 4. Once they've had it merged, remove the card's worktree if nothing in it is uncommitted.
 
+**A card asks questions.** A step with `talks`, such as `spec`, posted a round of questions on the
+card and waits in Needs answer, with its thread still open. Only the operator answers it. Pass the
+questions on, with your view where it helps. When they answer, either point them to the thread, or
+comment with their answer and move the card to Ready. Move it to Ready without a comment only when
+they've said yes to the recommended answers: that's what it means to the agent.
+
 A permission prompt in a card's thread is always the operator's to answer. Point them to it.

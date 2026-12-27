@@ -77,8 +77,11 @@ sizes of work to copy from:
 
 With `workflow::spec`:
 
-1. **spec** reads the code and the card. Questions only you can answer come as one list, and the card
-   waits in Needs answer. Answer in a comment and move it back to Ready.
+1. **spec** reads the code and the card, and asks you what only you can decide, in
+   {term}`question rounds <question round>`. Each round is posted on the card, which waits in Needs
+   answer with the thread still open. Answer in the thread, or in a comment and move the card to
+   Ready. Moving it to Ready without a comment accepts the recommended answers. Rounds go on until
+   it has agreed with you how the result will be tested, and written the spec.
 2. The spec replaces the card's description, with your original text kept word for word at the end.
 3. **challenge** sees only the description, as a builder will, and sends the spec back if a builder
    would have to guess.
@@ -130,6 +133,7 @@ Each entry in `tasks` takes:
 | `writes_spec: true` | Its reply, from the first `##` heading on, replaces the card's description, above the original text |
 | `comments: false` | It sees only the description, not the comments |
 | `waits: true` | Lets it pause until other cards are done |
+| `talks: true` | A reply without an ending line is a {term}`question round`: see below |
 
 A workflow has `steps`, and `max_review_rounds` (default 2): how often its checks may be run before a
 card that still needs changes is blocked. With `then`, a finished card isn't Done: it waits for your
@@ -146,10 +150,27 @@ The last line of an agent's reply decides what happens. t3rig tells the agent wh
 | `T3RIG BLOCKED` | The card needs you |
 | `T3RIG WAIT #12 #13` | A `waits` task pauses, and continues in a new thread when those cards are in Done. Keep them open until then |
 
-Anything else, or a failed run, blocks the card. Replies are posted on the card (up to 12,000
-characters), so use a project where that's fine. On GitLab, internal notes aren't shown to agents,
-and lines in a reply that GitLab would run as [quick
+Anything else, or a failed run, blocks the card, except for a task with `talks`.
+
+Replies are posted on the card (up to 12,000 characters), so use a project where that's fine. On
+GitLab, internal notes aren't shown to agents, and lines in a reply that GitLab would run as [quick
 actions](https://docs.gitlab.com/user/project/quick_actions/) are escaped.
+
+### Questions
+
+For a task with `talks: true`, a turn that completes without an ending line is a {term}`question
+round`. Its thread stays open. t3rig posts the questions on the card with the thread's link, moves
+the card to Needs answer, and tells the lead. Answer either way:
+
+- **In T3,** by replying in the thread. While the agent works on it, the card is back in its column.
+- **On the card,** by commenting and moving it to Ready, here or on t3rig's board page. t3rig sends
+  the comments made since the questions to the same thread. Without a comment, it tells the agent to
+  go with its recommended answers, unless the agent is already working on an answer from T3.
+
+This repeats until the agent ends with a line from the table. A conversation waiting for you doesn't
+count towards `max_parallel`, and an answered one carries on at once. The history gets one line when
+the step ends. A failed or empty turn still blocks the card, and so does `T3RIG BLOCKED`. Closing the
+card or moving it to another column stops it.
 
 ## The pages
 

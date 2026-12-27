@@ -30,6 +30,7 @@ TASK_KEYS = {
     "waits",
     "writes_spec",
     "comments",
+    "talks",
 }
 
 
@@ -46,6 +47,7 @@ class Template:
     waits: bool = False  # Can pause until other cards are done.
     writes_spec: bool = False  # Its reply becomes the card's description.
     comments: bool = True  # Whether it sees the card's comments, or only the description.
+    talks: bool = False  # A reply without an ending line asks the operator, in the same thread.
 
 
 @dataclass(frozen=True)
@@ -159,7 +161,7 @@ def load_project(path: Path) -> Project:
         if effort and not model:
             raise TaskError(f"{name}: effort needs a model")
         returns_to = string(task["returns_to"], "returns_to") if "returns_to" in task else None
-        flags = {"waits": False, "writes_spec": False, "comments": True}
+        flags = {"waits": False, "writes_spec": False, "comments": True, "talks": False}
         flags = {key: task.get(key, default) for key, default in flags.items()}
         if any(not isinstance(value, bool) for value in flags.values()):
             raise TaskError(f"{name}: {', '.join(flags)} must be true or false")

@@ -33,9 +33,17 @@ spec
 round
   One pass through a workflow's checks. Sending work back starts the next round.
 
+question round
+  A turn of a `talks` step that ends with questions instead of an ending line. t3rig posts it on
+  the card, which waits in Needs answer with its thread open until the operator answers, in T3 or
+  on the card. _Avoid:_ round, alone.
+
+conversation
+  A `talks` step's thread across its question rounds, from its first prompt to its ending line.
+
 attempt
   Everything from a card being taken to it reaching done or blocked. Moving it back to Ready starts
-  a new attempt.
+  a new attempt, except for a card in a conversation, where Ready passes on an answer.
 
 worktree
   The card's git worktree on the branch `issue-<id>`, shared by all its steps.

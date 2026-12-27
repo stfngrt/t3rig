@@ -99,7 +99,8 @@ class MemoryT3:
     """The in-memory adapter: threads, messages and what was sent, with no T3 running.
 
     Unlike real T3, a send doesn't start a run or change the thread's status. Tests that depend on
-    those set the thread with `put`.
+    those set the thread with `put`. Each `say` is a turn of its own, with its own `runId`, unless
+    it's given one.
     """
 
     provider: str = "claudeAgent"
@@ -121,8 +122,12 @@ class MemoryT3:
         found.update(fields)
         return found
 
-    def say(self, thread_id: str, text: str, role: str = "assistant") -> None:
-        self.messages.setdefault(thread_id, []).append({"role": role, "text": text})
+    def say(
+        self, thread_id: str, text: str, role: str = "assistant", run_id: str | None = None
+    ) -> None:
+        said = self.messages.setdefault(thread_id, [])
+        run_id = run_id or f"run:{thread_id}:{sum(map(len, self.messages.values()))}"
+        said.append({"role": role, "text": text, "runId": run_id})
 
     def _find(self, thread_id: str) -> dict[str, Any]:
         for thread in [*self.threads, *self.archived]:

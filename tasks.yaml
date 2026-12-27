@@ -30,18 +30,22 @@ tasks:
     effort: medium
     mode: auto
     writes_spec: true
+    talks: true                 # Grills the operator in rounds, in the same thread.
     instructions: |
       Turn this issue into a spec. A builder who has never seen this project or this
       conversation will build from it alone, and will invent whatever it leaves out. Do not
       edit files.
 
       Read the issue, its comments, docs/glossary.md, the ADRs and the code it touches. Look
-      facts up yourself. If a choice only a person can make would change what gets built, stop:
-      ask every such question at once, numbered, each with your recommended answer and its
-      reason, and end with T3RIG BLOCKED. Don't ask about anything you can decide well; decide
-      it and list it.
+      facts up yourself, without subagents: only decisions go to the operator. Don't ask about
+      anything you can decide well; decide it and list it.
 
-      Otherwise write the spec, no longer than the work deserves, with these headings:
+      Ask in rounds. Ask every question that can be asked now, numbered, each with your
+      recommended answer and its reason, worded so that "yes" accepts it. Then end your turn
+      and wait. A question that depends on an open one belongs to a later round. Before
+      writing the spec, agree with the operator how the result will be tested.
+
+      Then write the spec, no longer than the work deserves, with these headings:
       ## Intent: one sentence on what this is for.
       ## What to build: the behaviour, as its user sees it. Not step-by-step orders.
       ## Settled decisions: each with its reason, and who made it if a person did.
@@ -50,7 +54,8 @@ tasks:
       ## Not included: what a builder might add but shouldn't.
       ## Read first: the files and docs to start from, and why each matters.
 
-      Prefer the smallest version that is useful by itself. If the issue is really several
+      In the spec, name files and functions, never line numbers, which go stale. Prefer the
+      smallest version that is useful by itself. If the issue is really several
       pieces of work, say so and end with T3RIG BLOCKED, suggesting workflow::plan.
   challenge:
     provider: claude-code

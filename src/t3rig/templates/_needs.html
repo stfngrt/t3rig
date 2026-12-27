@@ -2,7 +2,7 @@
   {% for card in needing %}
   <li>
     <h2><a href="{{ card.url }}">{{ card.title }}</a></h2>
-    <p>{{ card.need }}{% if card.needs_input and card.started_here %}{% for step in card.steps if step.result == "current" and step.link %}: <a href="{{ step.link }}">open its thread</a>{% endfor %}{% endif %}</p>
+    <p>{{ card.need }}{% if (card.needs_input or card.talking) and card.started_here %}{% for step in card.steps if step.result == "current" and step.link %}: <a href="{{ step.link }}">open its thread</a>{% endfor %}{% endif %}</p>
     {% if card.reason %}<details><summary>What it said</summary><p class="said">{{ card.reason }}</p></details>{% endif %}
   </li>
   {% else %}

@@ -25,7 +25,6 @@ from t3rig.threads import (
 )
 from t3rig.worktrees import card_branch, find_worktree, new_worktree, task_folder
 
-ENDING = re.compile(r"T3RIG (DONE|BLOCKED|CHANGES|WAIT .+)")
 MAX_REPLY = 12000  # Characters of an agent's reply that go on the card.
 ORIGINAL = "<!-- t3rig: original request -->"  # In a description: what a person wrote is below.
 HANDOVER = "<!-- t3rig: approved work starts here -->"  # In a comment: older ones are settled.
@@ -295,8 +294,6 @@ class Scheduler:
         message = (detail.get("messages") or [{}])[-1]
         text = (message.get("text") or "").strip() if message.get("role") == "assistant" else ""
         outcome = text.splitlines()[-1] if text and thread.get("status") == "completed" else ""
-        if not ENDING.fullmatch(outcome) and self.t3.has_working_children(run["thread"]):
-            return  # Its delegates still run. T3 wakes it with their results.
         self.settle(card, run, flow, text, outcome, thread.get("status"))
 
     def settle(

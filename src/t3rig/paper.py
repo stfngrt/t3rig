@@ -40,6 +40,8 @@ plain, concrete, no hype.
   `body` is the story's own page. Don't repeat the summary in it: say what happened, why, and
   what it means.
 - Say what happened, not what was attempted. Never invent anything.
+- Each record says when it happened. Write "yesterday" only for what happened the day before the
+  paper's date, and leave the time out when it doesn't matter.
 - Say it in the reader's words: "Rough ideas now become specs before anyone builds them", not
   "added writes_spec". No commit ids, file names, test counts, thread or round numbers.
 - Name cards by their title or subject, never only by number.
@@ -116,7 +118,7 @@ def commits(project: Project, since: datetime) -> list[dict[str, str]]:
         )
         if log.returncode == 0:
             break
-    rows = [row.strip().split("\x1f") for row in log.stdout.split("\x1e") if row.strip()]
+    rows = [row.strip("\n").split("\x1f") for row in log.stdout.split("\x1e") if row.strip()]
     return [
         {"id": sha, "url": base + path + sha, "landed": at, "title": title, "about": body[:800]}
         for sha, at, title, body in rows
@@ -144,7 +146,7 @@ def gather(scheduler: Scheduler, end: datetime) -> dict[str, Any]:
     for column in board["columns"]:
         for card in column["cards"]:
             about = scheduler.cards[card["id"]].body[:1500]
-            told.append({"id": card["ref"], "column": column["name"], "about": about} | card)
+            told.append(card | {"id": card["ref"], "column": column["name"], "about": about})
     told += [
         {"id": card_ref(i), "column": "Closed", "title": r[-1]["title"], "url": r[-1]["url"]}
         for i, r in steps.items()
@@ -215,7 +217,13 @@ def write_words(
     thread = launch(project, t3, BRANCH, title, task)["threadId"]
     try:
         records = json.dumps({k: facts[k] for k in ("from", "to", "cards", "changes")}, indent=1)
-        pieces = [rules(project), task.instructions, BRIEF, f"Records:\n{records}"]
+        pieces = [
+            rules(project),
+            task.instructions,
+            BRIEF,
+            f"The paper is dated {facts['to']}.",
+            f"Records:\n{records}",
+        ]
         t3.send(thread, "\n\n".join(filter(None, pieces)))
         deadline = time.monotonic() + TIMEOUT_SECONDS
         while True:

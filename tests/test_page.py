@@ -5,7 +5,8 @@ import pytest
 from fastapi.testclient import TestClient
 from test_scheduler import reply, runner, speccing  # noqa: F401
 
-from t3rig.page import BoardServer, create_app, listen, snapshot, summary
+from t3rig.page import FRAGMENTS, BoardServer, create_app, listen
+from t3rig.snapshot import snapshot, summary
 from t3rig.state import single_runner
 from t3rig.threads import TaskError
 
@@ -58,7 +59,7 @@ def test_page_escapes_and_serves_only_known_hosts(runner):  # noqa: F811
     server = BoardServer(runner, 30)
     server.step()
     client = TestClient(create_app(server), base_url="http://127.0.0.1")
-    page = client.get("/").text
+    page = client.get("/board").text
     assert "In progress" in page and "&lt;script&gt;" in page and "<script>x" not in page
     assert client.get("/api/board").json()["checked"]
     assert client.get("/", headers={"host": "evil.example"}).status_code == 400
@@ -89,7 +90,7 @@ def test_stream_sends_what_changed(runner):  # noqa: F811
             return False
 
         stream = server.stream(connected)
-        first = [await anext(stream) for _ in range(3)]
+        first = [await anext(stream) for _ in FRAGMENTS]
         await asyncio.to_thread(server.step)
         await server.notify()
         later = await anext(stream)
@@ -97,7 +98,7 @@ def test_stream_sends_what_changed(runner):  # noqa: F811
         return first, later
 
     first, later = asyncio.run(collect())
-    assert [m.splitlines()[0] for m in first] == ["event: summary", "event: board", "event: log"]
+    assert [m.splitlines()[0] for m in first] == [f"event: {name}" for name in FRAGMENTS]
     assert "1 in progress" in later
 
 
@@ -121,3 +122,11 @@ def test_a_finished_spec_asks_for_approval(speccing):  # noqa: F811
     reply(speccing, "clear\nT3RIG DONE")
     shown = card(speccing, "blocked")
     assert shown["to_approve"] and not shown["reason"]
+    server = BoardServer(speccing, 30)
+    assert "approve it" in server.page("needs") and ">1<" in server.fragment("badge")
+
+
+def test_cards_in_no_column_are_shown(runner):  # noqa: F811
+    runner.board.rows["1"] = replace(runner.board.rows["1"], state=None)
+    runner.tick()
+    assert steps(runner, "") == [("implement", "next"), ("review", "next")]

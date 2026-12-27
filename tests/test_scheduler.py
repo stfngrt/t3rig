@@ -384,17 +384,10 @@ def test_a_handover_survives_a_failed_move(speccing):
     assert not again.runs
 
 
-def test_a_step_waits_for_its_delegates(runner):
+def test_every_thread_gets_the_projects_rules(runner):
     (runner.project.cwd / "AGENTS.md").write_text("Stay in your worktree.")
     runner.tick()
-    parent, sent = runner.t3.sent[-1]
-    assert "Stay in your worktree." in sent
-    runner.t3.put("child", parentThreadId=parent, status="running")
-    reply(runner, "I handed half of it over.")
-    assert runner.board.rows["1"].state == "running" and runner.runs["1"]["thread"] == parent
-    runner.t3.put("child", status="completed")
-    reply(runner, "All done.\nT3RIG DONE")
-    assert runner.board.rows["1"].state == "review"
+    assert "Stay in your worktree." in runner.t3.sent[-1][1]
 
 
 def test_an_empty_spec_changes_nothing(speccing):

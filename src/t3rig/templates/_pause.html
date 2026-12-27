@@ -1,0 +1,12 @@
+{% if paused %}
+<div class="paused">
+  <p>
+    {% if paused.since %}<b>Paused</b> since <time datetime="{{ paused.since }}">{{ paused.since|when }}</time>, {{ paused.by }}. Nothing new starts until it's resumed.
+    {% else %}<b>Paused</b>, because the pause file can't be read. Nothing new starts until it's resumed, which clears the file.{% endif %}
+    {% if working %}Still finishing {{ "its step" if working|length == 1 else "their steps" }}:
+    {% for card in working %}{% if card.link %}<a href="{{ card.link }}">{{ card.ref }}</a>{% else %}{{ card.ref }}{% endif %}{{ ", " if not loop.last else "." }}{% endfor %}
+    {% else %}No agent is working on a card.{% endif %}
+  </p>
+  {% if editable %}<button type="button" data-post="/api/resume">Resume</button>{% endif %}
+</div>
+{% endif %}

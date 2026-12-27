@@ -3,7 +3,7 @@
 from contextlib import suppress
 from typing import Any
 
-from t3rig.boards import card_ref
+from t3rig.boards import Card, card_ref
 from t3rig.project import APPROVE
 from t3rig.scheduler import Scheduler
 from t3rig.threads import TaskError
@@ -30,6 +30,39 @@ def starts(scheduler: Scheduler) -> dict[str, str]:
     taken = sorted(scheduler.taken(), key=lambda i: (len(i), i))
     notes = {i: when(taken + waiting[:n]) for n, i in enumerate(waiting)}
     return notes | ({first: when(taken + waiting)} if first else {})
+
+
+def after_resume(scheduler: Scheduler, card: Card, run: dict | None, note: str) -> str:
+    """In place of a note from `starts` while t3rig is paused: what the card does after resume, if
+    it would start or go on now."""
+    if card.conflict:
+        return ""
+    if note:
+        return note.replace("Starts next", "Starts after resume").replace(
+            "Starts when", "Starts after resume, once"
+        )
+    if run is None:
+        return (
+            "Starts after resume" if card.state == "ready" and card.id in scheduler.places else ""
+        )
+    if "live" in run or "target" in run or not scheduler.in_place(card, run):
+        return ""
+    held = card.state == "ready"  # An answer, or a no at the merge request.
+    at_work = "thread" in run or "passed" in run or run["state"] in {"blocked", APPROVE}
+    if held or not at_work and scheduler.children_done(run):
+        return "Goes on after resume"
+    return ""
+
+
+def held(board: dict[str, Any]) -> dict[str, Any]:
+    """The board while t3rig is paused: no card promises a start."""
+
+    def shown(card: dict[str, Any]) -> dict[str, Any]:
+        later = card["after_resume"]
+        return card | {"starts": later} | ({"waiting_for": []} if later else {})
+
+    columns = [c | {"cards": [shown(card) for card in c["cards"]]} for c in board["columns"]]
+    return board | {"columns": columns}
 
 
 def until(scheduler: Scheduler, card_id: str) -> str:
@@ -100,6 +133,7 @@ def snapshot(scheduler: Scheduler) -> dict[str, Any]:
             "talking": talking and card.state == "blocked",
             "waiting_for": [card_ref(str(n)) for n in (run or {}).get("children", [])],
             "starts": notes.get(card.id, ""),
+            "after_resume": after_resume(scheduler, card, run, notes.get(card.id, "")),
             "started": (run or {}).get("started"),
             "to_approve": card.state == "blocked" and finished,
             "reason": records[-1]["text"]

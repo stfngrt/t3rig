@@ -97,6 +97,9 @@ summary { cursor: pointer; }
 main { grid-column: -2 / -1; padding: 24px 28px 56px; min-width: 0; } /* The last column, with or without a side list. */
 .top { margin-bottom: 20px; }
 .top h1 { font-size: 1.375rem; font-weight: 500; line-height: 1.3; }
+.paused { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 20px; padding: 10px 14px; background: var(--raised); border: 1px solid var(--amber); border-radius: 4px; }
+.paused p { flex: 1 1 260px; }
+body:has(.paused) .pause { display: none; }
 .summary { color: var(--muted); }
 
 /* The paper. */

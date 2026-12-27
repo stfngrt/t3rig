@@ -106,6 +106,10 @@ enforce them.
 The board page shows the queue in its order, and says what its first card waits for, such as "Starts
 when #29 is merged".
 
+**While t3rig is [paused](tasks.md#pausing),** none of this starts: agents finish the step they're at, and
+the next one waits until someone resumes. So do answers and a no that were moved to Ready. Merges still go
+live.
+
 For each step, t3rig:
 
 1. **moves the card** to In progress, or to In review if the step is a {term}`check`.
@@ -212,11 +216,11 @@ arrives, or until it no longer holds because the card has moved on. One that sto
 back is sent again.
 
 **The lead is woken** when it has heard nothing from t3rig for `wake_lead_minutes` and there's a card in
-any column but Done. A busy lead is woken once it's idle, and a long pause gives one wake-up. It then
-looks for anything stuck.
+any column but Done. A busy lead is woken once it's idle, and a long silence gives one wake-up. It then
+looks for anything stuck. While t3rig is paused, it isn't woken.
 
-**The lead isn't told** when polls fail for less than 10 minutes, a person moves or closes a card, or a
-card moves between its steps.
+**The lead isn't told** when polls fail for less than 10 minutes, a person moves or closes a card, a
+card moves between its steps, or someone pauses or resumes t3rig.
 
 **The pages** show the same and more, to someone who looks.
 
@@ -227,13 +231,14 @@ card moves between its steps.
 - For a conversation, they link to the thread but don't show the questions.
 - The board page shows failed polls from the first one, and their error. "Needs you" and the paper
   don't.
+- Every page says when t3rig is paused, since when, and which agents are still at work.
 
 **To answer questions in a conversation**, do either:
 
 - **In T3,** reply in the thread. The card goes back to In progress by itself. t3rig doesn't copy
   the answer to the card.
 - **On the card,** comment, then move it to Ready. t3rig sends the comments made since the questions
-  to the thread. **Ready without a comment accepts the recommended answers,** so comment first.
+  to the thread, and only the reply to them counts. **Ready without a comment accepts the recommended answers,** so comment first.
 
 **To answer any other card in Needs answer**, comment on it, then move it to Ready. Approving a spec needs
 no comment.
@@ -317,4 +322,5 @@ merged with `Closes #<n>` while the plan still waits for others, the plan card g
 | Say no to a merge request | Operator; the lead may move the card | GitHub: comment on the merge request. Then GitLab or the board page: move the card to Ready | It waits in Approve, and keeps its place |
 | Answer a card whose going live didn't finish | Operator; lead if the answer is already known | Terminal, then GitLab: move it to Ready to try again | Nothing else goes live. Merging still works |
 | Renew the T3 sign-in, every 30 days | Operator | Terminal: `t3rig login` | No step can start or finish, though a conversation can go on. The board page and t3rig's own output say so, and after 10 minutes of failed polls the lead is told |
+| Resume after a pause | Operator; the lead when told to | Any of t3rig's pages, or terminal: `t3rig resume` | Nothing new starts. Merges still go live |
 | Keep `t3rig run` running | Operator | Terminal | Nothing moves, the pages are down, and no message is sent |

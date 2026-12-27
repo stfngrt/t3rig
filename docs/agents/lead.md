@@ -119,7 +119,9 @@ again.
 **A card is in two columns.** Someone added a column's label without removing the old one. t3rig does
 nothing on the card until one is left, and only the tracker can fix it. Remove the wrong label if the
 card's comments or the operator make clear which it is, otherwise ask. If t3rig is working on the
-card, any label but the one t3rig gave it stops that work. Leaving Ready on needs the same yes as moving it there.
+card, any label but the one t3rig gave it stops that work, except Ready on a card in Needs answer or
+Approve. There Ready is the answer: it carries on the work, or sends the merge request back to its
+builder. Leaving Ready on needs the same yes as moving it there.
 
 **t3rig's polls keep failing.** Find out why: look at the board page (the error at its top) and
 t3rig's log, and check `glab auth status` and that T3 runs. A sign-in that expired, or anything

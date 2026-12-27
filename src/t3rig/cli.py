@@ -10,6 +10,7 @@ from t3rig import __version__
 from t3rig.boards import ADAPTERS, TrackerError
 from t3rig.mcp import ACCESS_LEVELS, login
 from t3rig.page import HOST, serve
+from t3rig.paper import publish
 from t3rig.project import load_project
 from t3rig.scheduler import Scheduler, poll, preview, state_file
 from t3rig.state import single_runner
@@ -25,6 +26,7 @@ def build_parser() -> argparse.ArgumentParser:
         ("check", "Validate tasks.yaml. Contacts nothing."),
         ("setup", "Create the board, its columns and the labels that are missing."),
         ("preview", "Show each card's workflow. Reads the board; changes nothing."),
+        ("paper", "Write today's paper on the last 24 hours. Changes nothing on the board."),
         ("run", "Work Ready cards until Ctrl-C, with a live page of the board."),
     ):
         command = commands.add_parser(name, help=text, description=text)
@@ -74,6 +76,8 @@ def _run(args: argparse.Namespace) -> None:
     elif args.command == "preview":
         for line in preview(project, board) or ["No cards in the board's columns."]:
             print(line)
+    elif args.command == "paper":
+        print(publish(project, board, T3Code(), state_file(project), datetime.now().astimezone()))
     else:
         if args.interval < 1:
             raise TaskError("interval must be positive")

@@ -12,7 +12,7 @@ from types import FrameType
 from typing import Any
 
 import uvicorn
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -188,6 +188,19 @@ class BoardServer:
             marks=MARKS,
         )
 
+    def paper(self, day: str | None) -> str | None:
+        """The paper of this day, or the newest. Read from disk each time, so a new one shows."""
+        from t3rig import paper  # It uses `snapshot`.
+
+        days = paper.editions(self.scheduler.path)
+        day = day or next(iter(days), None)
+        edition = paper.read_edition(self.scheduler.path, day) if day else None
+        if day and edition is None:
+            return None
+        name = self.board["project"].rpartition("/")[2]
+        shown = paper.view(edition, day, days) if edition else {}
+        return self.templates.get_template("paper.html").render(name=name, **shown)
+
     def page(self) -> str:
         fragments = {name: self.fragment(name) for name in FRAGMENTS}
         return self.templates.get_template("page.html").render(
@@ -240,6 +253,14 @@ def create_app(server: BoardServer, host: str = HOST) -> FastAPI:
     @app.get("/", response_class=HTMLResponse)
     def page() -> str:
         return server.page()
+
+    @app.get("/paper", response_class=HTMLResponse)
+    @app.get("/paper/{day}", response_class=HTMLResponse)
+    def paper(day: str | None = None) -> str:
+        html = server.paper(day)
+        if html is None:
+            raise HTTPException(404, "No paper for that day")
+        return html
 
     @app.get("/api/board")
     def board() -> dict[str, Any]:

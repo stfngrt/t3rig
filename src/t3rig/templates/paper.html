@@ -1,0 +1,80 @@
+{% macro story(item, level="h2") %}
+<p class="kicker">{{ item.kicker }}</p>
+<{{ level }}><a href="{{ links[item.about] }}">{{ item.headline }}</a></{{ level }}>
+<p class="standfirst">{{ item.standfirst }}</p>
+<div class="copy">{% for part in item.body.split("\n\n") %}<p>{{ part }}</p>{% endfor %}</div>
+{% endmacro %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>The {{ name }} Daily{% if day %}, {{ day }}{% endif %}</title>
+  <link rel="stylesheet" href="/static/paper.css">
+</head>
+<body>
+<main>
+  <nav>
+    <a href="/">Board</a>
+    <span>
+      {% if older %}<a href="/paper/{{ older }}">Earlier paper</a>{% endif %}
+      {% if newer %}<a href="/paper/{{ newer }}">Later paper</a>{% endif %}
+    </span>
+  </nav>
+  <header>
+    <h1>The {{ name }} Daily</h1>
+    {% if day %}<p>{{ day }}</p>{% endif %}
+  </header>
+
+  {% if not day %}
+  <section class="quiet">
+    <h2>No paper yet</h2>
+    <p>Run <code>t3rig paper</code> to write today’s.</p>
+  </section>
+  {% else %}
+  <section class="band">
+    <p>The 24 hours from {{ band }}</p>
+    <ul>
+      {% for count, one, many in figures %}<li><b>{{ count }}</b> {{ one if count == 1 else many }}</li>{% endfor %}
+    </ul>
+  </section>
+
+  {% if words and words.risk %}
+  <p class="risk"><b>At risk</b> <a href="{{ links[words.risk.about] }}">{{ words.risk.text }}</a></p>
+  {% endif %}
+
+  <div class="front">
+    <div>
+      {% if words %}
+      <article class="lead">{{ story(words.lead) }}</article>
+      {% if words.stories %}
+      <div class="rest">
+        {% for item in words.stories %}<article>{{ story(item, "h3") }}</article>{% endfor %}
+      </div>
+      {% endif %}
+      {% else %}
+      <section class="quiet"><h2>A quiet day: nothing new since yesterday.</h2></section>
+      {% endif %}
+    </div>
+    <aside>
+      {% if needs %}
+      <h2>Needs you</h2>
+      <ul>{% for card in needs %}<li><a href="{{ card.url }}">{{ card.title }}</a><span>{{ card.why }}</span></li>{% endfor %}</ul>
+      {% endif %}
+      {% if words and words.briefs %}
+      <h2>In brief</h2>
+      <ul>{% for brief in words.briefs %}<li><a href="{{ links[brief.about] }}">{{ brief.text }}</a></li>{% endfor %}</ul>
+      {% endif %}
+      {% if words and words.next %}
+      <h2>Next</h2>
+      <p>{{ words.next }}</p>
+      {% endif %}
+    </aside>
+  </div>
+
+  <footer>Written by an agent from the board, the finished steps and the commits. t3rig counted the figures.</footer>
+  {% endif %}
+</main>
+</body>
+</html>

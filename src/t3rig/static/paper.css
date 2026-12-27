@@ -1,0 +1,74 @@
+/* The daily paper. The front-page shape (masthead, band, lead beside briefs) is after OpenRig's Press. */
+
+:root {
+  --paper: #f4f3ef;
+  --ink: #171715;
+  --muted: #57564f;
+  --line: #cfcdc4;
+  --alarm: #a61b1b;
+  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "URW Palladio L", Georgia, serif;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #161614;
+    --ink: #ebe9e2;
+    --muted: #a7a59b;
+    --line: #3a3933;
+    --alarm: #ff8f86;
+  }
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 17px/1.55 var(--serif); }
+main { max-width: 1080px; margin: 0 auto; padding: 20px 24px 56px; }
+h1, h2, h3, p, ul { margin: 0; }
+ul { list-style: none; padding: 0; }
+a { color: inherit; text-decoration-color: var(--line); text-underline-offset: 3px; }
+a:hover { text-decoration-color: currentColor; }
+a:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+
+nav { display: flex; justify-content: space-between; font: .875rem/1.5 var(--sans); }
+nav span { display: flex; gap: 16px; }
+header { text-align: center; padding: 20px 0 14px; border-bottom: 4px double var(--ink); }
+h1 { font-size: clamp(2.25rem, 7vw, 4.5rem); line-height: 1; font-weight: 700; letter-spacing: -.02em; }
+header p { margin-top: 10px; color: var(--muted); }
+
+.band { padding: 12px 0; border-bottom: 1px solid var(--line); font: .9rem/1.5 var(--sans); }
+.band { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 32px; }
+.band p { color: var(--muted); }
+.band ul { display: flex; flex-wrap: wrap; gap: 4px 24px; }
+.risk { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.risk b { color: var(--alarm); margin-right: 6px; }
+
+.front { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 3fr); gap: 36px; padding: 28px 0 32px; }
+.kicker { font: 600 .875rem/1.4 var(--sans); color: var(--muted); margin-bottom: 6px; }
+article h2, article h3, .quiet h2 { text-wrap: balance; letter-spacing: -.012em; }
+article h2 { font-size: clamp(1.9rem, 4.6vw, 3.1rem); line-height: 1.06; }
+article h3 { font-size: 1.45rem; line-height: 1.18; }
+article :is(h2, h3) a { text-decoration: none; }
+article :is(h2, h3) a:hover { text-decoration: underline; text-decoration-thickness: 2px; }
+.standfirst { color: var(--muted); margin: 10px 0 14px; }
+.lead .standfirst { font-size: 1.25rem; line-height: 1.42; }
+.lead .copy { columns: 2 260px; column-gap: 28px; }
+.copy p + p { margin-top: .7em; }
+
+aside { border-left: 1px solid var(--line); padding-left: 24px; font-size: .975rem; line-height: 1.45; }
+aside h2 { font-size: 1.05rem; padding-bottom: 6px; border-bottom: 1px solid var(--ink); }
+aside :is(ul, p) + h2 { margin-top: 28px; }
+aside li { padding: 10px 0; border-bottom: 1px solid var(--line); }
+aside li:last-child { border-bottom: 0; }
+aside li span { display: block; color: var(--muted); font: .875rem/1.45 var(--sans); margin-top: 2px; }
+aside p { padding-top: 10px; }
+
+.rest { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 32px; border-top: 2px solid var(--ink); margin-top: 28px; padding-top: 20px; }
+.quiet { padding: 24px 0; }
+.quiet h2 { font-size: 2rem; line-height: 1.15; margin-bottom: 8px; }
+footer { border-top: 1px solid var(--line); padding-top: 12px; color: var(--muted); font: .875rem/1.5 var(--sans); }
+
+@media (max-width: 760px) {
+  main { padding: 16px 16px 40px; }
+  .front { grid-template-columns: minmax(0, 1fr); gap: 28px; }
+  aside { border-left: 0; padding-left: 0; }
+}

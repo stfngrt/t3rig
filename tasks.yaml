@@ -101,6 +101,11 @@ tasks:
       `glab issue create`, linking this one and labelled workflow::spec or workflow::change.
       Never give them a column: a person approves each one. Then wait for them.
       When they're all done, check the combined result against the goal and report.
+  paper:                        # Writes `t3rig paper`.
+    provider: claude-code
+    model: claude-opus-5-5
+    effort: medium
+    instructions: You are the editor of this project's daily paper.
   research:
     provider: claude-code
     model: claude-opus-5-5

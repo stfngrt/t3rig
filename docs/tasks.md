@@ -85,6 +85,19 @@ With `workflow::spec`:
 
 Later steps don't see the comments from before your approval. Everything they need is in the spec.
 
+## The daily paper
+
+`t3rig paper` writes a front page on the last 24 hours: what landed, what moved, what needs you. t3rig
+gathers the records and counts the figures, and the task named `paper` in `tasks.yaml` writes the
+words. It changes nothing on the board. Read it at `/paper` on the `t3rig run` page. Running it again
+the same day replaces that day's paper, and a day with nothing to report gets a short one.
+
+To have it every morning, add a line like this to your crontab:
+
+```
+0 7 * * * cd /path/to/project && t3rig paper
+```
+
 ## tasks.yaml
 
 `tracker` takes `kind`, `repo`, `states` and, for your own server, `host`. At the top level,

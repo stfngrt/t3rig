@@ -14,8 +14,12 @@ applies to all of them.
 - **Finish before you report.** The end of your turn is your result, so end it only once everything
   is in your worktree and checked, with no thread of yours still running. A step that may ask
   questions (`talks`) ends a turn with them instead, and carries on when they're answered.
-- **Read first:** `docs/glossary.md` for the words to use, the decisions in `docs/adr/` that touch
-  your work, and `docs/development.md` for the checks to run.
+- **Read first:** `docs/glossary.md` for the words to use, the pages in `docs/` that describe what
+  you're working on, and `docs/development.md` for the checks to run.
+- **When something went wrong that could happen again,** fix what let it through (a test, the task's
+  instructions or the page that was wrong) as part of the work, and write no separate lesson. If it
+  doesn't belong in your card, say so in your report: the lead makes the simple change or writes a
+  card. What agents may do changes only with the operator's yes.
 - **Never** merge, approve, publish, close a card, or move a card to Ready, unless you're the lead
   (`docs/agents/lead.md`) and it says you may. A card's step may commit, push the card's own branch
   `issue-<n>` and open or update its merge request, when its instructions say so. Never push anywhere

@@ -103,7 +103,8 @@ answer, it adds itself. What only you can decide, it asks, with a recommended an
 repeats your answers, because the builder can't see what was said in T3. `workflow::build` skips it,
 since challenge has checked those cards already.
 
-t3rig runs no tests or other commands itself. What to run is in the project's docs, here
+t3rig runs no tests and has no command steps, on purpose: a builder can fix what fails and try
+again. What to run is in the project's docs, here
 {doc}`development`, and **implement**'s instructions tell the builder to run all of it, and to fix
 and repeat until everything passes, before it hands over. **review** also
 searches the docs for anything the change makes untrue, reports tests or check settings that were
@@ -204,7 +205,9 @@ its branch:
 | Work in the worktree that a merged merge request doesn't have | Needs answer. Nothing goes live for it yet |
 | No changes at all | Done, as without merge requests |
 
-**Merging it is your yes.** t3rig sees the merge at its next poll, goes live, then moves the card to
+**Merging it is your yes,** also while the review still runs: it then goes live once the review has
+passed. t3rig has no page or button for it, on purpose: the merge request is the one place to
+approve. t3rig sees the merge at its next poll, goes live, then moves the card to
 Done and closes it. If a request to GitLab fails, it's tried again at the next poll. t3rig never
 merges. If the merge request is closed without merging, the lead is told
 once, and the card stays in Approve.
@@ -276,7 +279,8 @@ worktree, is archived instead.
 
 Replies are posted on the card (up to 12,000 characters), so use a project where that's fine. On
 GitLab, internal notes aren't shown to agents, and lines in a reply that GitLab would run as [quick
-actions](https://docs.gitlab.com/user/project/quick_actions/) are escaped.
+actions](https://docs.gitlab.com/user/project/quick_actions/) are escaped: `/label ~Ready` could
+otherwise approve work.
 
 ### Questions
 
@@ -317,7 +321,8 @@ board. `--no-page` leaves them out.
 link. If the running-work file is lost, cards in progress are left alone until you check them and
 move them back to Ready. Each poll that handles its cards without an error writes its time to a `.poll.json`, and the
 update helper writes its decision to an `.update.json`. t3rig ignores what it doesn't know in these
-files, so an older version can read what a newer one wrote.
+files, so an older version can read what a newer one wrote. New kinds of run must keep that
+true, or t3rig can't go back after a failed update.
 
 ## Use GitHub instead
 

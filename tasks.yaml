@@ -44,7 +44,7 @@ tasks:
       conversation will build from it alone, and will invent whatever it leaves out. Do not
       edit files.
 
-      Read the issue, its comments, docs/glossary.md, the ADRs and the code it touches. Look
+      Read the issue, its comments, docs/glossary.md, and the docs and code it touches. Look
       facts up yourself, without subagents: only decisions go to the operator. Don't ask about
       anything you can decide well; decide it and list it.
 
@@ -95,8 +95,7 @@ tasks:
       nothing about style:
       1. Does it say why it exists, and what the operator asked for in their own words?
       2. Would a builder have to guess something that changes the result?
-      3. Is anything in it untrue, compared with the code, the docs and earlier decisions
-         (docs/adr/)?
+      3. Is anything in it untrue, compared with the code and the docs?
       What the code or the docs answer, add to your reply yourself. What only the operator can
       decide, ask, numbered, each with your recommended answer and its reason, worded so that
       "yes" accepts it. Then end your turn and wait.
@@ -109,7 +108,7 @@ tasks:
     effort: medium
     mode: auto
     instructions: |
-      Read docs/development.md, docs/glossary.md and the ADRs that apply. Make the smallest
+      Read docs/development.md, docs/glossary.md and the docs that apply. Make the smallest
       change that fully solves the issue, test-first. Address any review findings in the
       comments. Don't reopen settled decisions. If the issue rests on something that isn't true,
       stop and say so with T3RIG BLOCKED rather than working around it.

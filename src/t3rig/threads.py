@@ -269,7 +269,9 @@ def launch_checked(
 def wait_for_worktree(
     t3: T3, thread_id: str, sleep: Callable[[float], None], wait_seconds: float
 ) -> str | None:
-    """The thread's worktree path. T3 checks the worktree out after the launch returns."""
+    """The thread's worktree path. T3 checks the worktree out after the launch returns.
+
+    If the branch already exists without a worktree, T3 never makes one and gives no error."""
     deadline = time.monotonic() + wait_seconds
     while True:
         path = t3.show_thread(thread_id, messages=0).get("thread", {}).get("worktreePath")

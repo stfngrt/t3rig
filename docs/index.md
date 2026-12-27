@@ -43,7 +43,6 @@ permissions
 
 cli
 glossary
-adr/index
 ```
 
 ```{toctree}
@@ -51,5 +50,4 @@ adr/index
 :caption: Project
 
 development
-lessons
 ```

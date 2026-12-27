@@ -1,5 +1,5 @@
 """The git side of a card's worktree: its branch, its worktree if there is one, and what a new one
-starts from. T3 itself makes the worktree, or binds an existing one (ADR 0009)."""
+starts from. T3 itself makes the worktree, or binds an existing one."""
 
 import re
 import subprocess

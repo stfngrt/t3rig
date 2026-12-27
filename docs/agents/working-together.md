@@ -17,4 +17,6 @@
 3. It messages the lead with the link and what was approved.
 4. The lead creates the cards, moves the approved ones to Ready, and tells the operator what it started.
 
+A decision changes the page it's about. Its reason stays on the card and its merge request.
+
 If the operator asks a thread for something that's another's job, it says so and passes it on.

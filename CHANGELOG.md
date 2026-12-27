@@ -12,6 +12,8 @@ the version is 0.x, a minor version can change behaviour.
   are kept in a history file.
 - **`returns_to` and `waits`** say what a task can do. Until now that depended on the names `review`,
   `implement` and `coordinate`, so add them to an existing `tasks.yaml`.
+- **Specs:** `writes_spec`, `comments` and `then` let a workflow turn a rough idea into a spec in the
+  card's description, and wait for approval before building ([ADR 0011](docs/adr/0011-the-description-is-the-spec.md)).
 - On GitLab, cards are taken in board order, agents don't see internal notes, and replies can't run
   quick actions.
 - **Removed:** OpenRig-compatible rigs and seats, with `validate`, `up`, `ps`, `send`, `log`, `stop`,

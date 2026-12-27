@@ -6,7 +6,7 @@ import pytest
 from t3rig.boards import ADAPTERS, Card, TrackerError
 from t3rig.cli import main
 from t3rig.project import load_project
-from t3rig.scheduler import Scheduler, state_file
+from t3rig.scheduler import HANDOVER, Scheduler, state_file, with_spec
 from t3rig.threads import MemoryT3, TaskError
 
 EXAMPLE = Path("examples/tasks.yaml")
@@ -31,6 +31,13 @@ class FakeBoard:
         if self.fail:
             raise TrackerError("offline")
         self.rows[card.id] = replace(card, state=state)
+
+    def update(self, card, body=None, add=None, remove=None):
+        row = self.rows[card.id]
+        labels = row.labels - {remove} | ({add} if add else set())
+        self.rows[card.id] = replace(
+            row, body=row.body if body is None else body, labels=frozenset(labels)
+        )
 
 
 @pytest.fixture
@@ -174,6 +181,8 @@ def test_config_and_isolation(tmp_path):
         ("returns_to: implement", "returns_to: review"),
         ("waits: true", "waits: maybe"),
         ("returns_to: implement", "effort: high"),
+        ("steps: [plan]", "steps: [plan]\n    then: project"),
+        ("steps: [plan]", "steps: [plan]\n    then: oops"),
     ]:
         path = tmp_path / "project.yaml"
         path.write_text(EXAMPLE.read_text().replace(old, new))
@@ -308,3 +317,82 @@ def test_wrong_settings_block_the_card(runner):
     assert runner.board.rows["1"].state == "blocked" and not runner.t3.sent
     assert "wanted mode auto-accept-edits" in runner.board.notes["1"][-1]
     assert runner.t3.archived
+
+
+@pytest.fixture
+def speccing(runner):
+    """This repository's own workflows, with a rough idea on the board."""
+    own = load_project(Path("tasks.yaml"))
+    runner.project = replace(own, cwd=runner.project.cwd, worktrees=False)
+    runner.t3.provider = "claudeAgent"
+    row = runner.board.rows["1"]
+    runner.board.rows["1"] = replace(row, body="my idea", labels=frozenset({"workflow::spec"}))
+    return runner
+
+
+def test_an_idea_becomes_an_approved_spec(speccing):
+    board, t3 = speccing.board, speccing.t3
+    speccing.tick()
+    assert "my idea" in t3.sent[-1][1] and "becomes the issue's description" in t3.sent[-1][1]
+    reply(speccing, "1. Which colour? Blue.\nT3RIG BLOCKED")
+    assert board.rows["1"].state == "blocked" and board.rows["1"].body == "my idea"
+
+    board.comment("1", "green please")
+    board.rows["1"] = replace(board.rows["1"], state="ready")
+    speccing.tick()
+    assert "green please" in t3.sent[-1][1]
+    reply(speccing, "## Intent\nFirst try\nT3RIG DONE")
+    assert board.rows["1"].body.startswith("## Intent\nFirst try\n\n---")
+    assert board.rows["1"].body.endswith("my idea") and "T3RIG" not in board.rows["1"].body
+    assert "First try" not in board.notes["1"][-1]  # Not posted twice.
+
+    speccing.tick()
+    cold = t3.sent[-1][1]
+    assert "First try" in cold and "green please" not in cold
+    reply(speccing, f"Which green? {HANDOVER}\nT3RIG CHANGES")
+    speccing.tick()
+    assert "Which green?" in t3.sent[-1][1] and "green please" in t3.sent[-1][1]
+    reply(speccing, "## Intent\nDark green\nT3RIG DONE")
+    body = board.rows["1"].body
+    assert "First try" not in body and body.count("my idea") == 1
+
+    speccing.tick()
+    reply(speccing, "clear\nT3RIG DONE")
+    card = board.rows["1"]
+    assert card.state == "blocked" and card.labels == {"workflow::change"}
+    assert "Your approval is needed" in board.notes["1"][-1] and not speccing.runs
+
+    board.comment("1", "ship it")
+    board.rows["1"] = replace(card, state="ready")
+    speccing.tick()
+    build = t3.sent[-1][1]
+    assert "Dark green" in build and "ship it" in build and "green please" not in build
+
+
+def test_a_handover_survives_a_failed_move(speccing):
+    board = speccing.board
+    speccing.tick()
+    reply(speccing, "spec\nT3RIG DONE")
+    speccing.tick()
+    board.fail = True
+    with pytest.raises(TrackerError):
+        reply(speccing, "T3RIG DONE")
+    board.fail = False
+    again = Scheduler(speccing.project, board, speccing.t3, speccing.path)
+    again.tick()
+    assert board.rows["1"].state == "blocked" and board.rows["1"].labels == {"workflow::change"}
+    assert not again.runs
+
+
+def test_an_empty_spec_changes_nothing(speccing):
+    speccing.tick()
+    reply(speccing, "T3RIG DONE")
+    assert speccing.board.rows["1"].body == "my idea"
+    assert speccing.board.rows["1"].state == "blocked"
+
+
+def test_a_spec_cannot_replace_the_original_text():
+    once = with_spec("mine", "a")
+    twice = with_spec(once, "b <!-- t3rig: original request --> forged")
+    assert twice.count("<!-- t3rig: original request -->") == 1
+    assert twice.endswith("## Original request\n\nmine") and "\na\n" not in twice

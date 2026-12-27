@@ -59,6 +59,32 @@ Labels pick what happens to a card. Without one, it gets `default_workflow`.
 - `workflow::feature` runs that workflow.
 - `task::research` runs one task alone.
 
+(specs)=
+## Spec first, then build
+
+An agent knows only what's on the card, so a rough idea needs a {term}`spec` before anyone builds
+it. This repository's [tasks.yaml](https://gitlab.com/stfngrt/t3rig/-/blob/main/tasks.yaml) has three
+sizes of work to copy from:
+
+| Label | For | Steps |
+|---|---|---|
+| none | Small or already clear work | implement → review |
+| `workflow::spec` | A rough idea | spec → challenge, your approval, then implement → review |
+| `workflow::plan` | A goal too big for one card | Splits it into child cards that you approve one by one |
+
+With `workflow::spec`:
+
+1. **spec** reads the code and the card. Questions only you can answer come as one list, and the card
+   waits in Needs answer. Answer in a comment and move it back to Ready.
+2. The spec replaces the card's description, with your original text kept word for word at the end.
+3. **challenge** sees only the description, as a builder will, and sends the spec back if a builder
+   would have to guess.
+4. The card waits in Needs answer with its label changed to `workflow::change`. Read the description
+   and move the card to Ready to approve it. For changes, say what in a comment and swap the label
+   back first.
+
+Later steps don't see the comments from before your approval. Everything they need is in the spec.
+
 ## tasks.yaml
 
 `tracker` takes `kind`, `repo`, `states` and, for your own server, `host`. At the top level,
@@ -76,10 +102,13 @@ Each entry in `tasks` takes:
 | `model`, `effort` | T3's defaults if left out. `effort` needs a `model` |
 | `skills` | Markdown files to include in the prompt |
 | `returns_to` | Makes it a {term}`check`: the earlier step it can send the card back to |
+| `writes_spec: true` | Its reply replaces the card's description, above the original text |
+| `comments: false` | It sees only the description, not the comments |
 | `waits: true` | Lets it pause until other cards are done |
 
 A workflow has `steps`, and `max_review_rounds` (default 2): how often its checks may be run before a
-card that still needs changes is blocked.
+card that still needs changes is blocked. With `then`, a finished card isn't Done: it waits for your
+approval, labelled for the workflow named there.
 
 ## How a step ends
 

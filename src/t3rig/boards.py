@@ -57,6 +57,16 @@ class Board(Protocol):
     def comment(self, card_id: str, body: str) -> None: ...
     def move(self, card: Card, state: str) -> None: ...
 
+    def update(
+        self,
+        card: Card,
+        body: str | None = None,
+        add: str | None = None,
+        remove: str | None = None,
+    ) -> None:
+        """Replace the card's description, or add and remove a label."""
+        ...
+
     def setup(self, selectors: list[str]) -> list[str]:
         """Create what's missing for these selector labels and the columns. Says what it made."""
         ...
@@ -110,6 +120,14 @@ class Forge:
                 return
             page += 1
 
+    def move(self, card: Card, state: str) -> None:
+        old = card.state if card.state != state else None
+        self.update(
+            card,
+            add=self.config.states[state],
+            remove=self.config.states[old] if old else None,
+        )
+
     def post(self, path: str, **fields: str) -> Any:
         args = [arg for key, value in fields.items() for arg in ("-f", f"{key}={value}")]
         return run_json([*self.cli, f"{self.base}{path}", "-X", "POST", *args])
@@ -119,6 +137,15 @@ class Forge:
         if len(states) > 1:
             raise TrackerError(f"#{card_id} has conflicting workflow labels: {states}")
         return states[0] if states else None
+
+    def update(
+        self,
+        card: Card,
+        body: str | None = None,
+        add: str | None = None,
+        remove: str | None = None,
+    ) -> None:
+        raise NotImplementedError
 
     def wanted_labels(self, selectors: list[str]) -> dict[str, str]:
         columns = {name: STATE_COLORS[state] for state, name in self.config.states.items()}
@@ -152,10 +179,19 @@ class GitLab(Forge):
     def comment(self, card_id: str, body: str) -> None:
         self.post(f"/issues/{card_id}/notes", body=without_quick_actions(body))
 
-    def move(self, card: Card, state: str) -> None:
-        args = ["-f", f"add_labels={self.config.states[state]}"]
-        if card.state and card.state != state:
-            args += ["-f", f"remove_labels={self.config.states[card.state]}"]
+    def update(
+        self,
+        card: Card,
+        body: str | None = None,
+        add: str | None = None,
+        remove: str | None = None,
+    ) -> None:
+        fields = {
+            "description": None if body is None else without_quick_actions(body),
+            "add_labels": add,
+            "remove_labels": remove,
+        }
+        args = [a for k, v in fields.items() if v is not None for a in ("-f", f"{k}={v}")]
         run_json([*self.cli, f"{self.base}/issues/{card.id}", "-X", "PUT", *args])
 
     def setup(self, selectors: list[str]) -> list[str]:
@@ -179,7 +215,7 @@ class GitLab(Forge):
 
 def without_quick_actions(body: str) -> str:
     """Escape lines GitLab would run as commands, such as `/close` or `/label ~Ready`. Comments
-    hold agents' replies, which mustn't be able to approve, close or relabel work."""
+    and specs hold agents' replies, which mustn't be able to approve, close or relabel work."""
     return re.sub(r"(?m)^/(?=[A-Za-z_]+(?:\s|$))", r"\\/", body.replace("\r", ""))
 
 
@@ -208,13 +244,17 @@ class GitHub(Forge):
     def comment(self, card_id: str, body: str) -> None:
         self.post(f"/issues/{card_id}/comments", body=body)
 
-    def move(self, card: Card, state: str) -> None:
+    def update(
+        self,
+        card: Card,
+        body: str | None = None,
+        add: str | None = None,
+        remove: str | None = None,
+    ) -> None:
         repo = f"{self.config.host}/{self.config.repo}" if self.config.host else self.config.repo
-        args = ["gh", "issue", "edit", card.id, "--repo", repo]
-        args += ["--add-label", self.config.states[state]]
-        if card.state and card.state != state:
-            args += ["--remove-label", self.config.states[card.state]]
-        run_json(args, json_output=False)
+        flags = {"--body": body, "--add-label": add, "--remove-label": remove}
+        args = [a for flag, value in flags.items() if value is not None for a in (flag, value)]
+        run_json(["gh", "issue", "edit", card.id, "--repo", repo, *args], json_output=False)
 
     def setup(self, selectors: list[str]) -> list[str]:
         existing = {row["name"].casefold() for row in self.pages("/labels")}

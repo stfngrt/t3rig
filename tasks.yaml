@@ -11,36 +11,100 @@ tracker:
 
 default_workflow: change
 
+workflows:
+  change:                       # Small or already specified work.
+    steps: [implement, review]
+    max_review_rounds: 2
+  spec:                         # A rough idea. Ends with a spec for a person to approve.
+    steps: [spec, challenge]
+    max_review_rounds: 2
+    then: change
+  plan:                         # A goal too big for one card.
+    steps: [plan]
+
 tasks:
+  spec:
+    provider: claude-code
+    model: claude-opus-5-5
+    effort: medium
+    writes_spec: true
+    instructions: |
+      Turn this issue into a spec. A builder who has never seen this project or this
+      conversation will build from it alone, and will invent whatever it leaves out. Do not
+      edit files.
+
+      Read the issue, its comments, docs/glossary.md, the ADRs and the code it touches. Look
+      facts up yourself. If a choice only a person can make would change what gets built, stop:
+      ask every such question at once, numbered, each with your recommended answer and its
+      reason, and end with T3RIG BLOCKED. Don't ask about anything you can decide well; decide
+      it and list it.
+
+      Otherwise write the spec, no longer than the work deserves, with these headings:
+      ## Intent: one sentence on what this is for.
+      ## What to build: the behaviour, as its user sees it. Not step-by-step orders.
+      ## Settled decisions: each with its reason, and who made it if a person did.
+      ## Done when: a checklist. Each item can be seen from outside, and says how to check it:
+      the command or action, and what it should show.
+      ## Not included: what a builder might add but shouldn't.
+      ## Read first: the files and docs to start from, and why each matters.
+
+      Prefer the smallest version that is useful by itself. If the issue is really several
+      pieces of work, say so and end with T3RIG BLOCKED, suggesting workflow::plan.
+  challenge:
+    provider: claude-code
+    model: claude-opus-5-5
+    effort: medium
+    returns_to: spec
+    comments: false             # Reads the spec cold, as the builder will.
+    instructions: |
+      The description is a spec. You are about to build from it, knowing nothing else. Do not
+      edit files. Below it is the original request, in a person's own words.
+
+      Check it against the code and the original request. Report only what would make a builder
+      go wrong: something they'd have to guess, a claim the code contradicts, a "Done when" item
+      nobody could check, part of the request that was dropped, or work nobody asked for. Quote
+      the line, and say what's missing. Don't raise wording, style or nice-to-haves. If a careful
+      builder would get it right, pass it.
   implement:
     provider: claude-code
     model: claude-opus-5-5
     effort: medium
     mode: auto-accept-edits
     instructions: |
-      Read docs/development.md, docs/glossary.md and the ADRs that apply. Make the
-      smallest change that fully solves the issue, test-first. Address any review
-      findings in the comments. Run the checks in docs/development.md. Don't commit:
-      leave the changes in this worktree. Report what changed and what you checked.
+      Read docs/development.md, docs/glossary.md and the ADRs that apply. Make the smallest
+      change that fully solves the issue, test-first. Address any review findings in the
+      comments. Don't reopen settled decisions. If the issue rests on something that isn't true,
+      stop and say so with T3RIG BLOCKED rather than working around it.
+      Run the checks in docs/development.md. Don't commit: leave the changes in this worktree.
+      Report each "Done when" item with what you ran and what it showed, and say plainly what
+      you couldn't check.
   review:
     provider: claude-code
     model: claude-opus-5-5
     effort: medium
     returns_to: implement
     instructions: |
-      Review this worktree's uncommitted changes, including untracked files, against
-      the issue. Do not edit files. Report only real problems: bugs, missing tests,
-      or a mismatch with the issue, each with path:line and why it matters. After the
-      first round, check only the fixes and what they broke.
+      Review this worktree's uncommitted changes, including untracked files, against the issue.
+      Do not edit files. Check every "Done when" item yourself, without relying on the
+      implementer's report. Report only real problems: bugs, missing tests, unmet items, or work
+      the issue didn't ask for, each with path:line and why it matters. After the first round,
+      check only the fixes and what they broke.
+  plan:
+    provider: claude-code
+    model: claude-opus-5-5
+    effort: medium
+    waits: true
+    instructions: |
+      This goal is too big for one card. If its child issues don't exist yet, propose them:
+      few, each useful and checkable by itself, in order, with what each depends on. End with
+      T3RIG BLOCKED so a person can agree. Once they have, create the agreed issues with
+      `glab issue create`, linking this one and labelled workflow::spec or workflow::change.
+      Never give them a column: a person approves each one. Then wait for them.
+      When they're all done, check the combined result against the goal and report.
   research:
     provider: claude-code
     model: claude-opus-5-5
     effort: medium
     instructions: |
-      Investigate the issue without editing files. Report evidence with sources, and
-      a recommendation. List any decision only a person can make.
-
-workflows:
-  change:
-    steps: [implement, review]
-    max_review_rounds: 2
+      Investigate the issue without editing files. Report evidence with sources, and a
+      recommendation. List any decision only a person can make.

@@ -314,6 +314,20 @@ def test_a_no_goes_back_to_the_builder_with_the_new_comments_only(rig):
     assert "after the comments on it" in rig.board.notes["1"][-1]
 
 
+def test_a_no_whose_builder_cant_start_is_tried_once_per_poll(rig, monkeypatch):
+    build(rig)
+    tries = []
+
+    def launch(**arguments):
+        tries.append(arguments["title"])
+        raise TaskError("no worktree")
+
+    monkeypatch.setattr(rig.t3, "launch", launch)
+    rig.board.rows["1"] = replace(rig.board.rows["1"], state="ready")
+    rig.tick()
+    assert len(tries) == 1 and rig.board.rows["1"].state == "blocked"
+
+
 def push_fix(rig, card="1", **fields):
     """The builder commits and pushes something to the open merge request, which then has these
     fields in GitLab."""
@@ -610,6 +624,29 @@ def test_a_failure_stops_going_live_until_it_is_tried_again(rig):
     assert went.read_text() == "1\n2\n"
     assert rig.board.closed == ["1", "2"]
     assert git(rig.main, "rev-parse", "HEAD") == git(rig.main, "rev-parse", "origin/main")
+
+
+def test_a_card_that_goes_live_on_the_second_try_is_finished(rig, monkeypatch):
+    live_rig(rig, run="test -e ../fixed")
+    build(rig)
+    merge(rig)
+    rig.tick()
+    assert rig.board.rows["1"].state == "blocked"
+    closed_in, close = [], rig.board.close
+
+    def closing(card):
+        closed_in.append(rig.board.rows[card.id].state)
+        close(card)
+
+    monkeypatch.setattr(rig.board, "close", closing)
+    (rig.main.parent / "fixed").write_text("")
+    rig.board.rows["1"] = replace(rig.board.rows["1"], state="ready")
+    launched, sent = len(rig.t3.launched), len(rig.t3.sent)
+    rig.tick()
+    assert closed_in == ["done"] and rig.board.closed == ["1"]
+    assert not rig.runs and "1" not in rig.board.rows  # Nothing moved it again after closing.
+    assert len(rig.t3.launched) == launched
+    assert rig.t3.sent[sent:] == [("lead", "t3rig: card #1 is now in Done. url")]
 
 
 @pytest.mark.parametrize("failed", [False, True])

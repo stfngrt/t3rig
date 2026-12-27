@@ -1218,7 +1218,6 @@ class Scheduler:
 
     def work(self) -> None:
         self.cards = {card.id: card for card in self.board.cards()}
-        polled = list(self.cards.values())
         known = set(self.runs)
         errors: list[Exception] = []
 
@@ -1248,7 +1247,7 @@ class Scheduler:
             save_state(poll_file(self.path), {"at": self.clock().isoformat(), "pid": os.getpid()})
         self.deliver()  # Going live can take long, and may restart t3rig itself.
         attempt(self.go_live)
-        for card in polled:
+        for card in list(self.cards.values()):  # As they are now: some were moved above.
             if card.id not in known and card.state in {"running", "review"}:
                 self.out(f"{card.ref} has no local run. Inspect it before moving it to Ready.")
             if card.conflict:

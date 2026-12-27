@@ -1,0 +1,5 @@
+{% for event in events %}
+<li><time datetime="{{ event.time }}">{{ event.time[11:19] }}</time> {{ event.text }}</li>
+{% else %}
+<li>Nothing yet</li>
+{% endfor %}

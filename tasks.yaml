@@ -1,0 +1,46 @@
+# How t3rig develops itself. The board is https://gitlab.com/stfngrt/t3rig/-/boards
+tracker:
+  kind: gitlab
+  repo: stfngrt/t3rig
+  states:
+    ready: Ready
+    running: In progress
+    review: In review
+    blocked: Needs answer
+    done: Done
+
+default_workflow: change
+
+tasks:
+  implement:
+    provider: claude-code
+    model: claude-opus-5-5
+    effort: medium
+    mode: auto-accept-edits
+    instructions: |
+      Read docs/development.md, docs/glossary.md and the ADRs that apply. Make the
+      smallest change that fully solves the issue, test-first. Address any review
+      findings in the comments. Run the checks in docs/development.md. Don't commit:
+      leave the changes in this worktree. Report what changed and what you checked.
+  review:
+    provider: claude-code
+    model: claude-opus-5-5
+    effort: medium
+    returns_to: implement
+    instructions: |
+      Review this worktree's uncommitted changes, including untracked files, against
+      the issue. Do not edit files. Report only real problems: bugs, missing tests,
+      or a mismatch with the issue, each with path:line and why it matters. After the
+      first round, check only the fixes and what they broke.
+  research:
+    provider: claude-code
+    model: claude-opus-5-5
+    effort: medium
+    instructions: |
+      Investigate the issue without editing files. Report evidence with sources, and
+      a recommendation. List any decision only a person can make.
+
+workflows:
+  change:
+    steps: [implement, review]
+    max_review_rounds: 2

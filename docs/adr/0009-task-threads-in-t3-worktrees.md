@@ -1,9 +1,9 @@
 # Task threads run in T3 worktrees
 
 **Status:** accepted (#38); supersedes ADR 0007's worktree location and ADR 0008's project-root
-start
+start; {doc}`ADR 0010 <0010-the-board-is-the-interface>` keeps the worktrees and drops the seats
 
-t3rig, not the lead, gives an issue its git worktree: the first {term}`task thread` for issue `#N`
+t3rig, not the lead, gives an issue its git worktree: the first task thread for issue `#N`
 is launched in a new T3 worktree on the branch `issue-N`, started from the remote's default branch,
 at T3's default location (outside the repo). Every later task thread of that issue, such as a
 review round, binds the same worktree with `existing_worktree`, found by its branch, so a worktree

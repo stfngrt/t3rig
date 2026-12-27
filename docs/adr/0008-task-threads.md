@@ -1,13 +1,13 @@
 # A per-task seat gets a thread per task
 
-**Status:** accepted (#33); supersedes ADR 0001 for per-task seats; where task threads start is
+**Status:** superseded by {doc}`ADR 0010 <0010-the-board-is-the-interface>`; was accepted (#33); supersedes ADR 0001 for per-task seats; where task threads start is
 superseded by ADR 0009
 
-{doc}`ADR 0001 <0001-seats-are-threads>` made a {term}`seat` one T3 {term}`thread`, found by its
+{doc}`ADR 0001 <0001-seats-are-threads>` made a seat one T3 thread, found by its
 title. That piled context from every issue into the worker seats' threads. Seats named in
 `per_task` in `rig.t3rig.yaml` now get a new thread per task: dev.impl one per issue, which lives
-through its fix rounds, and dev.review one per review round. A {term}`task thread`'s title is the
-seat's {term}`session name` plus the task (`dev-impl@self #18`, `dev-review@self #18 r2`), so it is
+through its fix rounds, and dev.review one per review round. A task thread's title is the
+seat's session name plus the task (`dev-impl@self #18`, `dev-review@self #18 r2`), so it is
 still found by title. The lead starts them with `t3rig send --new --task`, archives an issue's
 task threads when it closes, and links them in the closing comment. Long-lived seats (here
 dev.lead and dev.pm) keep one thread as in ADR 0001. Task threads start in the project root and

@@ -1,31 +1,65 @@
-"""Translate remote issue boards into a small, provider-independent task interface."""
+"""Issue boards behind one small interface. The tracker owns the board; t3rig reads and moves cards.
 
+To add a tracker, implement `Board` and register it in `ADAPTERS`. Nothing else knows which tracker
+is in use.
+"""
+
+import json
+import re
+import subprocess
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import Any, Protocol
 from urllib.parse import quote
 
-from t3rig.tracker import TrackerError, _run_json
+TIMEOUT_SECONDS = 60
+BOARD_NAME = "t3rig"
+STATE_COLORS = {
+    "ready": "#1f75cb",
+    "running": "#c17d10",
+    "review": "#7b58cf",
+    "blocked": "#dd2b0e",
+    "done": "#108548",
+}
+SELECTOR_COLOR = "#737278"
+
+
+class TrackerError(Exception):
+    """A tracker command failed or couldn't run."""
 
 
 @dataclass(frozen=True)
 class Card:
-    number: int
+    id: str  # The tracker's own id, such as "42". Some trackers use keys like "APP-42".
     title: str
     body: str
     url: str
     labels: frozenset[str]
-    state: str | None
+    state: str | None  # One of `STATES`'s keys, or None when the card is in no mapped column.
+
+    @property
+    def ref(self) -> str:
+        return card_ref(self.id)
+
+
+def card_ref(card_id: str) -> str:
+    """How people write a card's id: `#42`, or a key as it is."""
+    return f"#{card_id}" if card_id.isdigit() else card_id
 
 
 class Board(Protocol):
     def cards(self) -> list[Card]:
-        """Open issues in this project's scope. A missing card withdraws authorization."""
+        """Every open card, in the order to take them. A missing card withdraws authorization, so
+        raise TrackerError rather than return an incomplete list."""
         ...
 
-    def comments(self, number: int) -> list[str]: ...
-    def comment(self, number: int, body: str) -> None: ...
+    def comments(self, card_id: str) -> list[str]: ...
+    def comment(self, card_id: str, body: str) -> None: ...
     def move(self, card: Card, state: str) -> None: ...
+
+    def setup(self, selectors: list[str]) -> list[str]:
+        """Create what's missing for these selector labels and the columns. Says what it made."""
+        ...
 
 
 @dataclass(frozen=True)
@@ -37,24 +71,38 @@ class BoardConfig:
     host: str | None = None
 
 
-class Labels:
-    """Issue labels are the columns for GitLab and for GitHub without Projects."""
+def run_json(command: list[str], *, json_output: bool = True) -> Any:
+    name = " ".join(command[:3])
+    try:
+        result = subprocess.run(
+            command, capture_output=True, text=True, timeout=TIMEOUT_SECONDS, check=False
+        )
+    except FileNotFoundError as error:
+        raise TrackerError(f"can't find `{command[0]}`; is it installed?") from error
+    except subprocess.TimeoutExpired as error:
+        raise TrackerError(f"`{name}` timed out") from error
+    if result.returncode != 0:
+        detail = result.stderr.strip() or result.stdout.strip()
+        raise TrackerError(f"`{name}` exited {result.returncode}: {detail}")
+    try:
+        return json.loads(result.stdout) if json_output else result.stdout
+    except ValueError as error:
+        raise TrackerError(f"`{name}` didn't return JSON") from error
 
-    def __init__(self, config: BoardConfig):
+
+class Forge:
+    """What GitLab and GitHub share: a paged REST API, reached through the forge's own CLI."""
+
+    def __init__(self, config: BoardConfig, cli: str, base: str):
         self.config = config
-        self.github = config.kind == "github"
-        self.cli = ["gh" if self.github else "glab", "api"]
-        if config.host:
-            self.cli.extend(["--hostname", config.host])
-        self.base = (
-            f"repos/{config.repo}" if self.github else f"projects/{quote(config.repo, safe='')}"
-        ) + "/issues"
+        self.cli = [cli, "api", *(["--hostname", config.host] if config.host else [])]
+        self.base = base
 
     def pages(self, path: str) -> Iterator[dict[str, Any]]:
         sep = "&" if "?" in path else "?"
         page = 1
         while True:
-            rows = _run_json([*self.cli, f"{self.base}{path}{sep}per_page=100&page={page}"])
+            rows = run_json([*self.cli, f"{self.base}{path}{sep}per_page=100&page={page}"])
             if not isinstance(rows, list):
                 raise TrackerError("expected an issue tracker list")
             yield from rows
@@ -62,59 +110,120 @@ class Labels:
                 return
             page += 1
 
+    def post(self, path: str, **fields: str) -> Any:
+        args = [arg for key, value in fields.items() for arg in ("-f", f"{key}={value}")]
+        return run_json([*self.cli, f"{self.base}{path}", "-X", "POST", *args])
+
+    def state_of(self, card_id: str, labels: frozenset[str]) -> str | None:
+        states = [s for s, label in self.config.states.items() if label in labels]
+        if len(states) > 1:
+            raise TrackerError(f"#{card_id} has conflicting workflow labels: {states}")
+        return states[0] if states else None
+
+    def wanted_labels(self, selectors: list[str]) -> dict[str, str]:
+        columns = {name: STATE_COLORS[state] for state, name in self.config.states.items()}
+        return columns | dict.fromkeys(selectors, SELECTOR_COLOR)
+
+
+class GitLab(Forge):
+    """A GitLab issue board: each column is a label list, and dragging a card changes its label."""
+
+    def __init__(self, config: BoardConfig):
+        super().__init__(config, "glab", f"projects/{quote(config.repo, safe='')}")
+
     def cards(self) -> list[Card]:
         cards = []
-        for row in self.pages("?state=open" if self.github else "?state=opened"):
+        # The order people drag cards into on the board.
+        for row in self.pages("/issues?state=opened&order_by=relative_position&sort=asc"):
+            card_id, labels = str(row["iid"]), frozenset(row["labels"])
+            state = self.state_of(card_id, labels)
+            body = row.get("description") or ""
+            cards.append(Card(card_id, row["title"], body, row["web_url"], labels, state))
+        return cards
+
+    def comments(self, card_id: str) -> list[str]:
+        # Internal notes stay out: the agent's reply is posted where everyone can read it.
+        return [
+            note["body"]
+            for note in self.pages(f"/issues/{card_id}/notes?order_by=created_at&sort=asc")
+            if not (note.get("system") or note.get("internal") or note.get("confidential"))
+        ]
+
+    def comment(self, card_id: str, body: str) -> None:
+        self.post(f"/issues/{card_id}/notes", body=without_quick_actions(body))
+
+    def move(self, card: Card, state: str) -> None:
+        args = ["-f", f"add_labels={self.config.states[state]}"]
+        if card.state and card.state != state:
+            args += ["-f", f"remove_labels={self.config.states[card.state]}"]
+        run_json([*self.cli, f"{self.base}/issues/{card.id}", "-X", "PUT", *args])
+
+    def setup(self, selectors: list[str]) -> list[str]:
+        made = []
+        ids = {row["name"]: row["id"] for row in self.pages("/labels")}
+        for name, color in self.wanted_labels(selectors).items():
+            if name not in ids:
+                ids[name] = self.post("/labels", name=name, color=color)["id"]
+                made.append(f"label {name}")
+        board = next((b for b in self.pages("/boards") if b["name"] == BOARD_NAME), None)
+        if board is None:
+            board = self.post("/boards", name=BOARD_NAME)
+            made.append(f"board {BOARD_NAME}")
+        listed = {(row.get("label") or {}).get("name") for row in board.get("lists") or []}
+        for name in self.config.states.values():
+            if name not in listed:
+                self.post(f"/boards/{board['id']}/lists", label_id=str(ids[name]))
+                made.append(f"column {name}")
+        return made
+
+
+def without_quick_actions(body: str) -> str:
+    """Escape lines GitLab would run as commands, such as `/close` or `/label ~Ready`. Comments
+    hold agents' replies, which mustn't be able to approve, close or relabel work."""
+    return re.sub(r"(?m)^/(?=[A-Za-z_]+(?:\s|$))", r"\\/", body.replace("\r", ""))
+
+
+class GitHub(Forge):
+    """GitHub issues, with labels as the columns."""
+
+    def __init__(self, config: BoardConfig):
+        super().__init__(config, "gh", f"repos/{config.repo}")
+
+    def cards(self) -> list[Card]:
+        cards = []
+        for row in self.pages("/issues?state=open"):
             if "pull_request" in row:
                 continue
-            labels = frozenset(x["name"] if self.github else x for x in row["labels"])
-            states = [s for s, label in self.config.states.items() if label in labels]
-            number = row["number" if self.github else "iid"]
-            if len(states) > 1:
-                raise TrackerError(f"#{number} has conflicting workflow labels: {states}")
+            card_id = str(row["number"])
+            labels = frozenset(label["name"] for label in row["labels"])
+            state = self.state_of(card_id, labels)
             cards.append(
-                Card(
-                    number,
-                    row["title"],
-                    row.get("body" if self.github else "description") or "",
-                    row["html_url" if self.github else "web_url"],
-                    labels,
-                    states[0] if states else None,
-                )
+                Card(card_id, row["title"], row.get("body") or "", row["html_url"], labels, state)
             )
         return cards
 
-    def comments(self, number: int) -> list[str]:
-        suffix = "comments" if self.github else "notes?order_by=created_at&sort=asc"
-        return [r["body"] for r in self.pages(f"/{number}/{suffix}") if not r.get("system")]
+    def comments(self, card_id: str) -> list[str]:
+        return [row["body"] for row in self.pages(f"/issues/{card_id}/comments")]
 
-    def comment(self, number: int, body: str) -> None:
-        suffix = "comments" if self.github else "notes"
-        _run_json([*self.cli, f"{self.base}/{number}/{suffix}", "-f", f"body={body}"])
+    def comment(self, card_id: str, body: str) -> None:
+        self.post(f"/issues/{card_id}/comments", body=body)
 
     def move(self, card: Card, state: str) -> None:
-        target = self.config.states[state]
-        old = self.config.states[card.state] if card.state else None
-        if self.github:
-            repo = self.config.repo
-            if self.config.host:
-                repo = f"{self.config.host}/{repo}"
-            args = ["gh", "issue", "edit", str(card.number), "--repo", repo, "--add-label", target]
-            if old:
-                args.extend(["--remove-label", old])
-            _run_json(args, json_output=False)
-        else:
-            args = [
-                *self.cli,
-                f"{self.base}/{card.number}",
-                "-X",
-                "PUT",
-                "-f",
-                f"add_labels={target}",
-            ]
-            if old:
-                args.extend(["-f", f"remove_labels={old}"])
-            _run_json(args)
+        repo = f"{self.config.host}/{self.config.repo}" if self.config.host else self.config.repo
+        args = ["gh", "issue", "edit", card.id, "--repo", repo]
+        args += ["--add-label", self.config.states[state]]
+        if card.state and card.state != state:
+            args += ["--remove-label", self.config.states[card.state]]
+        run_json(args, json_output=False)
+
+    def setup(self, selectors: list[str]) -> list[str]:
+        existing = {row["name"].casefold() for row in self.pages("/labels")}
+        made = []
+        for name, color in self.wanted_labels(selectors).items():
+            if name.casefold() not in existing:
+                self.post("/labels", name=name, color=color.removeprefix("#"))
+                made.append(f"label {name}")
+        return made
 
 
 PROJECT = """
@@ -144,14 +253,14 @@ mutation($id:ID!, $item:ID!, $field:ID!, $option:String!) {
 """
 
 
-class GitHubProject(Labels):
+class GitHubProject(GitHub):
     """Use Projects v2 Status, scoped to issues belonging to the configured repository."""
 
     def graphql(self, query: str, **variables: str) -> dict[str, Any]:
         args = [*self.cli, "graphql", "-f", f"query={query}", "-f", f"id={self.config.project_id}"]
         for key, value in variables.items():
             args.extend(["-f", f"{key}={value}"])
-        result = _run_json(args)
+        result = run_json(args)
         if result.get("errors") or not result.get("data"):
             raise TrackerError(f"GitHub Project request failed: {result.get('errors')}")
         return result["data"]
@@ -182,17 +291,12 @@ class GitHubProject(Labels):
                     continue
                 if row["labels"]["pageInfo"]["hasNextPage"]:
                     raise TrackerError(f"too many labels on #{row['number']}")
-                self.items[row["number"]] = item["id"]
+                card_id = str(row["number"])
+                self.items[card_id] = item["id"]
                 status = (item.get("fieldValueByName") or {}).get("name")
+                labels = frozenset(x["name"] for x in row["labels"]["nodes"])
                 cards.append(
-                    Card(
-                        row["number"],
-                        row["title"],
-                        row["body"],
-                        row["url"],
-                        frozenset(x["name"] for x in row["labels"]["nodes"]),
-                        states.get(status),
-                    )
+                    Card(card_id, row["title"], row["body"], row["url"], labels, states.get(status))
                 )
             page = project["items"]["pageInfo"]
             if not page["hasNextPage"]:
@@ -202,14 +306,17 @@ class GitHubProject(Labels):
     def move(self, card: Card, state: str) -> None:
         self.graphql(
             UPDATE,
-            item=self.items[card.number],
+            item=self.items[card.id],
             field=self.field,
             option=self.options[self.config.states[state]],
         )
 
+    def wanted_labels(self, selectors: list[str]) -> dict[str, str]:
+        return dict.fromkeys(selectors, SELECTOR_COLOR)  # The columns are Status options.
+
 
 def github(config: BoardConfig) -> Board:
-    return GitHubProject(config) if config.project_id else Labels(config)
+    return GitHubProject(config) if config.project_id else GitHub(config)
 
 
-ADAPTERS: dict[str, Callable[[BoardConfig], Board]] = {"github": github, "gitlab": Labels}
+ADAPTERS: dict[str, Callable[[BoardConfig], Board]] = {"gitlab": GitLab, "github": github}

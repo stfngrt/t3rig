@@ -1,5 +1,0 @@
-{% for e in events %}
-<li class="{{ e.kind }}"><time datetime="{{ e.time }}">{{ e.time[11:19] }}</time> {{ e.text }}</li>
-{% else %}
-<li>No activity yet.</li>
-{% endfor %}

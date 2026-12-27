@@ -1,80 +1,115 @@
-{% macro story(item, level="h2") %}
-<p class="kicker">{{ item.kicker }}</p>
-<{{ level }}><a href="{{ links[item.about] }}">{{ item.headline }}</a></{{ level }}>
-<p class="standfirst">{{ item.standfirst }}</p>
-<div class="copy">{% for part in item.body.split("\n\n") %}<p>{{ part }}</p>{% endfor %}</div>
-{% endmacro %}
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light dark">
-  <title>The {{ name }} Daily{% if day %}, {{ day }}{% endif %}</title>
-  <link rel="stylesheet" href="/static/paper.css">
-</head>
-<body>
-<main>
-  <nav>
-    <a href="/">Board</a>
-    <span>
-      {% if older %}<a href="/paper/{{ older }}">Earlier paper</a>{% endif %}
-      {% if newer %}<a href="/paper/{{ newer }}">Later paper</a>{% endif %}
-    </span>
-  </nav>
-  <header>
-    <h1>The {{ name }} Daily</h1>
-    {% if day %}<p>{{ day }}</p>{% endif %}
-  </header>
+{% extends "base.html" %}
+{% block title %}{{ story.headline if story else when ~ " at " ~ name }}{% endblock %}
 
-  {% if not day %}
-  <section class="quiet">
-    <h2>No paper yet</h2>
-    <p>Run <code>t3rig paper</code> to write today’s.</p>
-  </section>
-  {% else %}
-  <section class="band">
-    <p>The 24 hours from {{ band }}</p>
+{% block side %}
+<aside class="side" aria-label="Papers">
+  {% for paper in recent %}
+  <details{% if paper.day == day %} open{% endif %}>
+    <summary>{{ paper.name }}{% if paper.day == today %} · today{% endif %}</summary>
     <ul>
-      {% for count, one, many in figures %}<li><b>{{ count }}</b> {{ one if count == 1 else many }}</li>{% endfor %}
+      <li><a href="/paper/{{ paper.day }}"{% if paper.day == day and not story %} aria-current="page"{% endif %}>Front page</a></li>
+      {% for item in paper.stories %}
+      <li><a href="/paper/{{ paper.day }}/{{ loop.index }}"{% if paper.day == day and loop.index == place %} aria-current="page"{% endif %}>{{ item.headline }}</a></li>
+      {% endfor %}
     </ul>
+  </details>
+  {% endfor %}
+  {% if papers > recent|length %}<p><a href="/archive">All {{ papers }} papers</a></p>{% endif %}
+  <section class="options">
+    <div sse-swap="writing">{{ writing|safe }}</div>
+    {% if editable %}
+    <form data-schedule>
+      <label><input type="checkbox" name="on"{% if every %} checked{% endif %}> Write it every day at</label>
+      <input type="time" name="at" value="{{ every or '07:00' }}" required aria-label="Time">
+      <output></output>
+    </form>
+    {% elif every %}<p>Written every day at {{ every }}</p>{% endif %}
   </section>
+</aside>
+{% endblock %}
 
-  {% if words and words.risk %}
-  <p class="risk"><b>At risk</b> <a href="{{ links[words.risk.about] }}">{{ words.risk.text }}</a></p>
-  {% endif %}
+{% macro teaser(item, place, level) %}
+<p class="kicker">{{ item.kicker }}</p>
+<{{ level }}><a href="/paper/{{ day }}/{{ place }}">{{ item.headline }}</a></{{ level }}>
+<p>{{ item.summary }}</p>
+{% endmacro %}
 
-  <div class="front">
-    <div>
-      {% if words %}
-      <article class="lead">{{ story(words.lead) }}</article>
-      {% if words.stories %}
-      <div class="rest">
-        {% for item in words.stories %}<article>{{ story(item, "h3") }}</article>{% endfor %}
-      </div>
-      {% endif %}
-      {% else %}
-      <section class="quiet"><h2>A quiet day: nothing new since yesterday.</h2></section>
-      {% endif %}
+{% block main %}
+{% if not day %}
+<section class="sheet empty">
+  <h1>No paper yet</h1>
+  <p>A front page on the last 24 hours: what changed, what it means, and what needs you.</p>
+</section>
+
+{% elif story %}
+<article class="sheet story">
+  <p class="dateline"><a href="/paper/{{ day }}">{{ date }}</a></p>
+  <p class="kicker">{{ story.kicker }}</p>
+  <h1>{{ story.headline }}</h1>
+  <p class="standfirst">{{ story.summary }}</p>
+  <div class="copy">{% for part in story.body.split("\n\n") %}<p>{{ part }}</p>{% endfor %}</div>
+  <section class="records">
+    <h2>What it’s based on</h2>
+    {% for id in story.about %}{% set record = records[id] %}
+    <div class="record">
+      <h3><a href="{{ record.url }}">{{ record.title }}</a></h3>
+      <p class="fact">{% if record.landed %}Change {{ id }}, landed {{ record.landed[11:16] }}{% else %}Card {{ id }}, then in {{ record.column }}{% endif %}</p>
+      {% for step in record.steps or [] %}
+      <details>
+        <summary>{{ step.task }}{% if step.result in marks %} <span title="{{ step.result }}">{{ marks[step.result] }}</span>{% endif %}</summary>
+        {% if step.link %}<p><a href="{{ step.link }}">Open its thread</a></p>{% endif %}
+        <p class="said">{{ step.said }}</p>
+      </details>
+      {% endfor %}
     </div>
-    <aside>
-      {% if needs %}
-      <h2>Needs you</h2>
-      <ul>{% for card in needs %}<li><a href="{{ card.url }}">{{ card.title }}</a><span>{{ card.why }}</span></li>{% endfor %}</ul>
-      {% endif %}
-      {% if words and words.briefs %}
-      <h2>In brief</h2>
-      <ul>{% for brief in words.briefs %}<li><a href="{{ links[brief.about] }}">{{ brief.text }}</a></li>{% endfor %}</ul>
-      {% endif %}
-      {% if words and words.next %}
-      <h2>Next</h2>
-      <p>{{ words.next }}</p>
-      {% endif %}
-    </aside>
-  </div>
+    {% endfor %}
+  </section>
+  <nav class="turn" aria-label="Stories">
+    {% if place > 1 %}<a href="/paper/{{ day }}/{{ place - 1 }}">← {{ stories[place - 2].headline }}</a>{% endif %}
+    {% if place < stories|length %}<a class="on" href="/paper/{{ day }}/{{ place + 1 }}">{{ stories[place].headline }} →</a>{% endif %}
+  </nav>
+</article>
 
-  <footer>Written by an agent from the board, the finished steps and the commits. t3rig counted the figures.</footer>
+{% else %}
+<section class="sheet front">
+  <p class="dateline"><span>{{ date }} · made at {{ made }}</span><span>No. {{ number }}</span></p>
+  <h1>{{ when }} at {{ name }}</h1>
+  <ul class="figures">
+    {% for count, one, many in figures %}<li><b>{{ count }}</b> {{ one if count == 1 else many }}</li>{% endfor %}
+  </ul>
+  <p class="counted">Counted by t3rig from its own records, for the 24 hours before it was made.</p>
+  {% if needs %}
+  <p class="line needs-line"><span class="kicker">Needs you</span>
+    {% for card in needs[:3] %}<a href="{{ card.url }}">{{ card.title }}</a>{{ ", " if not loop.last }}{% endfor %}
+    {%- if needs|length > 3 %} and <a href="/needs">{{ needs|length - 3 }} more</a>{% endif %}</p>
   {% endif %}
-</main>
-</body>
-</html>
+  {% if words and words.risk %}
+  <p class="line"><span class="kicker risk">At risk</span> <a href="{{ records[words.risk.about[0]].url }}">{{ words.risk.text }}</a></p>
+  {% endif %}
+
+  {% if stories %}
+  <article class="lead">{{ teaser(stories[0], 1, "h2") }}
+    <p><a href="/paper/{{ day }}/1">Read the story →</a></p>
+  </article>
+  {% if stories|length > 1 %}
+  <div class="more">
+    {% for item in stories[1:] %}<article>{{ teaser(item, loop.index + 1, "h3") }}</article>{% endfor %}
+  </div>
+  {% endif %}
+  {% else %}
+  <article class="lead"><h2>A quiet day: nothing new since yesterday.</h2></article>
+  {% endif %}
+
+  {% if words and (words.briefs or words.next) %}
+  <div class="foot">
+    {% if words.briefs %}
+    <section><h3>In brief</h3>
+      <ul>{% for brief in words.briefs %}<li><a href="{{ records[brief.about[0]].url }}">{{ brief.text }}</a></li>{% endfor %}</ul>
+    </section>
+    {% endif %}
+    {% if words.next %}<section><h3>Next</h3><p>{{ words.next }}</p></section>{% endif %}
+  </div>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

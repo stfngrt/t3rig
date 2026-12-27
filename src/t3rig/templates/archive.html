@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Archive{% endblock %}
+{% block main %}
+<header class="top"><h1>Archive</h1></header>
+<form class="find" action="/archive"><input type="search" name="q" value="{{ q }}" placeholder="Search every paper" aria-label="Search every paper"></form>
+{% for month, papers in months %}
+<section class="month">
+  <h2>{{ month }}</h2>
+  {% for paper in papers %}
+  <article>
+    <a class="when" href="/paper/{{ paper.day }}">{{ paper.name }}</a>
+    <ul>
+      {% for item in paper.stories %}<li><a href="/paper/{{ paper.day }}/{{ loop.index }}">{{ item.headline }}</a></li>
+      {% else %}<li>A quiet day</li>{% endfor %}
+    </ul>
+  </article>
+  {% endfor %}
+</section>
+{% else %}
+<p>{{ "No paper mentions “" ~ q ~ "”." if q else "No papers yet." }}</p>
+{% endfor %}
+{% endblock %}

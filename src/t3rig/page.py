@@ -1,4 +1,4 @@
-"""The live, read-only board page. Runs the scheduler and shows its cards by column."""
+"""The live pages: the daily paper, the board, and what needs you. Runs the scheduler."""
 
 import asyncio
 import ipaddress
@@ -7,26 +7,29 @@ import threading
 from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, time
 from pathlib import Path
 from types import FrameType
-from typing import Any
+from typing import Annotated, Any
 
 import uvicorn
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import APIRouter, Body, Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from jinja2 import Environment, PackageLoader
 
+from t3rig import paper
 from t3rig.scheduler import Scheduler, now
-from t3rig.snapshot import snapshot, summary
-from t3rig.threads import TaskError
+from t3rig.snapshot import needing, snapshot, summary
+from t3rig.state import load_state, save_state
+from t3rig.threads import T3, T3Code, TaskError
 
 HOST = "127.0.0.1"  # No login, so only reachable from another machine with `--host`.
 ALLOWED_HOSTS = [HOST, "localhost"]
 KEEPALIVE_SECONDS = 15
-FRAGMENTS = ("summary", "board", "log")
+FRAGMENTS = ("summary", "board", "log", "badge", "needs", "writing")
+RECENT = 7  # Papers in the side list. The archive has them all.
 MARKS = {"done": "✓", "changes": "↩", "blocked": "!", "waiting": "…", "withdrawn": "×"}
 
 
@@ -48,7 +51,7 @@ def sse_message(event: str, data: str) -> str:
 class BoardServer:
     """The scheduler's loop and what the page shows of it."""
 
-    def __init__(self, scheduler: Scheduler, interval: float):
+    def __init__(self, scheduler: Scheduler, interval: float, t3: T3 | None = None):
         self.scheduler, self.interval = scheduler, interval
         self.events: deque[dict[str, str]] = deque(maxlen=200)
         self.print = scheduler.out
@@ -58,6 +61,13 @@ class BoardServer:
         self.board = snapshot(scheduler)
         self.lock = threading.RLock()  # Held while polling, and to change a card from the page.
         self.editable = True  # Whether the page may change the board.
+        self.t3 = t3 or scheduler.t3  # For the paper, whose writing runs beside the polls.
+        self.options = scheduler.path.with_suffix(".paper.json")
+        self.every: str = load_state(self.options).get("at", "")  # When the paper is due, "07:00".
+        self.tried: date | None = None  # The last day the paper was started because it was due.
+        self.writing = False
+        self.written = ""
+        self.paper_error = ""
         self.version = 0
         self.wake: asyncio.Event | None = None
         self.changed = asyncio.Condition()
@@ -83,6 +93,10 @@ class BoardServer:
                     self.log(f"Will retry: {error}")
                 self.error = str(error)
             self.board = snapshot(self.scheduler)
+        moment = datetime.now().astimezone()
+        if self.is_due(moment):
+            self.tried = moment.date()
+            self.start_paper()
 
     def refresh(self) -> None:
         """Show the scheduler's cards as they are now, and poll soon. Safe from any thread."""
@@ -119,36 +133,102 @@ class BoardServer:
             with suppress(TimeoutError):
                 await asyncio.wait_for(self.wake.wait(), self.interval)
 
+    def schedule(self, at: str) -> None:
+        """Write the paper every day at this time, such as "07:00", or never for ""."""
+        if at:
+            time.fromisoformat(at)
+        save_state(self.options, {"at": at})
+        self.every = at
+
+    def is_due(self, moment: datetime) -> bool:
+        if not self.every or self.writing or self.tried == moment.date():
+            return False
+        due = datetime.combine(moment.date(), time.fromisoformat(self.every)).astimezone()
+        edition = paper.read_edition(self.scheduler.path, moment.date().isoformat())
+        return moment >= due and not (edition and datetime.fromisoformat(edition["to"]) >= due)
+
+    def start_paper(self) -> bool:
+        """Write today's paper in the background. False if that's already happening."""
+        with self.lock:
+            if self.writing:
+                return False
+            self.writing, self.paper_error = True, ""
+        threading.Thread(target=self.write_paper, daemon=True).start()
+        self.announce()
+        return True
+
+    def write_paper(self) -> None:
+        scheduler = self.scheduler
+        try:
+            with self.lock:  # Not while a poll is moving cards.
+                desk = Scheduler(scheduler.project, scheduler.board, self.t3, scheduler.path)
+                facts = paper.gather(desk, datetime.now().astimezone())
+            paper.publish(scheduler.project, self.t3, scheduler.path, facts)
+            self.written = now()
+            self.log("Today's paper is written")
+        except Exception as error:  # Shown on the page, where it was asked for.
+            self.paper_error = str(error)
+            self.log(f"Today's paper wasn't written: {error}")
+        self.writing = False
+        self.announce()
+
     def fragment(self, name: str) -> str:
+        today = date.today().isoformat()
         return self.templates.get_template(f"_{name}.html").render(
             board=self.board,
             summary=summary(self.board),
+            needing=needing(self.board),
             events=list(self.events),
             checked=self.checked,
             error=self.error,
             marks=MARKS,
             editable=self.editable,
             choices=self.scheduler.project.selectors,
+            writing=self.writing,
+            written=self.written,
+            paper_error=self.paper_error,
+            has_today=today in paper.editions(self.scheduler.path)[:1],
         )
 
-    def paper(self, day: str | None) -> str | None:
-        """The paper of this day, or the newest. Read from disk each time, so a new one shows."""
-        from t3rig import paper  # It uses `snapshot`.
-
-        days = paper.editions(self.scheduler.path)
-        day = day or next(iter(days), None)
-        edition = paper.read_edition(self.scheduler.path, day) if day else None
-        if day and edition is None:
-            return None
-        name = self.board["project"].rpartition("/")[2]
-        shown = paper.view(edition, day, days) if edition else {}
-        return self.templates.get_template("paper.html").render(name=name, **shown)
-
-    def page(self) -> str:
+    def page(self, here: str, template: str | None = None, **values: Any) -> str:
         fragments = {name: self.fragment(name) for name in FRAGMENTS}
-        return self.templates.get_template("page.html").render(
-            project=self.board["project"], **fragments
+        project = self.board["project"]
+        return self.templates.get_template(f"{template or here}.html").render(
+            fragments
+            | {"here": here, "project": project, "name": project.rpartition("/")[2]}
+            | {"editable": self.editable, "marks": MARKS}
+            | values
         )
+
+    def paper(self, day: str | None = None, place: int = 0) -> str | None:
+        """A paper's front page, or one of its stories. None if there's no such paper or story."""
+        path, today = self.scheduler.path, date.today()
+        days = paper.editions(path)
+        day = day or next(iter(days), None)
+        values: dict[str, Any] = {}
+        if day:
+            edition = paper.read_edition(path, day)
+            if edition is None or not 0 <= place <= len(paper.stories(edition)):
+                return None
+            values = paper.view(edition, day, days, today)
+            values["story"] = values["stories"][place - 1] if place else None
+        recent = days[:RECENT] if day in days[:RECENT] or not day else [*days[:RECENT], day]
+        return self.page(
+            "paper",
+            **{"when": "No paper yet", "place": place, "every": self.every} | values,
+            recent=paper.headlines(path, recent),
+            papers=len(days),
+            today=today.isoformat(),
+        )
+
+    def archive(self, q: str) -> str:
+        path = self.scheduler.path
+        found = paper.search(path, q) if q else paper.editions(path)
+        months: dict[str, list] = {}
+        for entry in paper.headlines(path, found):
+            month = f"{date.fromisoformat(entry['day']):%B %Y}"
+            months.setdefault(month, []).append(entry)
+        return self.page("archive", q=q, months=list(months.items()))
 
     async def stream(self, disconnected: Callable[[], Awaitable[bool]]) -> AsyncIterator[str]:
         """Server-sent events: each fragment that changed, and a keepalive when nothing did."""
@@ -171,6 +251,17 @@ class BoardServer:
                         idle = True
             if idle:  # Outside the lock, so a slow client can't hold up notify().
                 yield ": keepalive\n\n"
+
+
+def may_change(server: BoardServer) -> Callable[..., None]:
+    """Guards what changes something. There's no login, so it takes this machine, and a header that
+    another website's page can't send without asking first."""
+
+    def check(x_t3rig: Annotated[str | None, Header()] = None) -> None:
+        if not server.editable or x_t3rig != "1":
+            raise HTTPException(403, "Only the page on this machine can change things")
+
+    return check
 
 
 def create_app(server: BoardServer, host: str = HOST) -> FastAPI:
@@ -196,16 +287,41 @@ def create_app(server: BoardServer, host: str = HOST) -> FastAPI:
     app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
 
     @app.get("/", response_class=HTMLResponse)
-    def page() -> str:
-        return server.page()
-
-    @app.get("/paper", response_class=HTMLResponse)
     @app.get("/paper/{day}", response_class=HTMLResponse)
-    def paper(day: str | None = None) -> str:
-        html = server.paper(day)
+    @app.get("/paper/{day}/{place}", response_class=HTMLResponse)
+    def front_page(day: str | None = None, place: int = 0) -> str:
+        html = server.paper(day, place)
         if html is None:
-            raise HTTPException(404, "No paper for that day")
+            raise HTTPException(404, "There's no such paper")
         return html
+
+    @app.get("/board", response_class=HTMLResponse)
+    def board_page() -> str:
+        return server.page("board")
+
+    @app.get("/needs", response_class=HTMLResponse)
+    def needs_page() -> str:
+        return server.page("needs")
+
+    @app.get("/archive", response_class=HTMLResponse)
+    def archive(q: str = "") -> str:
+        return server.archive(q.strip())
+
+    options = APIRouter(dependencies=[Depends(may_change(server))])
+
+    @options.post("/api/paper", status_code=202)
+    def write_paper() -> dict[str, bool]:
+        return {"started": server.start_paper()}
+
+    @options.post("/api/paper/schedule")
+    def schedule(at: Annotated[str, Body(embed=True)]) -> dict[str, str]:
+        try:
+            server.schedule(at)
+        except ValueError as error:
+            raise HTTPException(400, "Give a time such as 07:00") from error
+        return {"at": server.every}
+
+    app.include_router(options)
 
     @app.get("/fragments/{name}", response_class=HTMLResponse)
     def fragment(name: str) -> str:
@@ -259,10 +375,10 @@ class _Uvicorn(uvicorn.Server):
 def serve(scheduler: Scheduler, interval: float, host: str, port: int) -> None:
     """Run the scheduler and its page in the foreground until Ctrl-C."""
     with listen(host, port) as sock:
-        server = BoardServer(scheduler, interval)
+        server = BoardServer(scheduler, interval, T3Code())
         shown = f"[{host}]" if ":" in host else host
-        print(f"Board: http://{shown}:{port}/", flush=True)
+        print(f"Pages: http://{shown}:{port}/", flush=True)
         if host != HOST:
-            print("Anyone who can reach this address can read the page; it has no login.")
+            print("Anyone who can reach this address can read the pages; they have no login.")
         config = uvicorn.Config(create_app(server, host), log_level="warning")
         _Uvicorn(config, server.close_streams).run(sockets=[sock])

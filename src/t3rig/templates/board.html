@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block head %}
+<link rel="stylesheet" href="/static/board.css">
+<script src="/static/board.js" defer></script>
+{% endblock %}
+{% block main %}
+<header class="top">
+  <h1>{{ project }}</h1>
+  <div sse-swap="summary" aria-live="polite">{{ summary|safe }}</div>
+</header>
+<div class="board" sse-swap="board">{{ board|safe }}</div>
+<!-- Only the list is swapped, so an open log stays open. -->
+<details class="log">
+  <summary>Activity</summary>
+  <ol sse-swap="log">{{ log|safe }}</ol>
+</details>
+{% endblock %}

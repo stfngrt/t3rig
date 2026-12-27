@@ -1,0 +1,6 @@
+{% extends "base.html" %}
+{% block title %}Needs you{% endblock %}
+{% block main %}
+<header class="top"><h1>Needs you</h1></header>
+<div sse-swap="needs">{{ needs|safe }}</div>
+{% endblock %}

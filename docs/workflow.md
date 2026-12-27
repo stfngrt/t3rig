@@ -129,8 +129,8 @@ For each step, t3rig:
    corrects docs the change makes untrue. A `small` card has only this step.
 3. **review** (not in `small`) reads the branch against `main` and the merge request's text and
    proof, and compares them with the operator's own words and the docs. It adds its remarks to the
-   merge request. If they pass, the card moves on. If not, it goes back to implement for the next
-   {term}`round`.
+   merge request, each problem on the line it's about. If they pass, the card moves on. If not, it
+   goes back to implement for the next {term}`round`, which answers and resolves each of them.
 4. **try-it** (only in `careful`) uses the result as the operator would, instead of reading the code.
    It works with a throwaway project, state, board and T3 on this machine, never the real ones, and
    reports what it did, what it saw and what it couldn't try, also on the merge request. Problems go

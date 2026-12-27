@@ -168,6 +168,13 @@ tasks:
       ## Not checked: what you couldn't check, plainly.
       Start every comment you post there with a line such as "🤖 Claude, the builder of card <n>": you
       post from the operator's account, and t3rig takes a comment without that line for theirs.
+      Answer each of the reviewer's comments on a line, with what you changed or why you didn't:
+      `gh api repos/stfngrt/t3rig/pulls/<number>/comments/<comment id>/replies -F body=@<file>`.
+      Then resolve its thread, or GitHub refuses the merge. `gh api graphql` lists the threads with
+      `{repository(owner:"stfngrt",name:"t3rig"){pullRequest(number:<number>){reviewThreads(first:100)
+      {nodes{id isResolved comments(first:1){nodes{databaseId body}}}}}}}` and resolves one with
+      `mutation{resolveReviewThread(input:{threadId:"<id>"}){thread{isResolved}}}`.
+      Leave the operator's threads open if you didn't do what they ask, and say why.
       Wait for the pull request's checks (`gh pr checks <number> -R stfngrt/t3rig`), fix what
       fails and push again, until they pass. Right after a push, there may be none yet.
       Report each "Done when" item with what you ran and what it showed, and say plainly what
@@ -194,11 +201,18 @@ tasks:
       wasn't checked. Neither it nor a commit message may use "Closes" or a bare `#<n>`, which
       means something else on GitHub.
       Compare those questions with the card: none is missing, and none of the lead's answers is
-      given as the operator's. Add your remarks to the pull request as comments too
-      (`gh pr comment <number> -R stfngrt/t3rig --body-file <file>`), each starting with a line such
-      as "🤖 Claude, the reviewer of card <n>": you post from the operator's account, and t3rig takes a
-      comment without that line for theirs. Use no bare `#<n>` there either.
-      After the first round, check only the fixes and what they broke.
+      given as the operator's.
+      Post your review on the pull request too, in one go, with each problem on the line it's about:
+      `gh api repos/stfngrt/t3rig/pulls/<number>/reviews --input <file>`. The file is JSON:
+      {"event": "COMMENT", "body": "<your result, short>", "comments": [{"path": "<file>",
+      "line": <line in the new version>, "side": "RIGHT", "body": "<the problem and why it matters>"}]}.
+      GitHub takes only lines that the diff shows; a problem anywhere else goes in the body, with its
+      path:line. Comment on a line only if it needs a change: each one has to be resolved before the
+      merge. Start the body and every comment with a line such as "🤖 Claude, the reviewer of card
+      <n>": you post from the operator's account, and t3rig takes a comment without that line for
+      theirs. Use no bare `#<n>` there either. Your reply here still names every problem.
+      After the first round, check only the fixes and what they broke. If a resolved comment isn't
+      fixed, say so in a new one.
   try-it:                       # Uses the result. `review` has read the code already.
     provider: claude-code
     model: claude-opus-5-6

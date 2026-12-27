@@ -1,0 +1,102 @@
+"""The board as plain data, for the pages and the paper."""
+
+from contextlib import suppress
+from typing import Any
+
+from t3rig.boards import card_ref
+from t3rig.scheduler import Scheduler
+from t3rig.threads import TaskError
+
+
+def snapshot(scheduler: Scheduler) -> dict[str, Any]:
+    """The board as plain data: every column's cards, each with the steps it has been through."""
+    project = scheduler.project
+    attempts: dict[str, list[dict]] = {}
+    for record in scheduler.history.read():
+        steps = attempts.setdefault(record["card"], [])
+        if steps and steps[-1]["attempt"] != record["attempt"]:
+            steps.clear()  # Only the card's latest attempt.
+        steps.append(record)
+    names = {"": "Not started", **project.tracker.states}
+    columns: dict[str, list[dict]] = {state: [] for state in names}
+    for card in scheduler.cards.values():
+        run = scheduler.runs.get(card.id)
+        records = attempts.get(card.id, [])
+        if run and (not records or records[-1]["attempt"] != run.get("attempt")):
+            records = []
+        steps = [
+            {"task": r["task"], "round": r["round"], "result": r["result"], "link": r["link"]}
+            for r in records
+        ]
+        finished = bool(records) and run is None and records[-1]["result"] == "done"
+        working, upcoming = False, []
+        if run:
+            working = "thread" in run and "target" not in run
+            upcoming = run["steps"][run["step"] :]
+        elif card.state in {None, "ready"}:
+            steps = []
+            with suppress(TaskError):
+                upcoming = list(project.select(card.labels)[1].steps)
+        for index, task in enumerate(upcoming):
+            current = working and index == 0
+            steps.append(
+                {
+                    "task": task,
+                    "round": run["round"] if run and index == 0 else 1,
+                    "result": "current" if current else "next",
+                    "link": run.get("link") if run and current else None,
+                }
+            )
+        shown = {
+            "id": card.id,
+            "ref": card.ref,
+            "title": card.title,
+            "url": card.url,
+            "steps": steps,
+            "workflow": next(
+                (x for x in card.labels if x.startswith(("workflow::", "task::"))), ""
+            ),
+            "started_here": run is not None,
+            "needs_input": card.id in scheduler.asking,
+            "waiting_for": [card_ref(str(n)) for n in (run or {}).get("children", [])],
+            "started": (run or {}).get("started"),
+            "to_approve": card.state == "blocked" and finished,
+            "reason": records[-1]["text"]
+            if records and card.state == "blocked" and not finished
+            else "",
+            "unknown": run is None and card.state in {"running", "review"},
+        }
+        columns[card.state or ""].append(shown | {"need": need(shown, card.state)})
+    return {
+        "project": project.tracker.repo,
+        "columns": [
+            {"state": state, "name": name, "cards": columns[state]} for state, name in names.items()
+        ],
+    }
+
+
+def need(card: dict[str, Any], state: str | None) -> str:
+    """What a card needs from the person, or nothing."""
+    if card["needs_input"]:
+        return "Its agent asks something in T3"
+    if card["to_approve"]:
+        return "Its spec is ready: read it, then approve it"
+    if state == "blocked":
+        return "Waiting for your answer"
+    return "Not started by this t3rig: check it, then move it to Ready" if card["unknown"] else ""
+
+
+def needing(board: dict[str, Any]) -> list[dict[str, Any]]:
+    return [card for column in board["columns"] for card in column["cards"] if card["need"]]
+
+
+def summary(board: dict[str, Any]) -> list[str]:
+    cards = {column["state"]: column["cards"] for column in board["columns"]}
+    needs = len(needing(board))
+    active = len(cards["running"]) + len(cards["review"])
+    queued = len(cards["ready"])
+    return [
+        f"{needs} {'card needs' if needs == 1 else 'cards need'} you" if needs else "All clear",
+        f"{active} in progress" if active else "Nothing in progress",
+        f"{queued} ready" if queued else "Nothing ready",
+    ]

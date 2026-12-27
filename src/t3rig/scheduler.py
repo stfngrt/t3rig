@@ -85,19 +85,20 @@ def prompt(
     return "\n\n".join(pieces)
 
 
-def launch(project: Project, t3: T3, card: Card, template: Template, run: dict) -> dict[str, Any]:
-    """An idle thread for one step, with its `folder`: the card's worktree, shared by its steps."""
+def launch(
+    project: Project, t3: T3, branch: str, title: str, template: Template, started: bool = False
+) -> dict[str, Any]:
+    """An idle thread for a task, with its `folder`: the worktree on this branch, made if needed.
+    `started` says the work already has one, so a missing worktree is an error."""
     workspace = None
     if project.worktrees:
-        branch = card_branch(card.id)
         existing = find_worktree(project.cwd, branch)
         if existing:
             workspace = {"type": "existing_worktree", "worktreePath": str(existing)}
-        elif run.get("folder"):
+        elif started:
             raise TaskError(f"worktree for {branch} was removed")
         else:
             workspace = new_worktree(project.cwd, branch)
-    title = f"{project.tracker.repo} {card.ref} {template.name} {uuid4().hex[:8]}"
     thread = launch_checked(
         t3,
         title,
@@ -119,10 +120,10 @@ def launch(project: Project, t3: T3, card: Card, template: Template, run: dict) 
         if Path(path).resolve() == project.cwd or (
             existing and Path(path).resolve() != existing.resolve()
         ):
-            raise TaskError("T3 did not bind the requested issue worktree")
+            raise TaskError("T3 did not bind the requested worktree")
         folder = task_folder(project.cwd, Path(path))
         if folder.resolve() == project.cwd:
-            raise TaskError("the issue branch is checked out in the project directory")
+            raise TaskError("the task's branch is checked out in the project directory")
         return thread | {"folder": folder}
     except (T3Error, TaskError):
         archive_quietly(t3, thread["threadId"])
@@ -183,7 +184,7 @@ class Scheduler:
                 run.pop(key, None)
             self.save()
 
-    def move(self, card: Card, state: str) -> None:
+    def move(self, card: Card, state: str | None) -> None:
         self.board.move(card, state)
         self.cards[card.id] = replace(card, state=state)
 
@@ -236,7 +237,9 @@ class Scheduler:
                 f"Child {card_ref(child)} reached Done. Latest comment:\n"
                 + (notes[-1] if notes else "(none)")
             )
-        thread = launch(self.project, self.t3, card, template, run)
+        title = f"{self.project.tracker.repo} {card.ref} {template.name} {uuid4().hex[:8]}"
+        branch, started = card_branch(card.id), bool(run.get("folder"))
+        thread = launch(self.project, self.t3, branch, title, template, started)
         run.update(
             thread=thread["threadId"],
             link=thread.get("link"),

@@ -3,6 +3,7 @@
 import asyncio
 import ipaddress
 import socket
+import threading
 from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
@@ -18,8 +19,8 @@ from fastapi.responses import HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from jinja2 import Environment, PackageLoader
 
-from t3rig.boards import card_ref
 from t3rig.scheduler import Scheduler, now
+from t3rig.snapshot import snapshot, summary
 from t3rig.threads import TaskError
 
 HOST = "127.0.0.1"  # No login, so only reachable from another machine with `--host`.
@@ -39,85 +40,6 @@ def ago(timestamp: str | None) -> str:
     return "just now"
 
 
-def snapshot(scheduler: Scheduler) -> dict[str, Any]:
-    """The board as plain data: every column's cards, each with the steps it has been through."""
-    project = scheduler.project
-    attempts: dict[str, list[dict]] = {}
-    for record in scheduler.history.read():
-        steps = attempts.setdefault(record["card"], [])
-        if steps and steps[-1]["attempt"] != record["attempt"]:
-            steps.clear()  # Only the card's latest attempt.
-        steps.append(record)
-    columns: dict[str, list[dict]] = {state: [] for state in project.tracker.states}
-    for card in scheduler.cards.values():
-        if card.state is None:
-            continue
-        run = scheduler.runs.get(card.id)
-        records = attempts.get(card.id, [])
-        if run and (not records or records[-1]["attempt"] != run.get("attempt")):
-            records = []
-        steps = [
-            {"task": r["task"], "round": r["round"], "result": r["result"], "link": r["link"]}
-            for r in records
-        ]
-        finished = bool(records) and run is None and records[-1]["result"] == "done"
-        working, upcoming = False, []
-        if run:
-            working = "thread" in run and "target" not in run
-            upcoming = run["steps"][run["step"] :]
-        elif card.state == "ready":
-            steps = []
-            with suppress(TaskError):
-                upcoming = list(project.select(card.labels)[1].steps)
-        for index, task in enumerate(upcoming):
-            current = working and index == 0
-            steps.append(
-                {
-                    "task": task,
-                    "round": run["round"] if run and index == 0 else 1,
-                    "result": "current" if current else "next",
-                    "link": run.get("link") if run and current else None,
-                }
-            )
-        columns[card.state].append(
-            {
-                "id": card.id,
-                "ref": card.ref,
-                "title": card.title,
-                "url": card.url,
-                "steps": steps,
-                "needs_input": card.id in scheduler.asking,
-                "waiting_for": [card_ref(str(n)) for n in (run or {}).get("children", [])],
-                "started": (run or {}).get("started"),
-                "to_approve": card.state == "blocked" and finished,
-                "reason": records[-1]["text"]
-                if records and card.state == "blocked" and not finished
-                else "",
-                "unknown": run is None and card.state in {"running", "review"},
-            }
-        )
-    return {
-        "project": project.tracker.repo,
-        "columns": [
-            {"state": state, "name": name, "cards": columns[state]}
-            for state, name in project.tracker.states.items()
-        ],
-    }
-
-
-def summary(board: dict[str, Any]) -> list[str]:
-    cards = {column["state"]: column["cards"] for column in board["columns"]}
-    everyone = [card for column in cards.values() for card in column]
-    needs = len(cards["blocked"]) + sum(card["needs_input"] for card in everyone)
-    active = len(cards["running"]) + len(cards["review"])
-    queued = len(cards["ready"])
-    return [
-        f"{needs} {'card needs' if needs == 1 else 'cards need'} you" if needs else "All clear",
-        f"{active} in progress" if active else "Nothing in progress",
-        f"{queued} ready" if queued else "Nothing ready",
-    ]
-
-
 def sse_message(event: str, data: str) -> str:
     lines = "".join(f"data: {line}\n" for line in data.splitlines() or [""])
     return f"event: {event}\n{lines}\n"
@@ -134,7 +56,10 @@ class BoardServer:
         self.checked: str | None = None
         self.error = ""
         self.board = snapshot(scheduler)
+        self.lock = threading.RLock()  # Held while polling, and to change a card from the page.
+        self.editable = True  # Whether the page may change the board.
         self.version = 0
+        self.wake: asyncio.Event | None = None
         self.changed = asyncio.Condition()
         self.templates = Environment(loader=PackageLoader("t3rig", "templates"), autoescape=True)
         self.templates.filters["ago"] = ago
@@ -148,15 +73,29 @@ class BoardServer:
 
     def step(self) -> None:
         """One poll, then a fresh copy of the board for the page. Blocking: run it in a thread."""
-        try:
-            self.scheduler.tick()
-            self.error = ""
-            self.checked = now()
-        except Exception as error:  # A dead loop would leave the page up with no work done.
-            if self.error != str(error):
-                self.log(f"Will retry: {error}")
-            self.error = str(error)
-        self.board = snapshot(self.scheduler)
+        with self.lock:
+            try:
+                self.scheduler.tick()
+                self.error = ""
+                self.checked = now()
+            except Exception as error:  # A dead loop would leave the page up with no work done.
+                if self.error != str(error):
+                    self.log(f"Will retry: {error}")
+                self.error = str(error)
+            self.board = snapshot(self.scheduler)
+
+    def refresh(self) -> None:
+        """Show the scheduler's cards as they are now, and poll soon. Safe from any thread."""
+        with self.lock:
+            self.board = snapshot(self.scheduler)
+        self.announce()
+        if self.loop is not None and self.wake is not None:
+            self.loop.call_soon_threadsafe(self.wake.set)
+
+    def announce(self) -> None:
+        """Have every open page fetch what changed. Safe from any thread."""
+        if self.loop is not None:
+            self.loop.call_soon_threadsafe(lambda: asyncio.ensure_future(self.notify()))
 
     async def notify(self) -> None:
         async with self.changed:
@@ -166,17 +105,19 @@ class BoardServer:
     def close_streams(self) -> None:
         """End every open event stream, so the server can stop. Safe from a signal handler."""
         self.closing = True
-        if self.loop is not None:
-            self.loop.call_soon_threadsafe(lambda: asyncio.ensure_future(self.notify()))
+        self.announce()
 
     async def run(self) -> None:
+        self.wake = asyncio.Event()
         while True:
+            self.wake.clear()
             try:
                 await asyncio.to_thread(self.step)
             except Exception as error:
                 self.log(f"Will retry: {error!r}")
             await self.notify()
-            await asyncio.sleep(self.interval)
+            with suppress(TimeoutError):
+                await asyncio.wait_for(self.wake.wait(), self.interval)
 
     def fragment(self, name: str) -> str:
         return self.templates.get_template(f"_{name}.html").render(
@@ -186,6 +127,8 @@ class BoardServer:
             checked=self.checked,
             error=self.error,
             marks=MARKS,
+            editable=self.editable,
+            choices=self.scheduler.project.selectors,
         )
 
     def paper(self, day: str | None) -> str | None:
@@ -242,6 +185,8 @@ def create_app(server: BoardServer, host: str = HOST) -> FastAPI:
             with suppress(asyncio.CancelledError):
                 await task
 
+    # There's no login, so only this machine may change the board.
+    server.editable = host in (*ALLOWED_HOSTS, "::1")
     app = FastAPI(title="t3rig", lifespan=lifespan)
     # Refuses DNS rebinding: another site's page resolving its name to 127.0.0.1. Ports are ignored.
     name = host.lower()
@@ -261,6 +206,12 @@ def create_app(server: BoardServer, host: str = HOST) -> FastAPI:
         if html is None:
             raise HTTPException(404, "No paper for that day")
         return html
+
+    @app.get("/fragments/{name}", response_class=HTMLResponse)
+    def fragment(name: str) -> str:
+        if name not in FRAGMENTS:
+            raise HTTPException(404)
+        return server.fragment(name)
 
     @app.get("/api/board")
     def board() -> dict[str, Any]:

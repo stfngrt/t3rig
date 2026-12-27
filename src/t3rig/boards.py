@@ -55,7 +55,9 @@ class Board(Protocol):
 
     def comments(self, card_id: str) -> list[str]: ...
     def comment(self, card_id: str, body: str) -> None: ...
-    def move(self, card: Card, state: str) -> None: ...
+    def move(self, card: Card, state: str | None) -> None:
+        """Put the card in this state's column, or in none."""
+        ...
 
     def update(
         self,
@@ -120,11 +122,11 @@ class Forge:
                 return
             page += 1
 
-    def move(self, card: Card, state: str) -> None:
+    def move(self, card: Card, state: str | None) -> None:
         old = card.state if card.state != state else None
         self.update(
             card,
-            add=self.config.states[state],
+            add=self.config.states[state] if state else None,
             remove=self.config.states[old] if old else None,
         )
 
@@ -343,7 +345,9 @@ class GitHubProject(GitHub):
                 return cards
             cursor = {"cursor": page["endCursor"]}
 
-    def move(self, card: Card, state: str) -> None:
+    def move(self, card: Card, state: str | None) -> None:
+        if state is None:
+            raise TrackerError("clear the card's Status in the GitHub Project instead")
         self.graphql(
             UPDATE,
             item=self.items[card.id],

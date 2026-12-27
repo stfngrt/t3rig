@@ -10,7 +10,7 @@ from t3rig import __version__
 from t3rig.boards import ADAPTERS, TrackerError
 from t3rig.mcp import ACCESS_LEVELS, login
 from t3rig.page import HOST, serve
-from t3rig.paper import publish
+from t3rig.paper import gather, publish
 from t3rig.project import load_project
 from t3rig.scheduler import Scheduler, poll, preview, state_file
 from t3rig.state import single_runner
@@ -77,7 +77,9 @@ def _run(args: argparse.Namespace) -> None:
         for line in preview(project, board) or ["No cards in the board's columns."]:
             print(line)
     elif args.command == "paper":
-        print(publish(project, board, T3Code(), state_file(project), datetime.now().astimezone()))
+        t3, path = T3Code(), state_file(project)
+        facts = gather(Scheduler(project, board, t3, path), datetime.now().astimezone())
+        print(publish(project, t3, path, facts))
     else:
         if args.interval < 1:
             raise TaskError("interval must be positive")

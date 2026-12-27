@@ -102,7 +102,7 @@ Each entry in `tasks` takes:
 | `model`, `effort` | T3's defaults if left out. `effort` needs a `model` |
 | `skills` | Markdown files to include in the prompt |
 | `returns_to` | Makes it a {term}`check`: the earlier step it can send the card back to |
-| `writes_spec: true` | Its reply replaces the card's description, above the original text |
+| `writes_spec: true` | Its reply, from the first `##` heading on, replaces the card's description, above the original text |
 | `comments: false` | It sees only the description, not the comments |
 | `waits: true` | Lets it pause until other cards are done |
 

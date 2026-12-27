@@ -352,9 +352,9 @@ def test_an_idea_becomes_an_approved_spec(speccing):
     reply(speccing, f"Which green? {HANDOVER}\nT3RIG CHANGES")
     speccing.tick()
     assert "Which green?" in t3.sent[-1][1] and "green please" in t3.sent[-1][1]
-    reply(speccing, "## Intent\nDark green\nT3RIG DONE")
+    reply(speccing, "The challenge is right.\n\n## Intent\nDark green\nT3RIG DONE")
     body = board.rows["1"].body
-    assert "First try" not in body and body.count("my idea") == 1
+    assert body.startswith("## Intent\nDark green") and body.count("my idea") == 1
 
     speccing.tick()
     reply(speccing, "clear\nT3RIG DONE")

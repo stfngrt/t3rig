@@ -37,8 +37,9 @@ round
 
 question round
   A turn of a `talks` step that ends with questions instead of an ending line. t3rig posts it on
-  the card, which waits in Needs answer with its thread open until the operator answers, in T3 or
-  on the card. _Avoid:_ round, alone.
+  the card, which waits in Needs answer with its thread open until it's answered, in T3 or on the
+  card. The {term}`lead` answers first, and passes on to the operator what it can't. _Avoid:_ round,
+  alone.
 
 conversation
   A `talks` step's thread across its question rounds, from its first prompt to its ending line.
@@ -67,7 +68,15 @@ go live
   there. _Avoid:_ deploy.
 
 lead
-  The T3 thread the operator talks to. It writes and checks cards; the steps do the work.
+  The T3 thread the operator talks to, and the project's one lasting thread. It writes and checks
+  cards and answers the steps' questions first; cards and their fresh threads do the work.
+
+place
+  One of the `max_parallel` cards that may be worked at once. With `merge_requests`, a card keeps its
+  place from when its {term}`builder` starts until it's merged and live, closed or withdrawn.
+
+queue
+  The approved cards in Ready, built in their order on the {term}`board`.
 
 planning thread
   A T3 thread that settles one topic with the operator and hands the result to the {term}`lead`. It

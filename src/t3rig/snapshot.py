@@ -11,6 +11,37 @@ from t3rig.threads import TaskError
 CONFLICT = "conflict"  # Stands in for the state of a card with several columns' labels.
 
 
+def starts(scheduler: Scheduler) -> dict[str, str]:
+    """What the cards in line for a place wait for, by id: each builder that waits for one, and the
+    first card in Ready."""
+    waiting = scheduler.builders()
+    queue = [card.id for card in scheduler.cards.values() if scheduler.queued(card)]
+    first = next((i for i in queue if i not in scheduler.places), None)
+
+    def when(ahead: list[str]) -> str:
+        needed = len(ahead) - scheduler.project.parallel + 1
+        if needed < 1:
+            return "Starts next"
+        events = [until(scheduler, card_id) for card_id in ahead]
+        if needed in {1, len(events)}:
+            return f"Starts when {(' or ' if needed == 1 else ' and ').join(events)}"
+        return f"Starts when {needed} of these are over: {', '.join(events)}"
+
+    taken = sorted(scheduler.taken(), key=lambda i: (len(i), i))
+    notes = {i: when(taken + waiting[:n]) for n, i in enumerate(waiting)}
+    return notes | ({first: when(taken + waiting)} if first else {})
+
+
+def until(scheduler: Scheduler, card_id: str) -> str:
+    """What ends a card's hold on its place."""
+    run, ref = scheduler.runs.get(card_id, {}), card_ref(card_id)
+    if card_id not in scheduler.places and not scheduler.awaits_place(card_id, run):
+        return f"{ref}'s agents are done or ask something"
+    if "live" in run:
+        return f"{ref} is live"
+    return f"{ref} is merged"
+
+
 def snapshot(scheduler: Scheduler) -> dict[str, Any]:
     """The board as plain data: every column's cards, each with the steps it has been through."""
     project = scheduler.project
@@ -23,6 +54,7 @@ def snapshot(scheduler: Scheduler) -> dict[str, Any]:
     names = {"": "Not started", **project.tracker.states}
     if any(card.conflict for card in scheduler.cards.values()):
         names = {CONFLICT: "Two columns", **names}
+    notes = starts(scheduler)
     columns: dict[str, list[dict]] = {state: [] for state in names}
     for card in scheduler.cards.values():
         run = scheduler.runs.get(card.id)
@@ -67,6 +99,7 @@ def snapshot(scheduler: Scheduler) -> dict[str, Any]:
             "needs_input": card.id in scheduler.asking and not card.conflict,
             "talking": talking and card.state == "blocked",
             "waiting_for": [card_ref(str(n)) for n in (run or {}).get("children", [])],
+            "starts": notes.get(card.id, ""),
             "started": (run or {}).get("started"),
             "to_approve": card.state == "blocked" and finished,
             "reason": records[-1]["text"]

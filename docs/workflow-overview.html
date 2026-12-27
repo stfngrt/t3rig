@@ -5,12 +5,12 @@
   </li>
   <li class="flow-lead">
     <div class="flow-head"><strong>Write the card and move it to Ready</strong> <span class="flow-who">Lead</span> <span class="flow-column">Ready</span></div>
-    <p>Ready starts the work, so it needs the operator's request or yes. A rough idea becomes a spec first: an agent asks questions, and the operator approves the result.</p>
+    <p>Ready is the queue, so it needs the operator's request or yes. The next card starts once the last is merged and running. A rough idea becomes a spec first: an agent asks questions, and the operator approves the result.</p>
   </li>
   <li class="flow-agent">
     <div class="flow-head"><strong>Check the card</strong> <span class="flow-who">Agent</span> <span class="flow-column">In progress</span></div>
     <p>A fresh agent looks for gaps and anything untrue. An approved spec skips this, because it was already checked.</p>
-    <p class="flow-back">Only the operator can answer something: it asks, and the card waits.</p>
+    <p class="flow-back">Something is unclear: it asks, and the card waits. The lead answers, and passes on to the operator only what it can't.</p>
   </li>
   <li class="flow-agent">
     <div class="flow-head"><strong>Build, test and open the merge request</strong> <span class="flow-who">Agent</span> <span class="flow-column">In progress</span></div>

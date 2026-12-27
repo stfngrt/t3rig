@@ -158,13 +158,6 @@ def test_a_card_with_an_open_merge_request_waits_in_approve(rig):
     )
 
 
-def test_a_waiting_card_takes_no_place(rig):
-    build(rig)
-    rig.board.rows["2"] = replace(rig.board.rows["1"], id="2", state="ready")
-    rig.tick()
-    assert rig.board.rows["2"].state == "running"
-
-
 @pytest.mark.parametrize(
     ("story", "why"),
     [
@@ -469,28 +462,6 @@ def test_a_passed_pipeline_starts_the_count_again(rig):
     assert rig.board.rows["1"].state == "approve"
 
 
-@pytest.mark.parametrize("no", [False, True])
-def test_rebuilds_wait_for_a_place(rig, no):
-    for card in ("1", "2", "3"):
-        rig.board.rows[card] = replace(rig.board.rows["1"], id=card, state="ready")
-        build(rig, card)
-    for card in ("1", "2", "3"):
-        if no:
-            rig.board.rows[card] = replace(rig.board.rows[card], state="ready")
-        else:
-            branch = f"issue-{card}"
-            rig.board.requests[branch] = replace(rig.board.requests[branch], behind=True)
-    rig.tick()
-    rig.t3.put("t", threadId=rig.runs["1"]["thread"], status="running")
-    rig.tick()
-    waits = "ready" if no else "approve"
-    assert [rig.board.rows[c].state for c in "123"] == ["running", waits, waits]
-    push_fix(rig)
-    reply(rig, "Fixed.\nT3RIG DONE")
-    reply(rig, "Fine.\nT3RIG DONE")
-    assert [rig.board.rows[c].state for c in "123"] == ["approve", "running", waits]
-
-
 # When GitLab fails, or the operator is quicker than t3rig.
 
 
@@ -618,6 +589,7 @@ def test_going_live_after_a_merge(rig):
 
 
 def test_a_failure_stops_going_live_until_it_is_tried_again(rig):
+    rig.project = replace(rig.project, parallel=2)
     went = live_rig(rig, run="test -e ../fixed && echo $T3RIG_CARD >> ../went-live")
     build(rig, "1")
     rig.board.rows["2"] = replace(rig.board.rows["1"], id="2", state="ready")
@@ -645,6 +617,7 @@ def test_a_failure_stops_going_live_until_it_is_tried_again(rig):
 
 @pytest.mark.parametrize("failed", [False, True])
 def test_a_merged_card_in_two_columns_holds_others_back_only_once_it_started(rig, failed):
+    rig.project = replace(rig.project, parallel=2)
     went = live_rig(rig, run="test $T3RIG_CARD = 2 && echo $T3RIG_CARD >> ../went-live")
     build(rig, "1")
     rig.board.rows["2"] = replace(rig.board.rows["1"], id="2", state="ready")

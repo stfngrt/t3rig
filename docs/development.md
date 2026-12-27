@@ -85,10 +85,11 @@ Work on t3rig goes through t3rig, on <https://gitlab.com/stfngrt/t3rig/-/boards>
 
 - **`t3rig run` runs in the main checkout.** Its tasks use `auto` mode, so sign in with
   `t3rig login --access auto`.
-- **A {term}`lead` runs the work with the operator:** a T3 thread that writes the cards and checks what
-  comes back. It follows
-  [docs/agents/lead.md](https://gitlab.com/stfngrt/t3rig/-/blob/main/docs/agents/lead.md). The operator
-  approves each spec and each merge. Only a simple change they asked for goes straight to `main`.
+- **A {term}`lead` runs the work with the operator:** a T3 thread that writes the cards, answers the
+  steps' questions first and checks what comes back. It follows
+  [docs/agents/lead.md](https://gitlab.com/stfngrt/t3rig/-/blob/main/docs/agents/lead.md). The
+  operator approves each spec and each merge. Only a simple change they asked for goes straight to
+  `main`.
 - **The builder commits, pushes and opens the merge request,** and the card waits in Approve. After a
   merge, t3rig goes live by itself: it fast-forwards the main checkout and restarts the systemd user
   service `t3rig` through the helper `t3rig.update`, which brings back the previous version if the

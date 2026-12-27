@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from t3rig.boards import ADAPTERS, Card, TrackerError
+from t3rig.boards import ADAPTERS, Card, Comment, TrackerError
 from t3rig.cli import main
 from t3rig.page import BoardServer
 from t3rig.project import load_project
@@ -20,13 +20,22 @@ class FakeBoard:
     def __init__(self):
         self.rows = {"1": Card("1", "Title", "Requirements", "url", frozenset(), "ready")}
         self.notes = {"1": ["user comment"]}
+        self.said: list[Comment] = []  # What `own_comments` lists.
         self.fail = False
 
     def cards(self):
         return list(self.rows.values())
 
     def comments(self, card_id):
-        return self.notes.get(card_id, [])
+        first = 1000 * int.from_bytes(card_id.encode())
+        return list(enumerate(self.notes.get(card_id, []), first))
+
+    def say(self, comment_id, card, body, merge_request=False):
+        """A new comment from the account t3rig is signed in with."""
+        self.said.append(Comment(comment_id, card, f"link{comment_id}", body, merge_request))
+
+    def own_comments(self, after):
+        return len(self.said), [] if after is None else self.said[after:]
 
     def comment(self, card_id, body):
         self.notes.setdefault(card_id, []).append(body)

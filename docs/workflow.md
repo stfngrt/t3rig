@@ -14,6 +14,9 @@ A card that can't go on waits in **Needs answer**, which the overview doesn't sh
 agent's questions in T3 brings it back. So does moving it to Ready, after commenting
 if there's something to answer.
 
+Cards and fresh threads do the work. The {term}`lead` is the one lasting thread: it answers the agents'
+questions first and passes on to the operator only what it can't.
+
 The overview shows this repository, which has merge requests and going live switched on. Without
 them, a card ends at Done after its last step, with the changes uncommitted in its worktree. A
 workflow without a {term}`check` skips In review. Other projects can name the columns differently.
@@ -36,7 +39,8 @@ approves a card, also when it's set while creating the issue.
 Most cards come from a conversation: the operator tells the lead, and the lead writes the card.
 A simple change they ask for, such as a setting, needs none: the lead makes it straight on `main`.
 
-- Work the operator asked for goes straight to Ready.
+- Work the operator asked for goes straight to Ready, the {term}`queue`, with a comment that quotes their
+  yes.
 - A topic with open questions gets a {term}`planning thread` first, which hands its result to the
   lead.
 - The lead's own ideas stay in no column.
@@ -74,9 +78,24 @@ doesn't enforce them.
 
 ## 3. The steps run
 
-At each poll, t3rig takes cards from the top of Ready while fewer than `max_parallel` are being
-worked. The default is one, so the other Ready cards wait until that card is in Done or Needs answer.
-An answered {term}`conversation` carries on at once, even if that makes one card too many.
+**Ready is the {term}`queue`.** At each poll, t3rig takes cards from its top while one of the
+`max_parallel` {term}`places <place>` is free. The default is one.
+
+- **With `merge_requests`,** a card keeps its place from when its {term}`builder` starts until it's
+  merged and live, closed or withdrawn (moved to Done or to no column, for example). In Approve it
+  still has it, and in Needs answer after a build too. So with one place, the next card starts from a
+  default branch that has the last one in it. It also means that while a merge request waits for the
+  operator, no new card starts, not even its first check or its spec.
+- **Before its build,** a card takes a place only while an agent works on it. One that waits for answers
+  or for a spec's approval holds nobody up. When its answers come, the {term}`conversation` carries on
+  at once, even if that makes one card too many, but its builder waits for a place, in In progress. It
+  goes before the cards in Ready.
+- **A card that has a place never waits for one:** after a no in Approve, or an answer in Needs answer
+  after a build, it starts at once.
+- **Without `merge_requests`,** the other Ready cards wait until the card is in Done or Needs answer.
+
+The board page shows the queue in its order, and says what its first card waits for, such as "Starts
+when #29 is merged".
 
 For each step, t3rig:
 
@@ -92,8 +111,9 @@ For each step, t3rig:
 
 ### `change` and `build`
 
-1. **ready-check** (only in `change`) asks the operator what a builder would otherwise guess, in
-   {term}`question rounds <question round>`, and repeats their answers in its last reply.
+1. **ready-check** (only in `change`) asks what a builder would otherwise guess, and whether to wait if
+   a card it comes after isn't live yet, in {term}`question rounds <question round>`. Its last reply
+   repeats the answers, and says whether the lead or the operator gave each.
 2. **implement** changes the code, runs every check in {doc}`development` and fixes what fails
    until they all pass. t3rig runs no checks itself. In this repository it then commits, pushes
    `issue-<n>`, opens or updates the merge request, and fixes what fails in its pipeline.
@@ -106,11 +126,11 @@ goes to Needs answer.
 
 ### `spec`
 
-1. **spec** reads the card and the code, and asks the operator what only they can decide, in
+1. **spec** reads the card and the code, and asks for the decisions they don't settle, in
    {term}`question rounds <question round>`. t3rig posts each round on the card with the thread's
    link, and the card waits in Needs answer. The thread stays open, and the answers go to it. Its
-   instructions have it agree with the operator how the result will be tested, so expect at least
-   one round. Then its reply becomes the card's description, above the original text.
+   instructions have it agree in a round how the result will be tested, so expect at least one. Then
+   its reply becomes the card's description, above the original text.
 2. **challenge** reads only that description, and sends it back if a builder would have to guess. That
    starts spec again in a new thread, which may ask again. It sees the comments, but not the
    answers given in T3, except for what the spec says of them. A second failed check ends in
@@ -129,15 +149,20 @@ goes to Needs answer.
 Needs answer looks the same in GitLab for all of these. The last comment says which it is. t3rig's
 pages tell questions in a conversation and specs to approve from the rest.
 
-A conversation that waits for an answer doesn't take a place in `max_parallel`. It's the only case
-in Needs answer where the step isn't over.
+A conversation that waits for an answer is the only case in Needs answer where the step isn't over.
 
 ## 4. The operator finds out and answers
 
 **The lead is told**, in its T3 thread, when:
 
-- t3rig's work on a card stops in Needs answer, Approve or Done, and for each question round. If the
-  message can't be sent, it isn't sent again. One about Approve links to the merge request.
+- t3rig's work on a card stops in Needs answer, Approve or Done, and for each question round. One
+  about Approve links to the merge request. A card with two workflow labels or an unknown one, which
+  t3rig moves to Needs answer, counts too.
+- the operator comments on a card or its open merge request, with a link to the comment. Agents post
+  from the same account, so t3rig leaves out comments with a 🤖 line at the top or bottom, and its own.
+  It also leaves out those a builder or a conversation was already given, those from other accounts and
+  those from before there was a lead.
+- questions were answered in a card's thread in T3, with the thread's link.
 - a card's merge request was closed without merging, once.
 - an agent waits for permission or an answer in a card's thread. The message links to the thread.
 - a card has two column labels. The message names both columns.
@@ -147,18 +172,23 @@ in Needs answer where the step isn't over.
   works again. Messages go through the `t3` command, not that sign-in, so they still arrive.
 
 Each message has the card's number and link. One about Needs answer also says why, in t3rig's own
-words: its agent asks questions, a spec waits for approval, its agent is blocked, the round limit was
-reached, it has changes but no open merge request, its worktree has work that isn't in its merge
-request, its merge request's pipeline failed again after a fix, its merge request still can't be
-merged after a fix, going live didn't finish, or something went wrong. The details are in the card's
-last comment. For
-failing polls it points to the board page and t3rig's log. The last four are sent once each, also across a restart. One that can't
-be sent is tried again at the next poll, as long as it still holds. One that stops holding and comes
+words: its agent asks questions, a spec waits for approval, its agent is blocked, the round limit
+was reached, it has more than one workflow label or an unknown one, it has changes but no open merge
+request, its worktree has work that isn't in its merge request, its merge request's pipeline failed
+again after a fix, its merge request still can't be merged after a fix, going live didn't finish, or
+something went wrong. The details are in the card's last comment. For failing polls it points to the
+board page and t3rig's log. No message holds text from a card, a comment or an answer.
+
+Each is sent once, also across a restart. One that can't be sent is tried again at every poll until it
+arrives, or until it no longer holds because the card has moved on. One that stops holding and comes
 back is sent again.
+
+**The lead is woken** when it has heard nothing from t3rig for `wake_lead_minutes` and there's a card in
+any column but Done. A busy lead is woken once it's idle, and a long pause gives one wake-up. It then
+looks for anything stuck.
 
 **The lead isn't told** when:
 
-- a card has two workflow labels, so t3rig moves it to Needs answer before any step runs
 - polls fail for less than 10 minutes
 - a person moves or closes a card.
 
@@ -184,7 +214,7 @@ no comment.
 
 - Its thread's work is over, so the answer has to go on the card.
 - Ready starts a new attempt at the workflow's first step, whichever step stopped.
-- A comment alone starts nothing, in a conversation or outside one.
+- A comment alone starts nothing, in a conversation or outside one. The lead is told of it.
 - The pages can move the card, and approve a spec with one button. Comments can only be written in
   the tracker.
 - To send a finished spec back, comment, change the label back to `workflow::spec`, then move the card
@@ -197,14 +227,19 @@ handled once one label is left. If that's a column t3rig didn't put the card in,
 move by a person, which can stop its work. t3rig doesn't guess which column was meant, and its pages can't fix it.
 
 **To answer a permission prompt**, open the thread in T3. The card stays in its column and keeps its
-place in `max_parallel` until someone does.
+{term}`place` until someone does.
 
 :::{admonition} In this repository
-Only the `spec` task has `talks`. What the lead does depends on why the card stopped:
+The `spec` and `ready-check` tasks have `talks`. What the lead does depends on why the card stopped:
 
-- **Questions in a conversation** are the operator's. The lead passes them on, with its view where
-  that helps. Then it points the operator to the thread, or comments with their answer and moves the
-  card to Ready. Without a comment it does so only if they said yes to the recommended answers.
+- **Questions in a conversation** the lead answers first, if the code, the docs or something the
+  operator said settles them, or if they're details that are easy to change later. It passes on to the
+  operator, with its recommendation, what they'd notice and nobody has settled, what's hard to undo,
+  what's about cost, security or what agents may do, and what it's unsure of. Then it comments with who
+  answered what and moves the card to Ready. The merge request lists the lead's answers, so the operator
+  can object there.
+- **A comment from the operator,** without a 🤖 line, can answer a question or ask for changes on a merge
+  request. It's never a yes to new work, a spec, a plan, a merge, publishing or what agents may do.
 - **A finished spec** goes to the operator for a yes.
 - **Anything else in Needs answer** the lead answers itself if the code, the docs or the operator
   already did. Otherwise it asks the operator.
@@ -220,16 +255,16 @@ move the card from Done to Ready. That starts the workflow again in the same wor
 
 With it, as in this repository, the card waits in **Approve** at its merge request, which says what
 the operator asked for in their own words, what's different for them, the proof and what wasn't
-checked. GitLab's pipeline is the independent check: the project can't merge until it has passed.
-{doc}`tasks` has the details.
+checked. In this repository it also lists the questions the lead answered. GitLab's pipeline is the
+independent check: the project can't merge until it has passed. {doc}`tasks` has the details.
 
 - **Yes:** merge it, or tell the lead to. At its next poll t3rig goes live, then moves the card to
   Done, closes it and removes its worktree if nothing in it is uncommitted.
 - **No:** comment on the merge request, then move the card to Ready. The builder starts again with
-  those comments, updates the same merge request, and the review runs again. If no place is free, the
-  card waits in Ready.
+  those comments, updates the same merge request, and the review runs again. The card still has its
+  place, so this never waits.
 - **Meanwhile** t3rig keeps the merge request mergeable: if `main` moved on, there's a conflict or the
-  pipeline failed, the builder starts again once for that reason, when a place is free.
+  pipeline failed, the builder starts again once for that reason.
 
 :::{admonition} In this repository
 Going live restarts the running t3rig on the new version, through the helper `t3rig.update`, in the
@@ -249,15 +284,15 @@ merged with `Closes #<n>` while the plan still waits for others, the plan card g
 | What | Who | Where | If nobody does |
 |---|---|---|---|
 | Say what's wanted | Operator | T3 (to the lead) or GitLab | There's no card |
-| Move a card to Ready | Operator; lead for work the operator asked for | GitLab or the board page | It stays where it is |
-| Answer questions in a conversation | Operator; the lead may pass the answer on | T3, in the card's thread, or GitLab: comment, then Ready | It stays in Needs answer with its thread open. Other cards go on |
-| Answer any other card in Needs answer | Operator; lead if the answer is already known | GitLab: comment, then Ready | It stays in Needs answer. Other cards go on |
+| Move a card to Ready | Operator; lead for work the operator asked for or approved | GitLab or the board page | It stays where it is |
+| Answer questions in a conversation | Lead; operator for those it can't answer | T3, in the card's thread, or GitLab: comment, then Ready | It stays in Needs answer with its thread open. Other cards go on |
+| Answer any other card in Needs answer | Operator; lead if the answer is already known | GitLab: comment, then Ready | It stays in Needs answer. Other cards go on, unless it was built already: then it keeps its place, and with `max_parallel: 1` they wait |
 | Approve a spec | Operator; the lead then moves the card | GitLab or the board page | It stays in Needs answer. Nothing is built |
 | Agree to a plan's child cards | Operator | GitLab: comment, then Ready | No child cards are created |
 | Answer a permission prompt | Operator | T3, in the card's thread | The card stands still, and with `max_parallel: 1` so do all others. The lead is told once |
-| Remove a second column label | Operator or lead | GitLab | The card stands still, and an agent running on it keeps its place in `max_parallel`. Other cards go on. The lead is told once |
-| Approve the merge | Operator; the lead merges when told to | GitLab, or T3 (to the lead) | The card waits in Approve, and t3rig keeps its merge request mergeable |
-| Say no to a merge request | Operator; the lead may move the card | GitLab: comment on the merge request, then move the card to Ready | It waits in Approve |
+| Remove a second column label | Operator or lead | GitLab | The card stands still, and keeps its place if it has one. Otherwise other cards go on. The lead is told once |
+| Approve the merge | Operator; the lead merges when told to | GitLab, or T3 (to the lead) | The card waits in Approve, t3rig keeps its merge request mergeable, and with `max_parallel: 1` no new card starts |
+| Say no to a merge request | Operator; the lead may move the card | GitLab: comment on the merge request, then move the card to Ready | It waits in Approve, and keeps its place |
 | Answer a card whose going live didn't finish | Operator; lead if the answer is already known | Terminal, then GitLab: move it to Ready to try again | Nothing else goes live. Merging still works |
 | Renew the T3 sign-in, every 30 days | Operator | Terminal: `t3rig login` | No step can start or finish, though a conversation can go on. The board page and t3rig's own output say so, and after 10 minutes of failed polls the lead is told |
 | Keep `t3rig run` running | Operator | Terminal | Nothing moves, the pages are down, and no message is sent |

@@ -27,7 +27,7 @@ def build_parser() -> argparse.ArgumentParser:
         ("check", "Validate tasks.yaml. Contacts nothing."),
         ("setup", "Create the board, its columns and the labels that are missing."),
         ("preview", "Show each card's workflow. Reads the board; changes nothing."),
-        ("lead", "Make this T3 thread the lead: t3rig messages it when a card stops or is done."),
+        ("lead", "Make this T3 thread the lead: t3rig messages it when something needs it."),
         ("paper", "Write today's paper on the last 24 hours. Changes nothing on the board."),
         ("run", "Work Ready cards until Ctrl-C, with a live page of the board."),
     ):

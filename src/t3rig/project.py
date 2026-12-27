@@ -21,6 +21,15 @@ STATES = {
 APPROVE = "approve"  # The column a finished card waits in at its merge request: see `review`.
 APPROVE_LABEL = "approve"
 
+
+class LabelError(TaskError):
+    """A card's labels don't choose one workflow. `why` is a key of the scheduler's `WHY`."""
+
+    def __init__(self, message: str, why: str):
+        super().__init__(message)
+        self.why = why
+
+
 TASK_KEYS = {
     "provider",
     "model",
@@ -78,11 +87,23 @@ class Project:
     worktrees: bool
     merge_requests: bool = False  # Finished work waits at its merge request, in Approve.
     go_live: GoLive | None = None  # Run after a merge. Without it, the merge is the end.
+    wake_lead: int | None = None  # Minutes between the lead's wake-ups. Without it, none.
 
     def builder(self, flow: Workflow) -> int:
         """The step that builds: the one the workflow's last check returns to, or the first."""
         checks = [self.tasks[s].returns_to for s in flow.steps if self.tasks[s].returns_to]
         return flow.steps.index(checks[-1]) if checks and checks[-1] in flow.steps else 0
+
+    def place_from(self, choice: str) -> int | None:
+        """The step from which a card with this workflow keeps its place until it's merged and
+        live: its builder's. None if it never does, because nothing is merged at its end."""
+        try:
+            flow = self.select(frozenset({choice}))[1]
+        except TaskError:
+            return None
+        step = self.builder(flow)
+        waits = self.tasks[flow.steps[step]].waits
+        return step if self.merge_requests and not flow.then and not waits else None
 
     @property
     def selectors(self) -> list[str]:
@@ -96,14 +117,14 @@ class Project:
     def select(self, labels: frozenset[str]) -> tuple[str, Workflow]:
         choices = [x for x in labels if x.startswith(("workflow::", "task::"))]
         if len(choices) > 1:
-            raise TaskError("choose a single workflow:: or task:: label")
+            raise LabelError("choose a single workflow:: or task:: label", "labels")
         choice = choices[0] if choices else f"workflow::{self.default or ''}"
         kind, name = choice.split("::", 1)
         if kind == "task" and name in self.tasks:
             return choice, Workflow((name,), 1)
         if kind == "workflow" and name in self.workflows:
             return choice, self.workflows[name]
-        raise TaskError(f"missing or unknown task selection {choice}")
+        raise LabelError(f"missing or unknown task selection {choice}", "label")
 
 
 def mapping(value: Any, where: str, keys: set[str] | None = None) -> dict:
@@ -178,6 +199,7 @@ def load_project(path: Path) -> Project:
             "worktrees",
             "merge_requests",
             "go_live",
+            "wake_lead_minutes",
         },
     )
     cwd = (path.parent / string(data.get("cwd", "."), "cwd")).resolve()
@@ -274,6 +296,18 @@ def load_project(path: Path) -> Project:
             raise TaskError("go_live runs after a merge, so it needs merge_requests")
         check = string(live["check"], "go_live.check") if "check" in live else None
         go_live = GoLive(string(live.get("run"), "go_live.run"), check)
+    wake_lead = None
+    if "wake_lead_minutes" in data:
+        wake_lead = positive(data["wake_lead_minutes"], "wake_lead_minutes")
     return Project(
-        cwd, tracker, tasks, workflows, default, parallel, worktrees, merge_requests, go_live
+        cwd,
+        tracker,
+        tasks,
+        workflows,
+        default,
+        parallel,
+        worktrees,
+        merge_requests,
+        go_live,
+        wake_lead,
     )

@@ -23,6 +23,17 @@ the version is 0.x, a minor version can change behaviour.
   when a card's thread waits for a person in T3, when a card in progress or in review has no run,
   and when its polls have failed for 10 minutes and once they work again. Each is sent once, also
   across a restart.
+- **The lead is woken regularly:** with `wake_lead_minutes` in `tasks.yaml`, t3rig messages it when it has
+  heard nothing for that long and cards are open. This repository sets 30.
+- **The lead hears of everything that needs it:** messages about Needs answer, Approve and Done are tried
+  again until they arrive, also across a restart. It's also told of your new comments on cards and open
+  merge requests, of questions answered in T3, and of cards with wrong workflow labels. Agents must sign
+  their comments with a 🤖 line, or they count as yours.
+- **Ready is the queue:** with `merge_requests`, a card keeps its place in `max_parallel` from when its
+  builder starts until it's merged and live, closed or withdrawn. With one place, no new card starts
+  while a merge request waits for you. The board page says what the first card in Ready waits for.
+- **This repository's lead answers question rounds first,** and passes on what it can't. The merge request
+  lists its answers.
 - **Docs:** the workflow page opens with an overview of a card's way from an idea to running, and the
   daily paper's section says what it's for.
 - **A card with two column labels stops only itself.** It used to make every poll fail. The board page

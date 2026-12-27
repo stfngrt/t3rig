@@ -6,8 +6,10 @@ from t3rig.boards import (
     ADAPTERS,
     BoardConfig,
     Card,
+    Comment,
     GitHubProject,
     TrackerError,
+    by_person,
     without_quick_actions,
 )
 from t3rig.project import STATES
@@ -27,13 +29,13 @@ def test_gitlab_labels_notes_and_pagination(monkeypatch):
         "web_url": "url",
         "labels": ["rig-queue", "task::implement"],
     }
-    notes = [{"body": "question"}, {"body": "secret", "internal": True}]
+    notes = [{"id": 1, "body": "question"}, {"id": 2, "body": "secret", "internal": True}]
     system = [{"system": True, "body": ""}] * 100
     board, call = adapter(monkeypatch, "gitlab", [row], system, notes, {}, {})
     (card,) = board.cards()
     assert card.id == "5" and card.ref == "#5"
     assert card.state == "ready" and card.body == "body"
-    assert board.comments("5") == ["question"]
+    assert board.comments("5") == [(1, "question")]
     board.comment("5", "reply")
     board.move(card, "running")
     assert (
@@ -59,11 +61,11 @@ def test_github_labels_exclude_pr(monkeypatch):
         "labels": [{"name": "rig-queue"}],
     }
     board, call = adapter(
-        monkeypatch, "github", [row, {"pull_request": {}}], [{"body": "test"}], {}, ""
+        monkeypatch, "github", [row, {"pull_request": {}}], [{"id": 8, "body": "test"}], {}, ""
     )
     (card,) = board.cards()
     assert card.state == "ready" and not card.body
-    assert board.comments("5") == ["test"]
+    assert board.comments("5") == [(8, "test")]
     board.comment("5", "reply")
     board.move(card, "running")
     assert "repos/owner/app/issues/5/comments" in call.call_args_list[2].args[0]
@@ -216,3 +218,61 @@ def test_gitlab_merge_requests_and_closing(monkeypatch):
     assert board.merge_request("issue-6") is None
     board.close(Card("5", "", "", "", frozenset(), None))
     assert call.call_args.args[0][-2:] == ["-f", "state_event=close"]
+
+
+def test_gitlab_lists_the_accounts_own_new_comments(monkeypatch):
+    def event(i, kind, iid, author=1, **fields):
+        note = {"id": 100 + i, "body": f"c{i}", "noteable_type": kind, "noteable_iid": iid}
+        return {"id": i, "author_id": author, "note": note | fields}
+
+    events = [
+        event(9, "MergeRequest", 7),
+        event(8, "MergeRequest", 6),  # Merged, so it isn't listed as open.
+        event(7, "Issue", 5, author=2),
+        event(6, "Issue", 5, internal=True),
+        event(5, "Issue", 5),
+        event(4, "Commit", None),
+        event(3, "Issue", 5),
+    ]
+    issues = [{"iid": 5, "web_url": "issue-url"}]
+    requests = [{"iid": 7, "web_url": "mr-url", "source_branch": "issue-12"}]
+    board, call = adapter(monkeypatch, "gitlab", events, events, {"id": 1}, issues, requests)
+    assert board.own_comments(None) == (9, [])
+    assert board.own_comments(3) == (
+        9,
+        [
+            Comment(105, "5", "issue-url#note_105", "c5"),
+            Comment(109, "12", "mr-url#note_109", "c9", True),
+        ],
+    )
+    assert "events?action=commented" in call.call_args_list[0].args[0][2]
+    assert "merge_requests?state=opened&iids[]=6&iids[]=7" in call.call_args.args[0][2]
+
+
+def test_github_lists_the_accounts_own_new_comments(monkeypatch):
+    def row(i, author=1, kind="issues"):
+        url = f"https://github.com/owner/app/{kind}/5#issuecomment-{i}"
+        issue = "https://api.github.com/repos/owner/app/issues/5"
+        return {"id": i, "user": {"id": author}, "html_url": url, "issue_url": issue, "body": "c"}
+
+    rows = [row(9), row(8, author=2), row(7, kind="pull"), row(6)]
+    board, _ = adapter(monkeypatch, "github", rows, rows, {"id": 1})
+    assert board.own_comments(None) == (9, [])
+    newest, (comment,) = board.own_comments(6)
+    assert newest == 9 and comment == Comment(9, "5", rows[0]["html_url"], "c")
+
+
+@pytest.mark.parametrize(
+    ("body", "person"),
+    [
+        ("Rename it", True),
+        ("The 🤖 got it wrong", True),
+        ("🤖 Claude\n\nDone", False),
+        ("Done\n\n_🤖 Claude_\n", False),
+        ("t3rig: Live.", False),
+        ("t3rig · review · round 1\n\nFine", False),
+        ("t3rig is slow", True),
+    ],
+)
+def test_who_wrote_a_comment(body, person):
+    assert by_person(body) == person

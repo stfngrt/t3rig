@@ -11,6 +11,7 @@ tracker:
 
 max_parallel: 2
 default_workflow: feature
+# wake_lead_minutes: 30   # Wake the thread that ran `t3rig lead`, while there are open cards.
 # merge_requests: true    # GitLab: finished work waits at its merge request, in a column "approve".
 # go_live:                # After a merge, in this folder, one card at a time:
 #   run: ./deploy.sh      #   brings the change into use,

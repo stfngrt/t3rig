@@ -48,7 +48,8 @@ project.
 | `done` | `done` | t3rig, after the last step, or once the merge is live |
 
 Name the columns to suit you under `tracker.states`. Cards are taken from the top of the Ready
-column. Moving a card out of its column, or closing the issue, stops the work on it.
+column, which is the {term}`queue`. Moving a card out of its column, or closing the issue, stops the
+work on it.
 
 t3rig never merges, commits or pushes. Without `merge_requests`, it never closes issues or deletes
 worktrees either: Done means every step finished, and the changes are in the card's
@@ -80,11 +81,13 @@ sizes of work to copy from:
 
 With `workflow::spec`:
 
-1. **spec** reads the code and the card, and asks you what only you can decide, in
+1. **spec** reads the code and the card, and asks for the decisions they don't settle, in
    {term}`question rounds <question round>`. Each round is posted on the card, which waits in Needs
    answer with the thread still open. Answer in the thread, or in a comment and move the card to
    Ready. Moving it to Ready without a comment accepts the recommended answers. Rounds go on until
-   it has agreed with you how the result will be tested, and written the spec.
+   it's agreed how the result will be tested, and the spec is written. With a {term}`lead`, as here,
+   that thread answers first and brings you only the questions it can't answer. The spec says who
+   decided what.
 2. The spec replaces the card's description, with your original text kept word for word at the end.
    It starts with `## Summary`: at most five sentences on what you get, what you don't, and what was
    decided for you.
@@ -98,10 +101,11 @@ Later steps don't see the comments from before your approval. Everything they ne
 
 Work without a spec starts with **ready-check**, a `talks` task. It checks only that the card says
 why it exists and what you asked for in your own words, that a builder wouldn't have to guess
-something that changes the result, and that nothing in it is untrue. What the code or the docs
-answer, it adds itself. What only you can decide, it asks, with a recommended answer. Its last reply
-repeats your answers, because the builder can't see what was said in T3. `workflow::build` skips it,
-since challenge has checked those cards already.
+something that changes the result, that nothing in it is untrue, and that the cards it comes after
+are live. What the code or the docs answer, it adds itself. The rest it asks, with a recommended
+answer: the lead answers first, and you what the lead can't. Its last reply repeats the answers and
+who gave them, because the builder can't see what was said in T3. `workflow::build` skips it, since
+challenge has checked those cards already.
 
 t3rig runs no tests and has no command steps, on purpose: a builder can fix what fails and try
 again. What to run is in the project's docs, here
@@ -112,27 +116,42 @@ removed or loosened without the card asking for it, and compares the result with
 
 ## A lead
 
-One T3 thread can lead the work: you talk to it, it writes the cards and checks what comes back, and
-the rig builds. Run `t3rig lead` inside that thread, and t3rig messages it when:
+One T3 thread can lead the work: you talk to it, it writes the cards, answers the agents' questions
+first and checks what comes back, and the rig builds. Cards and fresh threads do the work, and the lead
+is the one lasting thread. Run `t3rig lead` inside that thread, and t3rig messages it when:
 
 - its work on a card stops in Needs answer, Approve or Done, and for each {term}`question round`;
+- you comment on a card or its open merge request, unless an agent building it or talking on it was
+  given the comment already;
+- a question round was answered in its thread in T3;
 - a card's merge request was closed without merging;
 - a card's thread waits for a person in T3, for a permission or an answer;
 - a card has two column labels, so t3rig does nothing on it until one is removed;
 - a card is in progress or in review, but t3rig has no run for it;
 - its polls have failed for 10 minutes in a row, and again once a poll works.
 
-It sends nothing when a person moves a card, or when a card goes to Needs answer because it has two
-workflow labels. Each of the last four is sent once, also across a restart, and again only if it
-stops and comes back. One that can't be sent, or that holds before a lead registers, is tried at the
-next poll. A message about Needs answer says which it is: questions to answer, a spec to approve,
-the agent is blocked, the round limit was reached, the merge request is missing or incomplete, a
-waiting merge request still can't be merged after a fix, going live didn't finish, or something
-went wrong. One about Approve links to the merge request. The
-messages hold only t3rig's own words, with the card's reference and links: no text from a card, an
-agent or an error. Running
-`t3rig lead` in another thread hands over. What a lead may do by itself is up to
-your instructions, not enforced by t3rig. This repository's are in
+It sends nothing when a person moves a card. Each is sent once, also across a restart. One that
+can't be sent is tried at every poll until it arrives, unless the card has moved on, and of several
+about where a card is only the newest is sent. The last four are sent again if they stop and come
+back, and one that holds before a lead registers is sent then. A message about Needs answer says
+which it is: questions to answer, a spec to approve, the agent is blocked, the round limit was
+reached, it has more than one workflow label or an unknown one, the merge request is missing or
+incomplete, a waiting merge request still can't be merged after a fix, going live didn't finish, or
+something went wrong. One about Approve links to the merge request. The messages hold only t3rig's
+own words, with the card's reference and links: no text from a card, a comment, an agent or an
+error.
+
+**Your comments** are told from those of agents that post from your account by a line starting with 🤖,
+which agents must put at the top or the bottom, and from t3rig's own by their start, `t3rig:` or
+`t3rig ·`. Tell your agents to sign, or the lead takes their comments for yours. Comments from other
+accounts, and those from before there was a lead, aren't passed on.
+
+**To wake the lead regularly,** set `wake_lead_minutes`. t3rig then sends it a message when it has heard
+nothing from t3rig for that long, as long as a card is in any column but Done. It never interrupts a
+busy lead, and sends one message after a long pause, not several.
+
+Running `t3rig lead` in another thread hands over. What a lead may do by itself is up to your
+instructions, not enforced by t3rig. This repository's are in
 [docs/agents/lead.md](https://gitlab.com/stfngrt/t3rig/-/blob/main/docs/agents/lead.md).
 
 ## The daily paper
@@ -155,10 +174,11 @@ kept next to the history, on the machine that wrote them.
 
 ## tasks.yaml
 
-`tracker` takes `kind`, `repo`, `states` and, for your own server, `host`. At the top level,
-`max_parallel` (default 1) limits how many cards are worked at once, `cwd` is the project folder
-(default: the file's folder), and `worktrees: false` works in the checkout itself, one card at a
-time.
+`tracker` takes `kind`, `repo`, `states` and, for your own server,
+`host`. At the top level, `max_parallel` (default 1) is how many {term}`places <place>` there are
+for cards that are worked at once, `wake_lead_minutes` is how often the {term}`lead` is woken (never
+without it), `cwd` is the project folder (default: the file's folder), and `worktrees: false` works
+in the checkout itself, one card at a time.
 
 Each entry in `tasks` takes:
 
@@ -198,7 +218,7 @@ its branch:
 
 | What it finds | Where the card goes |
 |---|---|
-| An open merge request with everything committed in it | Approve, with a link to the merge request. It takes no place in `max_parallel` |
+| An open merge request with everything committed in it | Approve, with a link to the merge request. It keeps its place |
 | Changes on the branch or in the worktree, but no open merge request | Needs answer |
 | Work in the worktree that isn't in the merge request: uncommitted, or not pushed | Needs answer, since you'd approve something incomplete |
 | A merge request you merged already, with everything committed in it | Straight on to going live |
@@ -226,8 +246,16 @@ after the builder was started for it, or the same reason holds for the same comm
 card goes to Needs answer instead. A passed pipeline starts that count again. Another reason in
 between doesn't.
 
-Both kinds of restart count towards `max_parallel`: the card stays in Approve, or in Ready after your
-no, until there's a place.
+**A card keeps its {term}`place`** from when its builder starts until it's merged and live, closed, or moved
+to Done or to no column. So Approve counts towards `max_parallel`, and so does Needs answer after a
+build, also across a restart. With one place, the next card starts from a default branch that has the
+last one in it, and nothing new starts, not even a first check or a spec, until you've merged the one
+that waits. Both kinds of restart above begin at once, because the card has its place already. A merge
+request closed without merging doesn't free it. A workflow with `then`, or whose task `waits`, builds
+nothing to merge, so its cards take a place only while an agent works on them.
+
+A card whose questions are answered while every place is taken finishes that step, and its builder waits
+in the running column, ahead of the cards in Ready. The board page says what it waits for.
 
 ### Going live
 
@@ -293,16 +321,17 @@ the card to Needs answer, and tells the lead. Answer either way:
   the comments made since the questions to the same thread. Without a comment, it tells the agent to
   go with its recommended answers, unless the agent is already working on an answer from T3.
 
-This repeats until the agent ends with a line from the table. A conversation waiting for you doesn't
-count towards `max_parallel`, and an answered one carries on at once. The history gets one line when
-the step ends. A failed or empty turn still blocks the card, and so does `T3RIG BLOCKED`. Closing the
-card or moving it to another column stops it.
+This repeats until the agent ends with a line from the table. A conversation waiting for an answer
+before the build doesn't count towards `max_parallel`, and an answered one carries on at once. The
+history gets one line when the step ends. A failed or empty turn still blocks the card, and so does
+`T3RIG BLOCKED`. Closing the card or moving it to another column stops it.
 
 ## The pages
 
 `t3rig run` serves the paper, the board, what needs you and the archive at <http://127.0.0.1:8765/>.
 They update by themselves. Each card on the board shows what the tracker can't: its steps, with links
-to their threads. `/api/board` has the same data as JSON.
+to their threads. The Ready column is the queue in its order, and its first card says what it waits for,
+such as "Starts when #29 is merged". `/api/board` has the same data as JSON.
 
 On the board you can drag a card to another column, or use its "Move to" list. The tracker is
 changed right away, so dragging a card to Ready approves it, as it does there. Moving a card that's

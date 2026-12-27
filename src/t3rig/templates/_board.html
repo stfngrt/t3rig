@@ -24,6 +24,7 @@
       {% endif %}
       {% if card.need %}<p class="note">{{ card.need }}{% if card.merge_request %}: <a href="{{ card.merge_request }}" draggable="false">open the merge request</a>{% endif %}</p>
       {% elif card.waiting_for %}<p class="note">Waiting for {{ card.waiting_for|join(", ") }}</p>
+      {% elif card.starts %}<p class="note">{{ card.starts }}</p>
       {% endif %}
       {% if card.reason %}
       <details class="reason"><summary>Why it stopped</summary><p class="said">{{ card.reason }}</p></details>

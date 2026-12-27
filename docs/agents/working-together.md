@@ -1,14 +1,16 @@
 # How the agents work together
 
+Cards and fresh threads do the work. The lead is the one lasting thread.
+
 ## Who does what
 
 | Who | Does | Doesn't |
 |---|---|---|
-| Operator | Says what's wanted, approves specs and merges | |
-| Lead | Creates cards, moves them to Ready, checks results, merges when the operator says so. Makes simple changes the operator asked for straight on `main`, as `lead.md` describes | Write any other code, open merge requests or go live |
+| Operator | Says what's wanted, approves specs and merges, answers what the lead can't | |
+| Lead | Creates cards, moves approved ones to Ready, answers the steps' questions first and passes the rest on to the operator, checks results, merges when the operator says so. Makes simple changes the operator asked for straight on `main`, as `lead.md` describes | Write any other code, open merge requests or go live |
 | Planning thread | Settles one topic with the operator and records it on its ticket | Create cards, move them to Ready, or change code |
 | Steps (builder, reviewer) | Work on one card. The builder runs the tests, commits and opens the merge request; the reviewer checks it | Approve or merge |
-| t3rig | Starts the steps for Ready cards, tells the lead when a card stops, and goes live after the merge | Decide what gets built |
+| t3rig | Starts the steps for Ready cards in their order, tells the lead what needs it, wakes it regularly, and goes live after the merge | Decide what gets built |
 
 ## Handing over from planning
 

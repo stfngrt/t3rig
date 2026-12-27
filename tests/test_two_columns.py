@@ -34,6 +34,10 @@ class Tracker:
             card, flags = command[3], dict(zip(command[6::2], command[7::2], strict=True))
             return self.change(card, flags.get("--add-label"), flags.get("--remove-label"))
         path = command[2]
+        if path == "user":
+            return {"id": 1}
+        if "/events?" in path or "/issues/comments?" in path:
+            return []
         card = re.search(r"/issues/(\d+)", path)
         if card and "PUT" in command:
             fields = dict(x.split("=", 1) for x in command if re.match(r"\w+_labels=", x))

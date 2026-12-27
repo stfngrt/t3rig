@@ -98,10 +98,12 @@ def test_ready_without_a_comment_accepts_the_recommendations(talking):
     assert t3_said(talking) and "recommended answers" in t3_said(talking)
     turn(talking, "2. Dark?")
     talking.t3.put("test", threadId=thread(talking), status="running")  # Answered in T3 too.
-    sent = len(talking.t3.sent)
+    sent = talking.t3.sent.copy()
     to(talking, "ready")
     talking.tick()
-    assert len(talking.t3.sent) == sent and talking.board.rows["1"].state == "running"
+    (told,) = talking.t3.sent[len(sent) :]
+    assert told[0] == "lead" and "were answered in T3" in told[1]
+    assert talking.board.rows["1"].state == "running"
 
 
 def t3_said(runner):  # noqa: F811

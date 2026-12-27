@@ -61,13 +61,40 @@ def card_ref(card_id: str) -> str:
     return f"#{card_id}" if card_id.isdigit() else card_id
 
 
+@dataclass(frozen=True)
+class Comment:
+    """A comment on a card, or on the open merge request from a card's branch."""
+
+    id: int
+    card: str  # The card's id.
+    url: str
+    body: str
+    merge_request: bool = False
+
+
+def by_person(body: str) -> bool:
+    """Whether a person wrote this comment. Agents post from the operator's account too, and sign
+    with a line that starts with 🤖, at the top or the bottom. t3rig's own start with its name."""
+    lines = [line.lstrip(" \t*_>#-") for line in body.splitlines() if line.strip()] or [""]
+    signed = lines[0].startswith("🤖") or lines[-1].startswith("🤖")
+    return not signed and not body.lstrip().startswith(("t3rig:", "t3rig ·"))
+
+
 class Board(Protocol):
     def cards(self) -> list[Card]:
         """Every open card, in the order to take them. A missing card withdraws authorization, so
         raise TrackerError rather than return an incomplete list."""
         ...
 
-    def comments(self, card_id: str) -> list[str]: ...
+    def comments(self, card_id: str) -> list[tuple[int, str]]:
+        """A card's comments, oldest first, with their ids."""
+        ...
+
+    def own_comments(self, after: int | None) -> tuple[int, list[Comment]]:
+        """The comments made with the account t3rig is signed in with, oldest first, and where to
+        go on next time: pass that as `after`. With None there are no comments, only the place."""
+        ...
+
     def comment(self, card_id: str, body: str) -> None: ...
     def move(self, card: Card, state: str | None) -> None:
         """Put the card in this state's column, or in none."""
@@ -150,6 +177,13 @@ class Forge:
         self.config = config
         self.cli = [cli, "api", *(["--hostname", config.host] if config.host else [])]
         self.base = base
+        self.account: int | None = None
+
+    def is_own(self, author: int | None) -> bool:
+        """Whether this is the account t3rig is signed in with."""
+        if self.account is None:
+            self.account = run_json([*self.cli, "user"])["id"]
+        return author == self.account
 
     def pages(self, path: str) -> Iterator[dict[str, Any]]:
         sep = "&" if "?" in path else "?"
@@ -253,13 +287,49 @@ class GitLab(Forge):
             [*self.cli, f"{self.base}/issues/{card.id}", "-X", "PUT", "-f", "state_event=close"]
         )
 
-    def comments(self, card_id: str) -> list[str]:
+    def comments(self, card_id: str) -> list[tuple[int, str]]:
         # Internal notes stay out: the agent's reply is posted where everyone can read it.
         return [
-            note["body"]
+            (note["id"], note["body"])
             for note in self.pages(f"/issues/{card_id}/notes?order_by=created_at&sort=asc")
             if not (note.get("system") or note.get("internal") or note.get("confidential"))
         ]
+
+    def own_comments(self, after: int | None) -> tuple[int, list[Comment]]:
+        # One request covers every card and merge request. An event's id says when GitLab listed
+        # it, so unlike the comment's own, a late one can't be passed over.
+        newest, notes = after or 0, []
+        for event in self.pages("/events?action=commented"):
+            if after is None:
+                return event["id"], []
+            if event["id"] <= after:
+                break
+            newest = max(newest, event["id"])
+            note = event.get("note") or {}
+            hidden = note.get("system") or note.get("internal") or note.get("confidential")
+            if note and not hidden and self.is_own(event["author_id"]):
+                notes.append(note)
+        cards = {
+            row["iid"]: (str(row["iid"]), row["web_url"])
+            for row in self.about(notes, "Issue", "/issues?")
+        }
+        requests = {
+            row["iid"]: (row["source_branch"].removeprefix("issue-"), row["web_url"])
+            for row in self.about(notes, "MergeRequest", "/merge_requests?state=opened&")
+            if row["source_branch"].startswith("issue-")
+        }
+        found = []
+        for note in reversed(notes):
+            merging = note["noteable_type"] == "MergeRequest"
+            if place := (requests if merging else cards).get(note["noteable_iid"]):
+                url = f"{place[1]}#note_{note['id']}"
+                found.append(Comment(note["id"], place[0], url, note["body"], merging))
+        return newest, found
+
+    def about(self, notes: list[dict[str, Any]], kind: str, path: str) -> list[dict[str, Any]]:
+        """The issues or merge requests these comments are on."""
+        iids = sorted({n["noteable_iid"] for n in notes if n["noteable_type"] == kind})
+        return list(self.pages(path + "&".join(f"iids[]={i}" for i in iids))) if iids else []
 
     def comment(self, card_id: str, body: str) -> None:
         self.post(f"/issues/{card_id}/notes", body=without_quick_actions(body))
@@ -321,8 +391,22 @@ class GitHub(Forge):
             cards.append(Card(card_id, row["title"], body, row["html_url"], labels, *place))
         return cards
 
-    def comments(self, card_id: str) -> list[str]:
-        return [row["body"] for row in self.pages(f"/issues/{card_id}/comments")]
+    def comments(self, card_id: str) -> list[tuple[int, str]]:
+        return [(row["id"], row["body"]) for row in self.pages(f"/issues/{card_id}/comments")]
+
+    def own_comments(self, after: int | None) -> tuple[int, list[Comment]]:
+        newest, found = after or 0, []
+        for row in self.pages("/issues/comments?sort=created&direction=desc"):
+            if after is None:
+                return row["id"], []
+            if row["id"] <= after:
+                break
+            newest = max(newest, row["id"])
+            pull = "/pull/" in row["html_url"]  # GitHub lists those as well.
+            if not pull and self.is_own((row.get("user") or {}).get("id")):
+                card_id = row["issue_url"].rpartition("/")[2]
+                found.append(Comment(row["id"], card_id, row["html_url"], row["body"] or ""))
+        return newest, found[::-1]
 
     def comment(self, card_id: str, body: str) -> None:
         self.post(f"/issues/{card_id}/comments", body=body)

@@ -74,8 +74,9 @@ class Comment:
 
 def by_person(body: str) -> bool:
     """Whether a person wrote this comment. Agents post from the operator's account too, and sign
-    with a line that starts with 🤖, at the top or the bottom. t3rig's own start with its name."""
-    lines = [line.lstrip(" \t*_>#-") for line in body.splitlines() if line.strip()] or [""]
+    with a line that starts with 🤖, at the top or the bottom. A
+    quoted signature doesn't count. t3rig's own comments start with its name."""
+    lines = [line.lstrip(" \t*_#-") for line in body.splitlines() if line.strip()] or [""]
     signed = lines[0].startswith("🤖") or lines[-1].startswith("🤖")
     return not signed and not body.lstrip().startswith(("t3rig:", "t3rig ·"))
 

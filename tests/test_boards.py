@@ -272,6 +272,9 @@ def test_github_lists_the_accounts_own_new_comments(monkeypatch):
         ("t3rig: Live.", False),
         ("t3rig · review · round 1\n\nFine", False),
         ("t3rig is slow", True),
+        ("> 🤖 Claude, the project's lead\n>\n> Which colour?\n\nBlue, please.", True),
+        ("Blue, please.\n\n> Which colour?\n>\n> _🤖 Claude_", True),
+        ("> Rename it\n\nDone\n\n🤖 Claude", False),
     ],
 )
 def test_who_wrote_a_comment(body, person):

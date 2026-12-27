@@ -203,6 +203,34 @@ def test_a_spec_waiting_for_approval_takes_no_place(rig):  # noqa: F811
     assert states(rig) == {"1": "blocked", "2": "running"}
 
 
+def test_a_built_card_that_becomes_a_plan_gives_its_place_to_its_children(rig):  # noqa: F811
+    ready(rig, "3")
+    build(rig, "1", request=False)
+    assert states(rig) == {"1": "blocked", "3": "ready"} and rig.places
+    ready(rig, "1", labels={"workflow::plan"})
+    rig.tick()
+    assert states(rig) == {"1": "running", "3": "ready"}  # Its agent works, so it takes a place.
+    reply(rig, "T3RIG WAIT #3", "1")
+    assert states(rig)["3"] == "running"
+    build(rig, "3")
+    merge(rig, "3")
+    rig.tick()
+    rig.tick()
+    assert "Child #3 reached Done" in rig.t3.sent[-1][1]
+
+
+def test_a_built_card_that_becomes_a_spec_frees_its_place_until_it_builds(rig):  # noqa: F811
+    flows = rig.project.workflows
+    spec = replace(flows["change"], steps=("ready-check",), then="change")
+    rig.project = replace(rig.project, workflows=flows | {"spec": spec})
+    ready(rig, "2")
+    build(rig, "1", request=False)
+    to(rig, "1", "ready")
+    rig.board.rows["1"] = replace(rig.board.rows["1"], labels=frozenset({"workflow::spec"}))
+    reply(rig, "Written.\nT3RIG DONE", "1")
+    assert states(rig) == {"1": "blocked", "2": "running"}
+
+
 def test_more_places_need_only_one_to_end(rig):  # noqa: F811
     rig.project = replace(rig.project, parallel=2)
     ready(rig, "2", "3")

@@ -143,7 +143,7 @@ error.
 
 **Your comments** are told from those of agents that post from your account by a line starting with 🤖,
 which agents must put at the top or the bottom, and from t3rig's own by their start, `t3rig:` or
-`t3rig ·`. Tell your agents to sign, or the lead takes their comments for yours. Comments from other
+`t3rig ·`. A signature you only quote doesn't count. Tell your agents to sign, or the lead takes their comments for yours. Comments from other
 accounts, and those from before there was a lead, aren't passed on.
 
 **To wake the lead regularly,** set `wake_lead_minutes`. t3rig then sends it a message when it has heard
@@ -252,7 +252,8 @@ build, also across a restart. With one place, the next card starts from a defaul
 last one in it, and nothing new starts, not even a first check or a spec, until you've merged the one
 that waits. Both kinds of restart above begin at once, because the card has its place already. A merge
 request closed without merging doesn't free it. A workflow with `then`, or whose task `waits`, builds
-nothing to merge, so its cards take a place only while an agent works on them.
+nothing to merge, so its cards take a place only while an agent works on them. A built card that
+starts again with such a workflow gives its place up.
 
 A card whose questions are answered while every place is taken finishes that step, and its builder waits
 in the running column, ahead of the cards in Ready. The board page says what it waits for.

@@ -1132,6 +1132,8 @@ class Scheduler:
             "target": self.project.column(flow.steps[0]),
         }
         self.runs[card.id] = run
+        if self.project.place_from(choice) is None:  # Built before, but not with this workflow.
+            self.places.pop(card.id, None)
         self.save()
         self.publish(card, run)
         try:

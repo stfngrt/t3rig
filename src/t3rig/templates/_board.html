@@ -16,6 +16,7 @@
     </ol>
     {% endif %}
     {% if card.needs_input %}<p class="note">Waiting for your answer in T3</p>
+    {% elif card.to_approve %}<p class="note">Read the description, then move it to Ready to approve</p>
     {% elif card.waiting_for %}<p class="note">Waiting for {{ card.waiting_for|join(", ") }}</p>
     {% elif card.unknown %}<p class="note">Not started by this t3rig. Check it, then move it to Ready.</p>
     {% endif %}

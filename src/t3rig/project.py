@@ -28,6 +28,8 @@ TASK_KEYS = {
     "skills",
     "returns_to",
     "waits",
+    "writes_spec",
+    "comments",
 }
 
 
@@ -42,12 +44,15 @@ class Template:
     skills: tuple[Path, ...]
     returns_to: str | None = None  # A check: the earlier step it can send work back to.
     waits: bool = False  # Can pause until other cards are done.
+    writes_spec: bool = False  # Its reply becomes the card's description.
+    comments: bool = True  # Whether it sees the card's comments, or only the description.
 
 
 @dataclass(frozen=True)
 class Workflow:
     steps: tuple[str, ...]
     max_review_rounds: int
+    then: str | None = None  # The workflow that follows, once a person approves.
 
 
 @dataclass(frozen=True)
@@ -154,9 +159,10 @@ def load_project(path: Path) -> Project:
         if effort and not model:
             raise TaskError(f"{name}: effort needs a model")
         returns_to = string(task["returns_to"], "returns_to") if "returns_to" in task else None
-        waits = task.get("waits", False)
-        if not isinstance(waits, bool):
-            raise TaskError(f"{name}: waits must be true or false")
+        flags = {"waits": False, "writes_spec": False, "comments": True}
+        flags = {key: task.get(key, default) for key, default in flags.items()}
+        if any(not isinstance(value, bool) for value in flags.values()):
+            raise TaskError(f"{name}: {', '.join(flags)} must be true or false")
         files = task.get("skills", [])
         if not isinstance(files, list):
             raise TaskError("skills must list paths to Markdown files")
@@ -173,7 +179,7 @@ def load_project(path: Path) -> Project:
             string(task.get("instructions"), name),
             skills,
             returns_to,
-            waits,
+            **flags,
         )
     for name, task in tasks.items():
         if task.returns_to and (task.returns_to not in tasks or task.returns_to == name):
@@ -181,7 +187,7 @@ def load_project(path: Path) -> Project:
     workflows = {}
     definitions = mapping(data["workflows"], "workflows") if "workflows" in data else {}
     for name, value in definitions.items():
-        flow = mapping(value, name, {"steps", "max_review_rounds"})
+        flow = mapping(value, name, {"steps", "max_review_rounds", "then"})
         steps = flow.get("steps")
         if (
             not isinstance(steps, list)
@@ -190,8 +196,13 @@ def load_project(path: Path) -> Project:
         ):
             raise TaskError(f"{name}: steps must list known tasks")
         workflows[name] = Workflow(
-            tuple(steps), positive(flow.get("max_review_rounds", 2), "max_review_rounds")
+            tuple(steps),
+            positive(flow.get("max_review_rounds", 2), "max_review_rounds"),
+            string(flow["then"], "then") if "then" in flow else None,
         )
+    for name, flow in workflows.items():
+        if flow.then and (flow.then not in workflows or flow.then == name):
+            raise TaskError(f"{name}: then must name another workflow")
     for name in (*tasks, *workflows):
         if not re.fullmatch(r"[\w.-]+", name):
             raise TaskError(f"invalid task or workflow name {name!r}")

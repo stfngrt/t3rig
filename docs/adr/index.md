@@ -18,4 +18,5 @@ ADRs 0001 to 0008 describe the seats and rigs that ADR 0010 removed.
 0008-task-threads
 0009-task-threads-in-t3-worktrees
 0010-the-board-is-the-interface
+0011-the-description-is-the-spec
 ```

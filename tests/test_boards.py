@@ -176,3 +176,16 @@ def test_github_setup(monkeypatch):
     board, call = adapter(monkeypatch, "github", labels, {})
     assert board.setup(["task::review"]) == ["label task::review"]
     assert call.call_args.args[0][-1] == "color=737278"
+
+
+@pytest.mark.parametrize("kind", ["gitlab", "github"])
+def test_update_sets_only_what_is_given(monkeypatch, kind):
+    card = Card("5", "", "", "", frozenset(), None)
+    board, call = adapter(monkeypatch, kind, {}, {})
+    board.update(card, add="new", remove="old")
+    sent = " ".join(call.call_args.args[0])
+    assert "new" in sent and "old" in sent and "body" not in sent and "description" not in sent
+    board.update(card, body="spec\n/close")
+    sent = " ".join(call.call_args.args[0])
+    assert "spec" in sent and "label" not in sent
+    assert ("\n\\/close" in sent) == (kind == "gitlab")

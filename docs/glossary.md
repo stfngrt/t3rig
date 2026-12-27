@@ -26,6 +26,10 @@ check
   A task with `returns_to`: it can send the card back to an earlier step. Cards are in the review
   state while a check runs.
 
+spec
+  A card's description once it's complete enough to build from without knowing anything else: intent,
+  what to build, settled decisions, how each result is checked, and what isn't included.
+
 round
   One pass through a workflow's checks. Sending work back starts the next round.
 

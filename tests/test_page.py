@@ -3,7 +3,7 @@ from dataclasses import replace
 
 import pytest
 from fastapi.testclient import TestClient
-from test_scheduler import reply, runner  # noqa: F401
+from test_scheduler import reply, runner, speccing  # noqa: F401
 
 from t3rig.page import BoardServer, create_app, listen, snapshot, summary
 from t3rig.state import single_runner
@@ -112,3 +112,12 @@ def test_one_runner_per_project(tmp_path):
     with single_runner(tmp_path / "s.json"), pytest.raises(TaskError, match="already running"):
         with single_runner(tmp_path / "s.json"):
             pass
+
+
+def test_a_finished_spec_asks_for_approval(speccing):  # noqa: F811
+    speccing.tick()
+    reply(speccing, "spec\nT3RIG DONE")
+    speccing.tick()
+    reply(speccing, "clear\nT3RIG DONE")
+    shown = card(speccing, "blocked")
+    assert shown["to_approve"] and not shown["reason"]

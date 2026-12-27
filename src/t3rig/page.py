@@ -60,6 +60,7 @@ def snapshot(scheduler: Scheduler) -> dict[str, Any]:
             {"task": r["task"], "round": r["round"], "result": r["result"], "link": r["link"]}
             for r in records
         ]
+        finished = bool(records) and run is None and records[-1]["result"] == "done"
         working, upcoming = False, []
         if run:
             working = "thread" in run and "target" not in run
@@ -88,7 +89,10 @@ def snapshot(scheduler: Scheduler) -> dict[str, Any]:
                 "needs_input": card.id in scheduler.asking,
                 "waiting_for": [card_ref(str(n)) for n in (run or {}).get("children", [])],
                 "started": (run or {}).get("started"),
-                "reason": records[-1]["text"] if records and card.state == "blocked" else "",
+                "to_approve": card.state == "blocked" and finished,
+                "reason": records[-1]["text"]
+                if records and card.state == "blocked" and not finished
+                else "",
                 "unknown": run is None and card.state in {"running", "review"},
             }
         )

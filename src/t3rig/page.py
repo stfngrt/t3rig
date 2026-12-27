@@ -20,6 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from jinja2 import Environment, PackageLoader
 
 from t3rig import paper
+from t3rig.moves import moves
 from t3rig.scheduler import Scheduler, now
 from t3rig.snapshot import needing, snapshot, summary
 from t3rig.state import load_state, save_state
@@ -322,6 +323,7 @@ def create_app(server: BoardServer, host: str = HOST) -> FastAPI:
         return {"at": server.every}
 
     app.include_router(options)
+    app.include_router(moves(server, may_change(server)))
 
     @app.get("/fragments/{name}", response_class=HTMLResponse)
     def fragment(name: str) -> str:

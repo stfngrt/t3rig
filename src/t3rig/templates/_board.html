@@ -1,31 +1,60 @@
+{# The same targets as in moves.py, which refuses any other. #}
+{% set targets = ["", "ready", "blocked", "done"] %}
 {% for column in board.columns %}
-<section class="column" aria-label="{{ column.name }}">
+<section class="column" aria-label="{{ column.name }}" data-state="{{ column.state }}"{% if editable and column.state in targets %} data-drop{% endif %}>
   <h2>{{ column.name }} <span class="count">{{ column.cards|length }}</span></h2>
-  {% for card in column.cards %}
-  <article class="card{% if card.needs_input or column.state == 'blocked' %} needs-you{% endif %}">
-    <h3><a href="{{ card.url }}"><span class="ref">{{ card.ref }}</span> {{ card.title }}</a></h3>
-    {% if card.steps %}
-    <ol class="steps">
-      {% for step in card.steps %}
-      <li class="{{ step.result }}">
-        {%- if step.link %}<a href="{{ step.link }}">{{ step.task }}</a>{% else %}{{ step.task }}{% endif %}
-        {%- if step.round > 1 %} (round {{ step.round }}){% endif %}
-        {%- if step.result in marks %} <span title="{{ step.result }}">{{ marks[step.result] }}</span>{% endif -%}
-      </li>
-      {% endfor %}
-    </ol>
-    {% endif %}
-    {% if card.needs_input %}<p class="note">Waiting for your answer in T3</p>
-    {% elif card.to_approve %}<p class="note">Read the description, then move it to Ready to approve</p>
-    {% elif card.waiting_for %}<p class="note">Waiting for {{ card.waiting_for|join(", ") }}</p>
-    {% elif card.unknown %}<p class="note">Not started by this t3rig. Check it, then move it to Ready.</p>
-    {% endif %}
-    {% if card.reason %}
-    <details class="reason"><summary>Why it stopped</summary><p>{{ card.reason }}</p></details>
-    {% endif %}
-  </article>
-  {% else %}
-  <p class="empty">No cards</p>
-  {% endfor %}
+  <div class="cards">
+    {% for card in column.cards %}
+    <article class="card{% if card.need %} needs-you{% endif %}" data-id="{{ card.id }}" data-ref="{{ card.ref }}"
+      {%- if editable %} draggable="true"{% endif %}
+      {%- if card.started_here and column.state in ["running", "review"] %} data-working{% endif %}>
+      <h3><a href="{{ card.url }}" draggable="false"><span class="ref">{{ card.ref }}</span> {{ card.title }}</a></h3>
+      {% if card.steps %}
+      <ol class="steps">
+        {% for step in card.steps %}
+        <li class="{{ step.result }}">
+          {%- if step.link %}<a href="{{ step.link }}" draggable="false">{{ step.task }}</a>{% else %}{{ step.task }}{% endif %}
+          {%- if step.round > 1 %} (round {{ step.round }}){% endif %}
+          {%- if step.result in marks %} <span title="{{ step.result }}">{{ marks[step.result] }}</span>{% endif -%}
+        </li>
+        {% endfor %}
+      </ol>
+      {% endif %}
+      {% if card.need %}<p class="note">{{ card.need }}</p>
+      {% elif card.waiting_for %}<p class="note">Waiting for {{ card.waiting_for|join(", ") }}</p>
+      {% endif %}
+      {% if card.reason %}
+      <details class="reason"><summary>Why it stopped</summary><p class="said">{{ card.reason }}</p></details>
+      {% endif %}
+      {% if editable %}
+      <div class="controls">
+        {% if card.to_approve %}<button type="button" data-approve aria-label="Approve {{ card.ref }}">Approve</button>{% endif %}
+        <select name="move" autocomplete="off" aria-label="Move {{ card.ref }} to">
+          <option selected disabled hidden>Move to</option>
+          {% for target in board.columns if target.state in targets and target.state != column.state %}
+          <option value="{{ target.state }}">{{ target.name }}</option>
+          {% endfor %}
+        </select>
+        {% if not card.started_here %}
+        <select name="workflow" autocomplete="off" aria-label="Workflow of {{ card.ref }}">
+          <option value=""{% if not card.workflow %} selected{% endif %}>Default</option>
+          {% if card.workflow and card.workflow not in choices %}
+          <option selected disabled>{{ card.workflow }} (unknown)</option>
+          {% endif %}
+          {% for kind, label in [("workflow::", "Workflows"), ("task::", "Single tasks")] %}
+          <optgroup label="{{ label }}">
+            {% for choice in choices if choice[:kind|length] == kind %}
+            <option value="{{ choice }}"{% if choice == card.workflow %} selected{% endif %}>{{ choice[kind|length:] }}</option>
+            {% endfor %}
+          </optgroup>
+          {% endfor %}
+        </select>
+        {% endif %}
+      </div>
+      {% endif %}
+    </article>
+    {% endfor %}
+    <p class="none">No cards</p>
+  </div>
 </section>
 {% endfor %}

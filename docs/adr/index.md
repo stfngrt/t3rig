@@ -3,6 +3,7 @@
 Decisions already taken, one page each, in the format of the `domain-modeling` skill. Each cites the
 commits or issues it came from, and says "not recorded" where the history doesn't give a reason.
 Terms are in the {doc}`../glossary`.
+ADRs 0001 to 0008 describe the seats and rigs that ADR 0010 removed.
 
 ```{toctree}
 :maxdepth: 1
@@ -16,4 +17,5 @@ Terms are in the {doc}`../glossary`.
 0007-worktree-and-pr-per-issue
 0008-task-threads
 0009-task-threads-in-t3-worktrees
+0010-the-board-is-the-interface
 ```

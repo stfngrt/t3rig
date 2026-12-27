@@ -1,9 +1,7 @@
 # Lessons
 
-What the self rig learned from each issue, one dated entry per issue, newest last. When the lead
-closes an issue or labels it `needs-answer`, the entry is appended in the same commit (by dev.impl),
-which also applies any lesson that is clearly right and small. Bigger lessons become new issues without
-`rig-queue`. See {doc}`development`.
+What the rig of long-lived seats learned, up to {doc}`adr/0010-the-board-is-the-interface`. Kept as
+history: it describes commands and roles that are gone. Issue links go to the old GitHub tracker.
 
 ## 2026-11-05: [#2](https://github.com/stfngrt/t3rig/issues/2) Docs site and CI
 

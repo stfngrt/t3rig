@@ -1,0 +1,46 @@
+# Copy to the root of your checkout as tasks.yaml and set tracker.repo.
+tracker:
+  kind: gitlab
+  repo: example/team/app
+  states:
+    ready: Ready
+    running: In progress
+    review: In review
+    blocked: Needs answer
+    done: Done
+
+max_parallel: 2
+default_workflow: feature
+
+tasks:
+  implement:
+    provider: codex
+    mode: auto-accept-edits
+    instructions: |
+      Implement the acceptance criteria. Address any previous review findings.
+      Run the project's checks. Leave changes in this worktree for review.
+      Report the diff, test results and remaining risks.
+  review:
+    provider: codex
+    returns_to: implement   # can send the work back, with its findings
+    instructions: |
+      Independently review the worktree including untracked files against the issue.
+      Do not edit files. Report specific findings and request changes if necessary.
+  plan:
+    provider: codex
+    waits: true             # can pause until other cards are done
+    instructions: |
+      Break the objective into independent issues. Use the tracker CLI to create
+      missing child issues in this repository only when authorized. Leave them
+      unapproved, link the parent, and list dependencies. Wait for those issue
+      numbers. Once all are done, verify the combined result or explain blockers.
+  research:
+    provider: codex
+    instructions: Investigate the issue and report evidence and recommendations without edits.
+
+workflows:
+  feature:
+    steps: [implement, review]
+    max_review_rounds: 2
+  project:
+    steps: [plan]

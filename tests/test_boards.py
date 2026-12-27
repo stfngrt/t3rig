@@ -2,14 +2,20 @@ from unittest.mock import Mock
 
 import pytest
 
-from t3rig.boards import ADAPTERS, BoardConfig, GitHubProject
-from t3rig.task_spec import STATES
-from t3rig.tracker import TrackerError
+from t3rig.boards import (
+    ADAPTERS,
+    BoardConfig,
+    Card,
+    GitHubProject,
+    TrackerError,
+    without_quick_actions,
+)
+from t3rig.project import STATES
 
 
 def adapter(monkeypatch, kind, *responses, project=None):
     call = Mock(side_effect=responses)
-    monkeypatch.setattr("t3rig.boards._run_json", call)
+    monkeypatch.setattr("t3rig.boards.run_json", call)
     return ADAPTERS[kind](BoardConfig(kind, "owner/app", STATES, project)), call
 
 
@@ -21,15 +27,19 @@ def test_gitlab_labels_notes_and_pagination(monkeypatch):
         "web_url": "url",
         "labels": ["rig-queue", "task::implement"],
     }
-    board, call = adapter(
-        monkeypatch, "gitlab", [row], [{"system": True}] * 100, [{"body": "question"}], {}, {}
-    )
+    notes = [{"body": "question"}, {"body": "secret", "internal": True}]
+    system = [{"system": True, "body": ""}] * 100
+    board, call = adapter(monkeypatch, "gitlab", [row], system, notes, {}, {})
     (card,) = board.cards()
+    assert card.id == "5" and card.ref == "#5"
     assert card.state == "ready" and card.body == "body"
-    assert board.comments(5) == ["question"]
-    board.comment(5, "reply")
+    assert board.comments("5") == ["question"]
+    board.comment("5", "reply")
     board.move(card, "running")
-    assert "projects/owner%2Fapp/issues?state=opened" in call.call_args_list[0].args[0][2]
+    assert (
+        "projects/owner%2Fapp/issues?state=opened&order_by=relative_position&sort=asc"
+        in call.call_args_list[0].args[0][2]
+    )
     assert "page=2" in call.call_args_list[2].args[0][2]
     assert "body=reply" in call.call_args_list[3].args[0]
     assert call.call_args.args[0][-4:] == [
@@ -53,8 +63,8 @@ def test_github_labels_exclude_pr(monkeypatch):
     )
     (card,) = board.cards()
     assert card.state == "ready" and not card.body
-    assert board.comments(5) == ["test"]
-    board.comment(5, "reply")
+    assert board.comments("5") == ["test"]
+    board.comment("5", "reply")
     board.move(card, "running")
     assert "repos/owner/app/issues/5/comments" in call.call_args_list[2].args[0]
     assert call.call_args.args[0][-4:] == [
@@ -117,3 +127,52 @@ def test_inaccessible_project_is_not_an_empty_queue(monkeypatch):
     board, _ = adapter(monkeypatch, "github", {"data": {"node": None}}, project="not-found")
     with pytest.raises(TrackerError):
         board.cards()
+
+
+def test_card_refs():
+    assert Card("APP-7", "", "", "", frozenset(), None).ref == "APP-7"
+
+
+@pytest.mark.parametrize(
+    ("body", "posted"),
+    [
+        ("done\n/close", "done\n\\/close"),
+        ('/label ~"Ready"\nok', '\\/label ~"Ready"\nok'),
+        ("a\r/close", "a/close"),
+        ("\r/close", "\\/close"),
+        ("/APPROVE\r\n", "\\/APPROVE\n"),
+        ("/home/dev/x.py:3 and a/b", "/home/dev/x.py:3 and a/b"),
+    ],
+)
+def test_agent_replies_cant_run_gitlab_quick_actions(monkeypatch, body, posted):
+    assert without_quick_actions(body) == posted
+    board, call = adapter(monkeypatch, "gitlab", {})
+    board.comment("5", body)
+    assert call.call_args.args[0][-1] == f"body={posted}"
+
+
+def test_gitlab_setup_creates_only_what_is_missing(monkeypatch):
+    names = list(STATES.values())
+    labels = [{"id": i, "name": name} for i, name in enumerate(names)]
+    boards = [
+        {"id": 1, "name": "Development", "lists": []},
+        {"id": 2, "name": "t3rig", "lists": [{"label": {"name": n}} for n in names[:4]]},
+    ]
+    board, call = adapter(monkeypatch, "gitlab", labels, {"id": 9}, boards, {})
+    assert board.setup(["task::review"]) == ["label task::review", f"column {names[4]}"]
+    path, *_, field = call.call_args.args[0][2:]
+    assert path == "projects/owner%2Fapp/boards/2/lists" and field == "label_id=4"
+
+
+def test_gitlab_setup_from_nothing(monkeypatch):
+    made = [{"id": i} for i in range(5)]
+    board, _ = adapter(monkeypatch, "gitlab", [], *made, [], {"id": 2, "lists": []}, *[{}] * 5)
+    lines = board.setup([])
+    assert len(lines) == 11 and "board t3rig" in lines
+
+
+def test_github_setup(monkeypatch):
+    labels = [{"name": name.upper()} for name in STATES.values()]
+    board, call = adapter(monkeypatch, "github", labels, {})
+    assert board.setup(["task::review"]) == ["label task::review"]
+    assert call.call_args.args[0][-1] == "color=737278"

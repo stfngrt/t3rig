@@ -1,7 +1,7 @@
 [project]
 name = "t3rig"
 version = "0.1.0"
-description = "Run OpenRig-compatible rig specs as T3 Code threads"
+description = "Work a GitLab or GitHub issue board with T3 Code agents, one fresh thread per task"
 authors = [
     { name = "Stefan Engert", email = "6205109+stfngrt@users.noreply.github.com" }
 ]
@@ -9,7 +9,7 @@ readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.13"
-keywords = ["openrig", "t3code", "agents", "claude-code", "codex", "multi-agent", "orchestration"]
+keywords = ["t3code", "agents", "claude-code", "codex", "gitlab", "issue-board", "orchestration"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Environment :: Console",
@@ -20,24 +20,20 @@ classifiers = [
     "Topic :: Software Development",
 ]
 dependencies = [
+    "fastapi>=0.162.0",
+    "jinja2>=3.1.6",
     "pyyaml>=6.0.3",
+    "uvicorn>=0.54.0",
 ]
 
 [project.urls]
-Repository = "https://github.com/stfngrt/t3rig"
+Repository = "https://gitlab.com/stfngrt/t3rig"
 Documentation = "https://stfngrt.github.io/t3rig/"
-Issues = "https://github.com/stfngrt/t3rig/issues"
-Changelog = "https://github.com/stfngrt/t3rig/blob/main/CHANGELOG.md"
+Issues = "https://gitlab.com/stfngrt/t3rig/-/issues"
+Changelog = "https://gitlab.com/stfngrt/t3rig/-/blob/main/CHANGELOG.md"
 
 [project.scripts]
 t3rig = "t3rig.cli:main"
-
-[project.optional-dependencies]
-serve = [
-    "fastapi>=0.162.0",
-    "jinja2>=3.1.6",
-    "uvicorn>=0.54.0",
-]
 
 [build-system]
 requires = ["uv_build>=0.13.6,<0.14.0"]
@@ -54,7 +50,6 @@ testpaths = ["tests"]
 
 [dependency-groups]
 dev = [
-    "t3rig[serve]",
     "pytest>=9.2.0",
     "ruff>=0.17.3",
     "httpx2>=2.16.0",

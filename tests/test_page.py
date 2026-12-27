@@ -1,0 +1,114 @@
+import asyncio
+from dataclasses import replace
+
+import pytest
+from fastapi.testclient import TestClient
+from test_scheduler import reply, runner  # noqa: F401
+
+from t3rig.page import BoardServer, create_app, listen, snapshot, summary
+from t3rig.state import single_runner
+from t3rig.threads import TaskError
+
+
+def card(scheduler, state):
+    columns = {c["state"]: c["cards"] for c in snapshot(scheduler)["columns"]}
+    (only,) = columns[state]
+    return only
+
+
+def steps(scheduler, state):
+    return [(s["task"], s["result"]) for s in card(scheduler, state)["steps"]]
+
+
+def test_a_card_shows_the_steps_it_has_been_through(runner):  # noqa: F811
+    runner.cards = runner.board.rows
+    assert steps(runner, "ready") == [("implement", "next"), ("review", "next")]
+    runner.tick()
+    assert steps(runner, "running") == [("implement", "current"), ("review", "next")]
+    assert card(runner, "running")["steps"][0]["link"].startswith("http://t3/")
+    reply(runner, "T3RIG DONE")
+    runner.tick()
+    reply(runner, "T3RIG CHANGES")
+    assert steps(runner, "running") == [
+        ("implement", "done"),
+        ("review", "changes"),
+        ("implement", "next"),
+        ("review", "next"),
+    ]
+    runner.tick()
+    reply(runner, "Which colour?\nT3RIG BLOCKED")
+    assert "Which colour?" in card(runner, "blocked")["reason"]
+    # Answered and queued again: a new attempt starts with a clean slate.
+    runner.board.rows["1"] = replace(runner.board.rows["1"], state="ready")
+    runner.tick()
+    assert steps(runner, "running") == [("implement", "current"), ("review", "next")]
+
+
+def test_a_card_waiting_for_a_person_is_flagged(runner):  # noqa: F811
+    runner.tick()
+    runner.t3.threads[0]["pendingRequestCount"] = 1
+    runner.tick()
+    assert card(runner, "running")["needs_input"]
+    assert summary(snapshot(runner)) == ["1 card needs you", "1 in progress", "Nothing ready"]
+
+
+def test_page_escapes_and_serves_only_known_hosts(runner):  # noqa: F811
+    row = runner.board.rows["1"]
+    runner.board.rows["1"] = replace(row, title="<script>x</script>")
+    server = BoardServer(runner, 30)
+    server.step()
+    client = TestClient(create_app(server), base_url="http://127.0.0.1")
+    page = client.get("/").text
+    assert "In progress" in page and "&lt;script&gt;" in page and "<script>x" not in page
+    assert client.get("/api/board").json()["checked"]
+    assert client.get("/", headers={"host": "evil.example"}).status_code == 400
+
+
+def test_a_failing_poll_is_shown_and_cleared(runner):  # noqa: F811
+    server = BoardServer(runner, 30)
+    cards = runner.board.cards
+
+    def broken():
+        raise ValueError("odd reply")
+
+    runner.board.cards = broken
+    server.step()
+    server.step()
+    assert "odd reply" in server.fragment("summary")
+    assert len(server.events) == 1  # The same failure is logged once.
+    runner.board.cards = cards
+    server.step()
+    assert "odd reply" not in server.fragment("summary")
+
+
+def test_stream_sends_what_changed(runner):  # noqa: F811
+    async def collect():
+        server = BoardServer(runner, 30)
+
+        async def connected():
+            return False
+
+        stream = server.stream(connected)
+        first = [await anext(stream) for _ in range(3)]
+        await asyncio.to_thread(server.step)
+        await server.notify()
+        later = await anext(stream)
+        await stream.aclose()
+        return first, later
+
+    first, later = asyncio.run(collect())
+    assert [m.splitlines()[0] for m in first] == ["event: summary", "event: board", "event: log"]
+    assert "1 in progress" in later
+
+
+def test_the_address_is_checked_before_any_work():
+    with pytest.raises(TaskError, match="one address"):
+        listen("0.0.0.0", 0)
+    with listen("127.0.0.1", 0) as taken, pytest.raises(TaskError, match="try --port"):
+        listen("127.0.0.1", taken.getsockname()[1])
+
+
+def test_one_runner_per_project(tmp_path):
+    with single_runner(tmp_path / "s.json"), pytest.raises(TaskError, match="already running"):
+        with single_runner(tmp_path / "s.json"):
+            pass

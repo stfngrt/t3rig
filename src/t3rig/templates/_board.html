@@ -1,0 +1,30 @@
+{% for column in board.columns %}
+<section class="column" aria-label="{{ column.name }}">
+  <h2>{{ column.name }} <span class="count">{{ column.cards|length }}</span></h2>
+  {% for card in column.cards %}
+  <article class="card{% if card.needs_input or column.state == 'blocked' %} needs-you{% endif %}">
+    <h3><a href="{{ card.url }}"><span class="ref">{{ card.ref }}</span> {{ card.title }}</a></h3>
+    {% if card.steps %}
+    <ol class="steps">
+      {% for step in card.steps %}
+      <li class="{{ step.result }}">
+        {%- if step.link %}<a href="{{ step.link }}">{{ step.task }}</a>{% else %}{{ step.task }}{% endif %}
+        {%- if step.round > 1 %} (round {{ step.round }}){% endif %}
+        {%- if step.result in marks %} <span title="{{ step.result }}">{{ marks[step.result] }}</span>{% endif -%}
+      </li>
+      {% endfor %}
+    </ol>
+    {% endif %}
+    {% if card.needs_input %}<p class="note">Waiting for your answer in T3</p>
+    {% elif card.waiting_for %}<p class="note">Waiting for {{ card.waiting_for|join(", ") }}</p>
+    {% elif card.unknown %}<p class="note">Not started by this t3rig. Check it, then move it to Ready.</p>
+    {% endif %}
+    {% if card.reason %}
+    <details class="reason"><summary>Why it stopped</summary><p>{{ card.reason }}</p></details>
+    {% endif %}
+  </article>
+  {% else %}
+  <p class="empty">No cards</p>
+  {% endfor %}
+</section>
+{% endfor %}

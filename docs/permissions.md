@@ -1,40 +1,31 @@
-# Permissions and stopping
+# Permissions
 
-Seats with a {term}`permission policy` or `effort`, and `t3rig down`, use T3's `/mcp` tools, which need a
-sign-in (the {term}`credential`). Other seats use the `t3` CLI and need none, but run in T3's default mode, which may be full
-access.
+T3's `/mcp` tools need a sign-in, which also sets the {term}`access level`:
 
 ```sh
-uv run t3rig login --access auto                    # seats can't launch above this level
-uv run t3rig up examples/restricted/rig.yaml        # lead at auto, review at approval-required
-uv run t3rig stop examples/restricted/rig.yaml dev.review   # interrupt a run; the thread stays
-uv run t3rig down examples/restricted/rig.yaml      # interrupt and archive; add --seat pod.member
+t3rig login --access auto-accept-edits
 ```
 
-## Policy to mode
+A task's `mode` in `tasks.yaml` decides what its agent may do without asking, from most to least
+restricted. It can't be above the level you signed in with.
 
-A {term}`permission policy` becomes a {term}`runtime mode`, never above the {term}`access level` you signed in with. See also {term}`stop` and {term}`down`.
+| `mode` | Roughly |
+|---|---|
+| `approval-required` (default) | Anything that changes something waits for a person |
+| `auto-accept-edits` | File edits run; other commands can wait |
+| `auto` | Runs on its own, with T3's own checks |
+| `full-access` | Runs anything |
 
-| `permission_policy` | T3 mode | Roughly |
-|---|---|---|
-| `builtin:locked` | `approval-required` | Anything that changes something waits for a person |
-| `builtin:standard` | `auto-accept-edits` | File edits run; other commands can wait |
-| `builtin:open`, `builtin:auto` | `auto` | Runs on its own, with T3's own checks |
-| `builtin:yolo` | `full-access` | Runs anything |
+Each thread starts idle, and gets its task only after T3 confirms the mode, provider, model and
+effort. If they don't match, t3rig archives the thread and blocks the card. When an agent asks for
+permission, answer in T3; the page marks the card as needing you.
 
-This is an approximation: OpenRig's policies are finer-grained rules and T3 has four modes, so custom
-policy files are refused. A member's policy overrides the rig's. Each seat launches idle, and its first
-message is sent only after T3 confirms its mode, provider, model and effort. A mismatch is archived.
-
-## Credential
-
-The credential is kept in `~/.config/t3rig/credentials.json`, readable only by you, for 30 days. Stop
-{doc}`watch` before `down`, or its pings to the archived dispatcher will fail.
+The credential is in `~/.config/t3rig/credentials.json`, readable only by you, for 30 days.
 
 ## Not a security boundary
 
-Modes aren't a security boundary. They make a seat ask before acting, but `locked` seats still run
-read-only commands, and a seat allowed to run shell commands could use your `t3` CLI or credential.
-Restricted seats also have to ask before running `t3rig send`, so `watch` is how they report back.
-They can also stop for approval on shell commands that read files outside the repo, so have a
-dispatcher pass along what they need.
+- Modes make an agent ask before acting. They don't isolate it: an agent that may run shell commands
+  could use your `t3` or `glab` login.
+- "Do not edit files" in a check's instructions is guidance, not a read-only filesystem.
+- Anyone who can move a card to Ready can start agent work, and anyone who can comment on a card can
+  put text in front of its agent. On a public project, check a card's comments before approving it.

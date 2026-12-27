@@ -4,8 +4,4 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 dist/
-examples/skills/.claude/
-examples/skills/.agents/
 docs/_build/
-.worktrees/
-.t3rig/

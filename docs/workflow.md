@@ -162,14 +162,27 @@ which both its checks share: the third time either one finds problems, the card 
 |---|---|
 | Done | The last step finished, without `merge_requests` or without changes; or the merge is live |
 | Approve | The last step finished, and all the work is in an open merge request |
-| Needs answer | An agent asks in a conversation or ended with `T3RIG BLOCKED`, a spec waits for approval, the review limit was reached, the merge request is missing or incomplete, a waiting merge request still can't be merged after a fix, going live didn't finish, or something went wrong: a reply without a valid last line, a failed run, wrong labels or a missing worktree |
+| Needs answer | An agent asks in a conversation or ended with `T3RIG BLOCKED`, a spec waits for approval, the review limit was reached, the merge request is missing or incomplete, a waiting merge request still can't be merged or its pipeline failed again after a fix, going live didn't finish, or something went wrong: a reply without a valid last line, a failed run, wrong labels or a missing worktree |
 
 Needs answer looks the same in GitLab for all of these. The last comment says which it is. t3rig's
 pages tell questions in a conversation and specs to approve from the rest.
 
-A conversation that waits for an answer is the only case in Needs answer where the step isn't over.
-
 ## 4. The operator finds out and answers
+
+**An example:** how [card #18](https://gitlab.com/stfngrt/t3rig/-/work_items/18) went, in t3rig's words of today.
+
+| | What happens | What t3rig tells the lead |
+|---|---|---|
+| 1 | The lead moves the card to Ready, with the operator's yes in a comment | |
+| 2 | `ready-check` asks three questions. t3rig posts them on the card | "card #18 is now in Needs answer: its agent asks questions", with the card's link |
+| 3 | The operator accepts all three recommendations. The lead puts the answers on the card and moves it to Ready | |
+| 4 | t3rig passes them to the same thread, which finishes. `implement` opens the merge request | |
+| 5 | `review` finds a mistake and says so on the merge request. `implement` fixes it | Nothing: the card only went back a step |
+| 6 | The second `review` passes | "card #18 is now in Approve, at its merge request", with both links |
+| 7 | The operator decides, and the merge request is merged. t3rig goes live, moves the card to Done and closes it | "card #18 is now in Done", with the card's link |
+
+Now the lead would answer first in step 3 and pass on only what it can't settle, and the merge request,
+on GitHub, would list its answers. A comment from the operator would also reach the lead, as below.
 
 **The lead is told**, in its T3 thread, when:
 
@@ -189,13 +202,10 @@ A conversation that waits for an answer is the only case in Needs answer where t
   T3 sign-in has expired and a step has to start or finish. One more message follows when a poll
   works again. Messages go through the `t3` command, not that sign-in, so they still arrive.
 
-Each message has the card's number and link. One about Needs answer also says why, in t3rig's own
-words: its agent asks questions, a spec waits for approval, its agent is blocked, the round limit
-was reached, it has more than one workflow label or an unknown one, it has changes but no open merge
-request, its worktree has work that isn't in its merge request, its merge request's pipeline failed
-again after a fix, its merge request still can't be merged after a fix, going live didn't finish, or
-something went wrong. The details are in the card's last comment. For failing polls it points to the
-board page and t3rig's log. No message holds text from a card, a comment or an answer.
+Each message about a card has its number and a link. One about Needs answer also says why, in t3rig's
+own words, as under [How a card stops](#how-a-card-stops). The details are in the card's last comment.
+For failing polls it points to the board page and t3rig's log. No message holds text from a card, a
+comment or an answer.
 
 Each is sent once, also across a restart. One that can't be sent is tried again at every poll until it
 arrives, or until it no longer holds because the card has moved on. One that stops holding and comes
@@ -205,10 +215,8 @@ back is sent again.
 any column but Done. A busy lead is woken once it's idle, and a long pause gives one wake-up. It then
 looks for anything stuck.
 
-**The lead isn't told** when:
-
-- polls fail for less than 10 minutes
-- a person moves or closes a card.
+**The lead isn't told** when polls fail for less than 10 minutes, a person moves or closes a card, or a
+card moves between its steps.
 
 **The pages** show the same and more, to someone who looks.
 
@@ -248,21 +256,13 @@ move by a person, which can stop its work. t3rig doesn't guess which column was 
 {term}`place` until someone does.
 
 :::{admonition} In this repository
-The `spec` and `ready-check` tasks have `talks`. What the lead does depends on why the card stopped:
+The `spec` and `ready-check` tasks have `talks`. Section 6 says who answers what. Also:
 
-- **Questions in a conversation** the lead answers first, if the code, the docs or something the
-  operator said settles them, or if they're details that are easy to change later. It passes on to the
-  operator, with its recommendation, what they'd notice and nobody has settled, what's hard to undo,
-  what's about cost, security or what agents may do, and what it's unsure of. Then it comments with who
-  answered what and moves the card to Ready. The merge request lists the lead's answers, so the operator
-  can object there.
+- **Questions in a conversation** the lead answers first, by the rule under "A card asks questions" in its
+  instructions. Then it comments with who answered what and moves the card to Ready. The merge request
+  lists the lead's answers, so the operator can object there.
 - **A comment from the operator,** without a 🤖 line, can answer a question or ask for changes on a merge
   request. It's never a yes to new work, a spec, a plan, a merge, publishing or what agents may do.
-- **A finished spec** goes to the operator for a yes, with its label set for the build.
-- **Anything else in Needs answer** the lead answers itself if the code, the docs or the operator
-  already did. Otherwise it asks the operator.
-- **Permission prompts** are always the operator's. Every task runs in `auto` mode, so they should be
-  rare.
 :::
 
 ## 5. From Approve to merged and live

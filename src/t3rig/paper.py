@@ -34,7 +34,7 @@ The reader is the one person running this project. They want to know in a minute
 it means for them, and what comes next, and to read on where they care. Write like a good newspaper:
 plain, concrete, no hype.
 
-- The first story leads: the one thing that matters most. Then at most five more, and one line in
+- The first story leads: the one thing that matters most. Then at most three more, and one line in
   brief for anything smaller. Several records about the same thing are one story.
 - The front page shows only a story's headline and `summary`, so they must make sense alone.
   `body` is the story's own page. Don't repeat the summary in it: say what happened, why, and
@@ -44,6 +44,7 @@ plain, concrete, no hype.
   paper's date, and leave the time out when it doesn't matter.
 - Say it in the reader's words: "Rough ideas now become specs before anyone builds them", not
   "added writes_spec". No commit ids, file names, test counts, thread or round numbers.
+- Plain text only: no Markdown, no backticks.
 - Name cards by their title or subject, never only by number.
 - `kicker` is the part of the project the story belongs to. Use the same one for related stories.
 - `risk` is one sentence on something really stuck or in danger, or null. A card waiting for the
@@ -195,6 +196,8 @@ def parse(text: str, known: set[str]) -> dict[str, Any]:
         lines = page["briefs"] + ([page["risk"]] if page["risk"] else [])
         if not page["stories"]:
             raise ValueError("there are no stories")
+        if len(page["stories"]) > 4:
+            raise ValueError("there are more than four stories")
         for item, keys in [(s, STORY) for s in page["stories"]] + [(x, ("text",)) for x in lines]:
             if not all(isinstance(item[key], str) and item[key].strip() for key in keys):
                 raise ValueError("a part is empty")
@@ -271,4 +274,5 @@ def view(edition: dict[str, Any], day: str, days: list[str], today: date) -> dic
         "made": f"{end:%H:%M}",
         "number": len(days) - days.index(day),
         "stories": stories(edition),
+        "topics": list(dict.fromkeys(story["kicker"] for story in stories(edition))),
     }

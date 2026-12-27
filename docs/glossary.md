@@ -40,6 +40,9 @@ attempt
 worktree
   The card's git worktree on the branch `issue-<id>`, shared by all its steps.
 
+paper
+  The front page on the last 24 hours, with a page for each story. t3rig keeps one for each day.
+
 access level
   The most a task's `mode` may allow, set by `t3rig login`.
 :::

@@ -29,7 +29,7 @@
 {% endblock %}
 
 {% macro teaser(item, place, level) %}
-<p class="kicker">{{ item.kicker }}</p>
+<p class="kicker tone-{{ topics.index(item.kicker) % 4 }}">{{ item.kicker }}</p>
 <{{ level }}><a href="/paper/{{ day }}/{{ place }}">{{ item.headline }}</a></{{ level }}>
 <p>{{ item.summary }}</p>
 {% endmacro %}

@@ -32,7 +32,7 @@ edit issues, labels and boards.
    t3rig run
    ```
 
-`t3rig run` polls every 30 seconds and serves a live page at <http://127.0.0.1:8765/>. Ctrl-C stops
+`t3rig run` polls every 30 seconds and serves live pages at <http://127.0.0.1:8765/>. Ctrl-C stops
 it; running threads continue, and the next `t3rig run` picks them up. Run it on one machine per
 project.
 
@@ -87,16 +87,17 @@ Later steps don't see the comments from before your approval. Everything they ne
 
 ## The daily paper
 
-`t3rig paper` writes a front page on the last 24 hours: what landed, what moved, what needs you. t3rig
-gathers the records and counts the figures, and the task named `paper` in `tasks.yaml` writes the
-words. It changes nothing on the board. Read it at `/paper` on the `t3rig run` page. Running it again
-the same day replaces that day's paper, and a day with nothing to report gets a short one.
+The first page of `t3rig run` is a front page on the last 24 hours: what changed, what it means, and
+what needs you. Each headline leads to its story, and each story to the cards, steps and changes it's
+about. Earlier papers stay in the list beside it, and the archive has all of them, with a search.
 
-To have it every morning, add a line like this to your crontab:
+Choose there when it's written: now, or every day at a set time while `t3rig run` is running.
+`t3rig paper` writes it from the command line. Writing it again replaces that day's paper, and a day
+with nothing to report gets a short one without an agent.
 
-```
-0 7 * * * cd /path/to/project && t3rig paper
-```
+t3rig gathers the records and counts the figures. The task named `paper` in `tasks.yaml` writes the
+words, in a T3 thread in its own worktree, `t3rig-paper`. It changes nothing on the board. Papers are
+kept next to the history, on the machine that wrote them.
 
 ## tasks.yaml
 
@@ -139,12 +140,20 @@ characters), so use a project where that's fine. On GitLab, internal notes aren'
 and lines in a reply that GitLab would run as [quick
 actions](https://docs.gitlab.com/user/project/quick_actions/) are escaped.
 
-## The page
+## The pages
 
-`t3rig run` shows the board with what the tracker can't: each card's steps, with links to their
-threads, and which cards need you. It's read-only and has no login. `--host` serves it on another
-address of this machine, where anyone who can reach it can read it. `--no-page` leaves it out.
-`/api/board` has the same data as JSON.
+`t3rig run` serves the paper, the board, what needs you and the archive at <http://127.0.0.1:8765/>.
+They update by themselves. Each card on the board shows what the tracker can't: its steps, with links
+to their threads. `/api/board` has the same data as JSON.
+
+On the board you can drag a card to another column, or use its "Move to" list. The tracker is
+changed right away, so dragging a card to Ready approves it, as it does there. Moving a card that's
+being worked stops its agent. t3rig itself fills In progress and In review. You can also choose a
+card's workflow before it starts.
+
+There's no login, so only this machine can change anything. `--host` serves the pages on another
+address of this machine, where anyone who can reach it can read them, and nobody can change the
+board. `--no-page` leaves them out.
 
 ## On this machine
 

@@ -140,6 +140,7 @@ in Needs answer where the step isn't over.
   message can't be sent, it isn't sent again. One about Approve links to the merge request.
 - a card's merge request was closed without merging, once.
 - an agent waits for permission or an answer in a card's thread. The message links to the thread.
+- a card has two column labels. The message names both columns.
 - t3rig finds a card in progress or in review that it has no record of
 - t3rig's polls have failed for 10 minutes, for example because it can't reach GitLab or T3, or its
   T3 sign-in has expired and a step has to start or finish. One more message follows when a poll
@@ -151,7 +152,7 @@ reached, it has changes but no open merge request, its worktree has work that is
 request, its merge request's pipeline failed again after a fix, its merge request still can't be
 merged after a fix, going live didn't finish, or something went wrong. The details are in the card's
 last comment. For
-failing polls it points to the board page and t3rig's log. The last three are sent once each, also across a restart. One that can't
+failing polls it points to the board page and t3rig's log. The last four are sent once each, also across a restart. One that can't
 be sent is tried again at the next poll, as long as it still holds. One that stops holding and comes
 back is sent again.
 
@@ -164,7 +165,9 @@ back is sent again.
 **The pages** show the same and more, to someone who looks.
 
 - "Needs you" lists cards in Needs answer, cards in Approve with a link to their merge request,
-  permission prompts and cards t3rig has no record of.
+  permission prompts, cards t3rig has no record of and cards with two column labels.
+- The board page shows a card with two column labels once, in a "Two columns" section before the
+  other columns, with both names. The section is there only while there is such a card.
 - For a conversation, they link to the thread but don't show the questions.
 - The board page shows failed polls from the first one, and their error. "Needs you" and the paper
   don't.
@@ -188,7 +191,10 @@ no comment.
   to Ready.
 
 **In the tracker, remove the old column's label when you add Ready.** Dragging does that, and so do
-the pages. A card with two column labels makes every poll fail, so no card moves until it's fixed.
+the pages. A card with two column labels stands still until one is left, while the others go on: t3rig
+starts, posts and moves nothing on it. An agent already running on it may finish, and its result is
+handled once one label is left. If that's a column t3rig didn't put the card in, that counts as a
+move by a person, which can stop its work. t3rig doesn't guess which column was meant, and its pages can't fix it.
 
 **To answer a permission prompt**, open the thread in T3. The card stays in its column and keeps its
 place in `max_parallel` until someone does.
@@ -249,6 +255,7 @@ merged with `Closes #<n>` while the plan still waits for others, the plan card g
 | Approve a spec | Operator; the lead then moves the card | GitLab or the board page | It stays in Needs answer. Nothing is built |
 | Agree to a plan's child cards | Operator | GitLab: comment, then Ready | No child cards are created |
 | Answer a permission prompt | Operator | T3, in the card's thread | The card stands still, and with `max_parallel: 1` so do all others. The lead is told once |
+| Remove a second column label | Operator or lead | GitLab | The card stands still, and an agent running on it keeps its place in `max_parallel`. Other cards go on. The lead is told once |
 | Approve the merge | Operator; the lead merges when told to | GitLab, or T3 (to the lead) | The card waits in Approve, and t3rig keeps its merge request mergeable |
 | Say no to a merge request | Operator; the lead may move the card | GitLab: comment on the merge request, then move the card to Ready | It waits in Approve |
 | Answer a card whose going live didn't finish | Operator; lead if the answer is already known | Terminal, then GitLab: move it to Ready to try again | Nothing else goes live. Merging still works |

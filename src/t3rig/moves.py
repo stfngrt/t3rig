@@ -29,7 +29,10 @@ def moves(server: "BoardServer", guard: Callable[..., None]) -> APIRouter:
                 scheduler.cards = {card.id: card for card in scheduler.board.cards()}
                 if card_id not in scheduler.cards:
                     raise HTTPException(409, f"{card_ref(card_id)} isn't on the board any more")
-                yield scheduler.cards[card_id]
+                card = scheduler.cards[card_id]
+                if card.conflict:
+                    raise HTTPException(409, f"{card.ref} is {card.problem}")
+                yield card
             except TrackerError as error:
                 raise HTTPException(502, str(error)) from error
             finally:

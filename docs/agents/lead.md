@@ -9,8 +9,8 @@ You don't write the code yourself.
 1. Work in your own worktree, like every thread (`AGENTS.md`).
 2. Run `uv run t3rig lead` there. From then on, t3rig messages this thread when its work on a card
    stops in Needs answer, Approve or Done, when a card's merge request is closed without merging,
-   when a card's thread waits for a person, when it has lost track of a card, and when its polls keep
-   failing. It doesn't when a person moves a card, or when a card has two workflow labels, which also
+   when a card's thread waits for a person, when a card has two column labels, when it has lost track of
+   a card, and when its polls keep failing. It doesn't when a person moves a card, or when a card has two workflow labels, which also
    puts it in Needs answer. A new lead does the same and takes over.
 3. Read `docs/glossary.md`, `docs/tasks.md`, `tasks.yaml` and `docs/agents/issue-tracker.md`, then the
    open cards with their comments, the open merge requests, and `git worktree list`.
@@ -64,7 +64,8 @@ change needs it, as `tasks.yaml` does. Tell the operator in a line what changed.
 - Two cards that change the same files go one after the other. Say so on the later one.
 - To move one to Ready, also remove the label of the column it's in, such as `Needs answer` or `Done`:
   `glab issue update <n> -R stfngrt/t3rig --label Ready --unlabel "<its column>"`. Leave out
-  `--unlabel` if it's in no column. A card with two column labels stops t3rig's work on every card.
+  `--unlabel` if it's in no column. With two column labels, t3rig does nothing on the card until one is
+  removed.
 
 ## When t3rig messages you
 
@@ -114,6 +115,11 @@ the operator's to answer: point them to the thread in the message.
 state. Look at the card's worktree on `issue-<n>` and its comments before moving it anywhere: work
 may be in it. Then tell the operator what you found, and move it to Ready only if it should start
 again.
+
+**A card is in two columns.** Someone added a column's label without removing the old one. t3rig does
+nothing on the card until one is left, and only the tracker can fix it. Remove the wrong label if the
+card's comments or the operator make clear which it is, otherwise ask. If t3rig is working on the
+card, any label but the one t3rig gave it stops that work. Leaving Ready on needs the same yes as moving it there.
 
 **t3rig's polls keep failing.** Find out why: look at the board page (the error at its top) and
 t3rig's log, and check `glab auth status` and that T3 runs. A sign-in that expired, or anything

@@ -11,7 +11,7 @@ card
 state
   Where a card is: ready, running, review, blocked, approve or done. `tracker.states` names the
   column for each. Approve exists only with `merge_requests`. A card in no mapped column is left
-  alone.
+  alone, and so is one with the labels of several, until one is left.
 
 task
   A kind of work in `tasks.yaml`, such as `implement`: which agent does it, with what instructions

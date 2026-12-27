@@ -385,7 +385,8 @@ class Scheduler:
         missing = {
             key
             for key in self.told
-            if key.startswith(("asking:", "lost:")) and key.partition(":")[2] not in self.cards
+            if key.startswith(("asking:", "lost:", "columns:"))
+            and key.partition(":")[2] not in self.cards
         }
         held = missing - self.skipped
         if missing != self.skipped:
@@ -399,6 +400,14 @@ class Scheduler:
                 f"t3rig: card {card.ref} waits for a person in T3, in {where}. {card.url}"
             )
         self.tell("asking:", asking, held)
+        columns = {
+            f"columns:{card.id}": f"t3rig: card {card.ref} is {card.problem}. {card.url}"
+            for card in self.cards.values()
+            if card.conflict
+        }
+        self.tell("columns:", columns, held)
+        # Whether such a card is still lost shows once it's in one column again.
+        held |= {key.replace("columns:", "lost:") for key in columns}
         lost = {}
         for card in self.cards.values():
             if card.id not in self.runs and card.state in {"running", "review"}:
@@ -778,7 +787,9 @@ class Scheduler:
             card = self.cards.get(card_id)
             if self.stopping.is_set():
                 return
-            if card is None or "target" in run:
+            if card and card.conflict and run["live"]["phase"] == "queued":
+                continue  # Nothing of it has started, so the others go ahead.
+            if card is None or card.conflict or "target" in run:
                 return  # Looked at once more next time, or withdrawn. Or a move isn't finished.
             if run["state"] == "blocked":
                 if card.state != "ready":
@@ -1009,6 +1020,8 @@ class Scheduler:
             if card is None and not run.get("missing"):
                 run["missing"] = True  # Paging can skip a card that moved. Look once more.
                 self.save()
+            elif card and card.conflict:
+                run.pop("missing", None)  # Its work is left as it is until one column is left.
             elif card is None or not self.in_place(card, run):
                 attempt(self.withdraw, card_id, run)
             else:
@@ -1020,6 +1033,8 @@ class Scheduler:
         for card in polled:
             if card.id not in known and card.state in {"running", "review"}:
                 self.out(f"{card.ref} has no local run. Inspect it before moving it to Ready.")
+            if card.conflict:
+                self.out(f"{card.ref} is {card.problem}.")
             if self.stopping.is_set():
                 break
             if card.state == "ready" and card.id not in self.runs and not self.full():
@@ -1043,6 +1058,8 @@ def preview(project: Project, board: Board) -> list[str]:
     """What would happen to each card in a column, without changing the board or contacting T3."""
     lines = []
     for card in board.cards():
+        if card.conflict:
+            lines.append(f"{card.ref} [{', '.join(card.conflict)}] {card.title}: {card.problem}")
         if card.state is None:
             continue
         try:

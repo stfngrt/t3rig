@@ -117,11 +117,12 @@ the rig builds. Run `t3rig lead` inside that thread, and t3rig messages it when:
 - its work on a card stops in Needs answer, Approve or Done, and for each {term}`question round`;
 - a card's merge request was closed without merging;
 - a card's thread waits for a person in T3, for a permission or an answer;
+- a card has two column labels, so t3rig does nothing on it until one is removed;
 - a card is in progress or in review, but t3rig has no run for it;
 - its polls have failed for 10 minutes in a row, and again once a poll works.
 
 It sends nothing when a person moves a card, or when a card goes to Needs answer because it has two
-workflow labels. Each of the last three is sent once, also across a restart, and again only if it
+workflow labels. Each of the last four is sent once, also across a restart, and again only if it
 stops and comes back. One that can't be sent, or that holds before a lead registers, is tried at the
 next poll. A message about Needs answer says which it is: questions to answer, a spec to approve,
 the agent is blocked, the round limit was reached, the merge request is missing or incomplete, a
@@ -302,7 +303,8 @@ to their threads. `/api/board` has the same data as JSON.
 On the board you can drag a card to another column, or use its "Move to" list. The tracker is
 changed right away, so dragging a card to Ready approves it, as it does there. Moving a card that's
 being worked stops its agent. t3rig itself fills In progress and In review. You can also choose a
-card's workflow before it starts.
+card's workflow before it starts. A card with two column labels can't be changed here: it's in a "Two
+columns" section of its own until you remove one of them in the tracker.
 
 There's no login, so only this machine can change anything. `--host` serves the pages on another
 address of this machine, where anyone who can reach it can read them, and nobody can change the

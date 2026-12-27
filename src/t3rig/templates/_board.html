@@ -1,12 +1,14 @@
 {# The same targets as in moves.py, which refuses any other. #}
 {% set targets = ["", "ready", "blocked", "done"] %}
 {% for column in board.columns %}
+{# A card in two columns can only be put right in the tracker. #}
+{% set movable = editable and column.state != "conflict" %}
 <section class="column" aria-label="{{ column.name }}" data-state="{{ column.state }}"{% if editable and column.state in targets %} data-drop{% endif %}>
   <h2>{{ column.name }} <span class="count">{{ column.cards|length }}</span></h2>
   <div class="cards">
     {% for card in column.cards %}
     <article class="card{% if card.need %} needs-you{% endif %}" data-id="{{ card.id }}" data-ref="{{ card.ref }}"
-      {%- if editable %} draggable="true"{% endif %}
+      {%- if movable %} draggable="true"{% endif %}
       {%- if card.started_here and column.state in ["running", "review"] %} data-working{% endif %}>
       <h3><a href="{{ card.url }}" draggable="false"><span class="ref">{{ card.ref }}</span> {{ card.title }}</a></h3>
       {% if card.steps %}
@@ -26,7 +28,7 @@
       {% if card.reason %}
       <details class="reason"><summary>Why it stopped</summary><p class="said">{{ card.reason }}</p></details>
       {% endif %}
-      {% if editable %}
+      {% if movable %}
       <div class="controls">
         {% if card.to_approve %}<button type="button" data-approve aria-label="Approve {{ card.ref }}">Approve</button>{% endif %}
         <select name="move" autocomplete="off" aria-label="Move {{ card.ref }} to">

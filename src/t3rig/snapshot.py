@@ -8,6 +8,8 @@ from t3rig.project import APPROVE
 from t3rig.scheduler import Scheduler
 from t3rig.threads import TaskError
 
+CONFLICT = "conflict"  # Stands in for the state of a card with several columns' labels.
+
 
 def snapshot(scheduler: Scheduler) -> dict[str, Any]:
     """The board as plain data: every column's cards, each with the steps it has been through."""
@@ -19,6 +21,8 @@ def snapshot(scheduler: Scheduler) -> dict[str, Any]:
             steps.clear()  # Only the card's latest attempt.
         steps.append(record)
     names = {"": "Not started", **project.tracker.states}
+    if any(card.conflict for card in scheduler.cards.values()):
+        names = {CONFLICT: "Two columns", **names}
     columns: dict[str, list[dict]] = {state: [] for state in names}
     for card in scheduler.cards.values():
         run = scheduler.runs.get(card.id)
@@ -36,7 +40,7 @@ def snapshot(scheduler: Scheduler) -> dict[str, Any]:
         if run:
             working = "thread" in run and "target" not in run
             upcoming = run["steps"][run["step"] :]
-        elif card.state in {None, "ready"}:
+        elif card.state in {None, "ready"} and not card.conflict:
             steps = []
             with suppress(TaskError):
                 upcoming = list(project.select(card.labels)[1].steps)
@@ -60,7 +64,7 @@ def snapshot(scheduler: Scheduler) -> dict[str, Any]:
                 (x for x in card.labels if x.startswith(("workflow::", "task::"))), ""
             ),
             "started_here": run is not None,
-            "needs_input": card.id in scheduler.asking,
+            "needs_input": card.id in scheduler.asking and not card.conflict,
             "talking": talking and card.state == "blocked",
             "waiting_for": [card_ref(str(n)) for n in (run or {}).get("children", [])],
             "started": (run or {}).get("started"),
@@ -74,7 +78,11 @@ def snapshot(scheduler: Scheduler) -> dict[str, Any]:
             else None,
             "going_live": bool(run) and "live" in run and card.state == APPROVE,
         }
-        columns[card.state or ""].append(shown | {"need": need(shown, card.state)})
+        if card.conflict:
+            wrong = card.problem[0].upper() + card.problem[1:]
+            columns[CONFLICT].append(shown | {"need": wrong})
+        else:
+            columns[card.state or ""].append(shown | {"need": need(shown, card.state)})
     return {
         "project": project.tracker.repo,
         "columns": [

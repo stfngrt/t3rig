@@ -37,10 +37,23 @@ class Card:
     url: str
     labels: frozenset[str]
     state: str | None  # One of `STATES`'s keys, or None when the card is in no mapped column.
+    # The names of its columns when it has the labels of several, and then no `state`. Which one was
+    # meant is for a person to say, so nothing is done on the card until one is left.
+    conflict: tuple[str, ...] = ()
 
     @property
     def ref(self) -> str:
         return card_ref(self.id)
+
+    @property
+    def problem(self) -> str:
+        """What's wrong with a card in several columns, and what to do about it."""
+        two = len(self.conflict) == 2
+        names = f"{', '.join(self.conflict[:-1])} and {self.conflict[-1]}"
+        return (
+            f"in {'two' if two else len(self.conflict)} columns, {names}: "
+            f"remove {'one' if two else 'all but one'} of the labels in the tracker"
+        )
 
 
 def card_ref(card_id: str) -> str:
@@ -162,11 +175,12 @@ class Forge:
         args = [arg for key, value in fields.items() for arg in ("-f", f"{key}={value}")]
         return run_json([*self.cli, f"{self.base}{path}", "-X", "POST", *args])
 
-    def state_of(self, card_id: str, labels: frozenset[str]) -> str | None:
-        states = [s for s, label in self.config.states.items() if label in labels]
-        if len(states) > 1:
-            raise TrackerError(f"#{card_id} has conflicting workflow labels: {states}")
-        return states[0] if states else None
+    def place(self, labels: frozenset[str]) -> tuple[str | None, tuple[str, ...]]:
+        """A card's `state` and `conflict`, from its labels."""
+        found = {s: label for s, label in self.config.states.items() if label in labels}
+        if len(found) > 1:
+            return None, tuple(found.values())
+        return next(iter(found), None), ()
 
     def update(
         self,
@@ -193,9 +207,9 @@ class GitLab(Forge):
         # The order people drag cards into on the board.
         for row in self.pages("/issues?state=opened&order_by=relative_position&sort=asc"):
             card_id, labels = str(row["iid"]), frozenset(row["labels"])
-            state = self.state_of(card_id, labels)
             body = row.get("description") or ""
-            cards.append(Card(card_id, row["title"], body, row["web_url"], labels, state))
+            place = self.place(labels)
+            cards.append(Card(card_id, row["title"], body, row["web_url"], labels, *place))
         return cards
 
     def merge_request(self, branch: str) -> MergeRequest | None:
@@ -303,10 +317,8 @@ class GitHub(Forge):
                 continue
             card_id = str(row["number"])
             labels = frozenset(label["name"] for label in row["labels"])
-            state = self.state_of(card_id, labels)
-            cards.append(
-                Card(card_id, row["title"], row.get("body") or "", row["html_url"], labels, state)
-            )
+            body, place = row.get("body") or "", self.place(labels)
+            cards.append(Card(card_id, row["title"], body, row["html_url"], labels, *place))
         return cards
 
     def comments(self, card_id: str) -> list[str]:

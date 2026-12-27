@@ -643,6 +643,31 @@ def test_a_failure_stops_going_live_until_it_is_tried_again(rig):
     assert git(rig.main, "rev-parse", "HEAD") == git(rig.main, "rev-parse", "origin/main")
 
 
+@pytest.mark.parametrize("failed", [False, True])
+def test_a_merged_card_in_two_columns_holds_others_back_only_once_it_started(rig, failed):
+    went = live_rig(rig, run="test $T3RIG_CARD = 2 && echo $T3RIG_CARD >> ../went-live")
+    build(rig, "1")
+    rig.board.rows["2"] = replace(rig.board.rows["1"], id="2", state="ready")
+    rig.board.notes["2"] = []
+    build(rig, "2")
+    merge(rig, "1")
+    if failed:
+        rig.tick()
+    else:
+        rig.stopping.set()  # Sees the merge, and doesn't start going live.
+        rig.tick()
+        rig.stopping.clear()
+        assert rig.runs["1"]["live"]["phase"] == "queued"
+    wrong = replace(rig.board.rows["1"], state=None, conflict=("Approve", "Done"))
+    rig.board.rows["1"] = wrong
+    git(rig.main.parent / "wt-2", "pull", "-q", "--rebase", "origin", "main")
+    merge(rig, "2")
+    rig.tick()
+    rig.tick()
+    assert went.exists() == (not failed) and rig.board.closed == ([] if failed else ["2"])
+    assert rig.board.rows["1"] == wrong and "live" in rig.runs["1"]
+
+
 @pytest.mark.parametrize("change", ["file", "branch"])
 def test_a_changed_main_folder_is_left_alone(rig, change):
     went = live_rig(rig)

@@ -26,6 +26,9 @@ the version is 0.x, a minor version can change behaviour.
   across a restart.
 - **Docs:** the workflow page opens with an overview of a card's way from an idea to running, and the
   daily paper's section says what it's for.
+- **A card with two column labels stops only itself.** It used to make every poll fail. The board page
+  shows it in a "Two columns" section, "Needs you", the paper and `t3rig preview` list it, and the
+  lead is told once. Remove one of the labels in the tracker to let it go on.
 - **`AGENTS.md`** from the project's checkout is given to every thread.
 - **Finished threads are settled**, not archived, so they're in T3's Settled list. A thread that
   never got its task is still archived.

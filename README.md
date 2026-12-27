@@ -6,6 +6,11 @@ Your issue board, worked by agents in [T3 Code](https://t3.codes). Move a GitLab
 t3rig runs each step of its workflow (say, implement then review) in a fresh thread, posts the
 results on the issue and moves the card along. You define tasks, not agents.
 
+On GitLab, a project can let the agents open the merge requests too. They run its tests first, its
+pipeline checks again, and merging is your yes. Then t3rig runs the project's command to go live.
+
+A daily paper tells you in one short read what happened, what's stuck and what needs you.
+
 ## Quick start
 
 Requires [uv](https://docs.astral.sh/uv/), a running T3 Code with the `t3` CLI, and a signed-in
@@ -25,7 +30,7 @@ GitHub issues work too. Other trackers plug in behind one small interface; Jira 
 ## Docs
 
 - [Work a board](docs/tasks.md): setup, `tasks.yaml`, and how steps end
-- [From idea to merged](docs/workflow.md): a card's whole path, and where a person has to act
+- [From idea to running](docs/workflow.md): a card's whole path, and where a person has to act
 - [Permissions](docs/permissions.md)
 - [Glossary](docs/glossary.md) and [decisions](docs/adr/index.md)
 - [Development](docs/development.md): checks, the docs build and releasing

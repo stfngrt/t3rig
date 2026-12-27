@@ -74,7 +74,9 @@ planning thread
   creates no cards and changes no code. Not the `plan` {term}`step`, which works on a card.
 
 paper
-  The front page on the last 24 hours, with a page for each story. t3rig keeps one for each day.
+  The operator's short read on the last 24 hours: what happened, what's stuck and what needs them. A
+  front page, with a page for each story. It looks back, while the {term}`board` shows the present.
+  t3rig keeps one for each day.
 
 access level
   The most a task's `mode` may allow, set by `t3rig login`.

@@ -135,9 +135,13 @@ your instructions, not enforced by t3rig. This repository's are in
 
 ## The daily paper
 
-The first page of `t3rig run` is a front page on the last 24 hours: what changed, what it means, and
-what needs you. Each headline leads to its story, and each story to the cards, steps and changes it's
-about. Earlier papers stay in the list beside it, and the archive has all of them, with a search.
+The paper tells you in one short read what happened in the last 24 hours, what's stuck and what needs
+you, without opening every card. Read it to catch up: it looks back, from the moment it was written,
+and changes nothing. To see where things stand now, or to act, use the board or "Needs you".
+
+It's the first page of `t3rig run`. Each headline leads to its story, and each story to the cards,
+steps and changes it's about. Earlier papers stay in the list beside it, and the archive has all of
+them, with a search.
 
 Choose there when it's written: now, or every day at a set time while `t3rig run` is running.
 `t3rig paper` writes it from the command line. Writing it again replaces that day's paper, and a day

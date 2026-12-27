@@ -24,6 +24,8 @@ the version is 0.x, a minor version can change behaviour.
   when a card's thread waits for a person in T3, when a card in progress or in review has no run,
   and when its polls have failed for 10 minutes and once they work again. Each is sent once, also
   across a restart.
+- **Docs:** the workflow page opens with an overview of a card's way from an idea to running, and the
+  daily paper's section says what it's for.
 - **`AGENTS.md`** from the project's checkout is given to every thread.
 - **Finished threads are settled**, not archived, so they're in T3's Settled list. A thread that
   never got its task is still archived.

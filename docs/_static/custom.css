@@ -27,3 +27,49 @@
 .sd-card:hover {
   border-color: var(--color-brand-primary);
 }
+
+/* The overview on the workflow page: docs/workflow-overview.html */
+body {
+  --flow-operator: #1d4ed8;
+  --flow-lead: #0f766e;
+  --flow-agent: #b45309;
+  --flow-t3rig: #7e22ce;
+}
+body[data-theme="dark"] {
+  --flow-operator: #7aa2f7;
+  --flow-lead: #5eead4;
+  --flow-agent: #fbbf24;
+  --flow-t3rig: #c4a7f5;
+}
+@media (prefers-color-scheme: dark) {
+  body:not([data-theme="light"]) {
+    --flow-operator: #7aa2f7;
+    --flow-lead: #5eead4;
+    --flow-agent: #fbbf24;
+    --flow-t3rig: #c4a7f5;
+  }
+}
+.flow { counter-reset: flow; list-style: none; margin: 1.5rem 0; padding: 0; }
+.flow > li { counter-increment: flow; margin: 0; min-height: 2.2rem; padding: 0 0 1.1rem 3.1rem; position: relative; }
+.flow > li::before {
+  align-items: center; background: var(--color-background-primary); border: 2px solid var(--flow-who);
+  border-radius: 50%; box-sizing: border-box; content: counter(flow); display: flex; font-weight: 600;
+  height: 2.2rem; justify-content: center; left: 0; position: absolute; top: 0; width: 2.2rem; z-index: 1;
+}
+.flow > li:not(:last-child)::after {
+  background: var(--color-background-border); bottom: 0; content: ""; left: calc(1.1rem - 1px);
+  position: absolute; top: 2.2rem; width: 2px;
+}
+.flow-operator { --flow-who: var(--flow-operator); }
+.flow-lead { --flow-who: var(--flow-lead); }
+.flow-agent { --flow-who: var(--flow-agent); }
+.flow-t3rig { --flow-who: var(--flow-t3rig); }
+.flow > .flow-operator::before { background: var(--flow-who); color: var(--color-background-primary); }
+.flow-head { align-items: baseline; display: flex; flex-wrap: wrap; gap: 0.1rem 0.7rem; padding-top: 0.25rem; }
+.flow-who { color: var(--flow-who); font-size: var(--font-size--small); font-weight: 600; }
+.flow-column {
+  border: 1px solid var(--color-background-border); border-radius: 1rem; color: var(--color-foreground-secondary);
+  font-size: var(--font-size--small); margin-left: auto; padding: 0 0.6rem; white-space: nowrap;
+}
+.flow > li p { color: var(--color-foreground-secondary); margin: 0.2rem 0 0; }
+.flow > li p.flow-back { border-left: 2px solid var(--flow-who); color: var(--color-foreground-primary); font-size: var(--font-size--small); margin-top: 0.4rem; padding-left: 0.6rem; }

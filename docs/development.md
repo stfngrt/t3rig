@@ -10,6 +10,10 @@ uv run ruff format --check .
 uv run sphinx-build -W -b html docs docs/_build/html
 ```
 
+Whoever builds a card runs all of these, and fixes and repeats until they pass, before opening the
+merge request. GitLab's pipeline then runs them again as the independent check. A merge request can't
+be merged until it has passed.
+
 ## Building these docs
 
 The docs dependencies are in the `docs` dependency group, which `uv run` installs by default.
@@ -89,7 +93,8 @@ Work on t3rig goes through t3rig, on <https://gitlab.com/stfngrt/t3rig/-/boards>
   merge, t3rig goes live by itself: it fast-forwards the main checkout and restarts the systemd user
   service `t3rig` through the helper `t3rig.update`, which brings back the previous version if the
   new one doesn't start or doesn't poll within a minute. Until a change is live, t3rig works with
-  the old code and the old `tasks.yaml`.
+  the old code and the old `tasks.yaml`. It stops if the main checkout has changes or isn't on `main`,
+  so keep it clean.
 - **After a simple change straight on `main`, the lead updates and restarts by hand,** since there was
   no merge request for t3rig to notice: pull in the main checkout, then restart the service.
 - **Tasks start from `origin`'s default branch,** so keep `origin` pointed at the repository you merge

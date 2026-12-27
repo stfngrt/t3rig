@@ -1,24 +1,22 @@
-# From idea to merged
+# From idea to running
 
-This page follows one {term}`card` from an idea to merged code, as it works today, awkward parts
+This page follows one {term}`card` from an idea to running code, as it works today, awkward parts
 included. {doc}`tasks` has the reference detail.
 
 t3rig does the same for every project. How a project uses it is up to its `tasks.yaml` and its
 people. Boxes titled "In this repository" describe how t3rig itself is developed.
 
-```text
-no column ──► Ready ──► In progress ◄──► In review ──► Approve ──► merged, live ──► Done, closed
-                ▲  ▲         │               │            │
-                │  └─────────┼───── a no ────┼────────────┘
-                │            ▼               ▼
-                └─ a person ─── Needs answer
+```{raw} html
+:file: workflow-overview.html
 ```
 
-A workflow without a {term}`check` goes from In progress to the end. Without `merge_requests`, the
-end is Done, with the changes uncommitted in the worktree, and committing and merging happen outside
-t3rig. With it, as in this repository, the end is Approve, and a card reaches Done once its merge
-request is merged and live. Answering a question in T3 takes a card from Needs answer straight back to
-In progress. The column names here are this repository's. Other projects can name them differently.
+A card that can't go on waits in **Needs answer**, which the overview doesn't show. Answering its
+agent's questions in T3 brings it back. So does moving it to Ready, after commenting
+if there's something to answer.
+
+The overview shows this repository, which has merge requests and going live switched on. Without
+them, a card ends at Done after its last step, with the changes uncommitted in its worktree. A workflow without a {term}`check` skips In review.
+Other projects can name the columns differently.
 
 ## 1. A card gets in
 
@@ -39,6 +37,8 @@ Most cards come from a conversation: the operator tells the lead, and the lead w
 A simple change they ask for, such as a setting, needs none: the lead makes it straight on `main`.
 
 - Work the operator asked for goes straight to Ready.
+- A topic with open questions gets a {term}`planning thread` first, which hands its result to the
+  lead.
 - The lead's own ideas stay in no column.
 - The `plan` step first proposes its child cards and stops in Needs answer. Once a person agrees, it
   creates them with `workflow::spec` or `workflow::change`, in no column.

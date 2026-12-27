@@ -36,6 +36,7 @@ approves a card, also when it's set while creating the issue.
 
 :::{admonition} In this repository
 Most cards come from a conversation: the operator tells the lead, and the lead writes the card.
+A simple change they ask for, such as a setting, needs none: the lead makes it straight on `main`.
 
 - Work the operator asked for goes straight to Ready.
 - The lead's own ideas stay in no column.

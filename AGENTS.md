@@ -5,6 +5,8 @@ applies to all of them.
 
 - **Stay in your own worktree.** Never edit, switch branches or run git commands that change anything
   in the project's main checkout: the live board runs from it, and other threads work beside you.
+- **Know who does what,** and how planning hands over to the lead:
+  `docs/agents/working-together.md`.
 - **No subagents.** If part of the work can be built or checked by itself, start a T3 thread for it
   with `t3_thread_launch`, in its own worktree (`workspaceStrategy`), so the operator can see and join
   it. Commit what it starts from first, and say which files each of you owns. Follow it with

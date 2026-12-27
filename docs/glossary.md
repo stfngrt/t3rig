@@ -69,6 +69,10 @@ go live
 lead
   The T3 thread the operator talks to. It writes and checks cards; the steps do the work.
 
+planning thread
+  A T3 thread that settles one topic with the operator and hands the result to the {term}`lead`. It
+  creates no cards and changes no code. Not the `plan` {term}`step`, which works on a card.
+
 paper
   The front page on the last 24 hours, with a page for each story. t3rig keeps one for each day.
 

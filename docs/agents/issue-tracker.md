@@ -9,3 +9,4 @@ Issues live at <https://gitlab.com/stfngrt/t3rig/-/issues>. Use `glab`, with `-R
 Start everything an agent posts with a line saying which agent wrote it, such as `🤖 Claude`: posts
 go out under the owner's account. The board's columns are in `tasks.yaml`. Moving an
 issue to **Ready** approves it: only the operator does that, or the lead within `lead.md`.
+Who creates cards is in `working-together.md`.

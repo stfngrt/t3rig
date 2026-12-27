@@ -39,6 +39,10 @@ class T3(Protocol):
         """Start an idle thread with `t3_thread_launch`'s arguments."""
         ...
 
+    def has_working_children(self, thread_id: str) -> bool:
+        """Whether threads it delegated work to are still busy."""
+        ...
+
     def interrupt(self, thread_id: str, reason: str) -> None: ...
 
     def archive(self, thread_id: str) -> None: ...
@@ -86,6 +90,23 @@ class T3Code:
 
     def launch(self, **arguments: Any) -> dict[str, Any]:
         return self._call("t3_thread_launch", **arguments)
+
+    def has_working_children(self, thread_id: str) -> bool:
+        cursor = None
+        while True:
+            page = self._call(
+                "t3_thread_list",
+                allProjects=True,
+                includeSubagents=True,
+                statuses=sorted(BUSY_STATUSES),
+                limit=100,
+                **({"cursor": cursor} if cursor is not None else {}),
+            )
+            if any(t.get("parentThreadId") == thread_id for t in page.get("threads", [])):
+                return True
+            cursor = page.get("nextCursor")
+            if cursor is None:
+                return False
 
     def interrupt(self, thread_id: str, reason: str) -> None:
         self._call("t3_thread_interrupt", threadId=thread_id, reason=reason)
@@ -163,6 +184,9 @@ class MemoryT3:
             thread.update(worktreePath=str(path), branch=workspace["branch"])
         options = [{"id": k, "value": v} for k, v in selection.get("options", {}).items()]
         return {"threadId": thread["threadId"], "modelSelection": {"options": options}}
+
+    def has_working_children(self, thread_id: str) -> bool:
+        return any(t.get("parentThreadId") == thread_id and is_busy(t) for t in self.threads)
 
     def interrupt(self, thread_id: str, reason: str) -> None:
         self._find(thread_id)["status"] = "interrupted"

@@ -17,7 +17,7 @@ from typing import Any
 
 from t3rig.boards import card_ref
 from t3rig.project import Project
-from t3rig.scheduler import Scheduler, launch
+from t3rig.scheduler import Scheduler, launch, rules
 from t3rig.snapshot import needing, snapshot
 from t3rig.state import save_state
 from t3rig.threads import T3, TaskError, archive_quietly, is_busy
@@ -215,7 +215,8 @@ def write_words(
     thread = launch(project, t3, BRANCH, title, task)["threadId"]
     try:
         records = json.dumps({k: facts[k] for k in ("from", "to", "cards", "changes")}, indent=1)
-        t3.send(thread, f"{task.instructions}\n\n{BRIEF}\n\nRecords:\n{records}")
+        pieces = [rules(project), task.instructions, BRIEF, f"Records:\n{records}"]
+        t3.send(thread, "\n\n".join(filter(None, pieces)))
         deadline = time.monotonic() + TIMEOUT_SECONDS
         while True:
             detail = t3.show_thread(thread)

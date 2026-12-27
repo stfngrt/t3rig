@@ -123,24 +123,34 @@ in Needs answer where the step isn't over.
 
 ## 4. The operator finds out and answers
 
-**The lead is told** when t3rig's work on a card stops in Needs answer or Done, and for each question
-round. The message in its T3 thread has the card's number, column and link, not the reason. If it
-can't be sent, it isn't sent again.
+**The lead is told**, in its T3 thread, when:
+
+- t3rig's work on a card stops in Needs answer or Done, and for each question round. If the message
+  can't be sent, it isn't sent again.
+- an agent waits for permission or an answer in a card's thread. The message links to the thread.
+- t3rig finds a card in progress or in review that it has no record of
+- t3rig's polls have failed for 10 minutes, for example because it can't reach GitLab or T3, or its
+  T3 sign-in has expired and a step has to start or finish. One more message follows when a poll
+  works again. Messages go through the `t3` command, not that sign-in, so they still arrive.
+
+Each message has the card's number and link, not the reason; for failing polls it points to the
+board page and t3rig's log. The last three are sent once each, also across a restart. One that can't
+be sent is tried again at the next poll, as long as it still holds. One that stops holding and comes
+back is sent again.
 
 **The lead isn't told** when:
 
-- an agent waits for permission in T3
 - a card has two workflow labels, so t3rig moves it to Needs answer before any step runs
-- t3rig finds a card in progress that it has no record of
-- t3rig can't reach GitLab or T3, or its T3 sign-in has expired
+- polls fail for less than 10 minutes
 - a person moves or closes a card.
 
-**The pages** show more, but only to someone who looks: nothing is sent.
+**The pages** show the same and more, to someone who looks.
 
 - "Needs you" lists cards in Needs answer, permission prompts and cards t3rig has no record of. It
   doesn't list Done, although a person still has to act on those.
 - For a conversation, they link to the thread but don't show the questions.
-- The board page shows failed polls. "Needs you" and the paper don't.
+- The board page shows failed polls from the first one, and their error. "Needs you" and the paper
+  don't.
 
 **To answer questions in a conversation**, do either:
 
@@ -219,9 +229,9 @@ while the plan still waits for others, the plan card goes to Needs answer.
 | Answer any other card in Needs answer | Operator; lead if the answer is already known | GitLab: comment, then Ready | It stays in Needs answer. Other cards go on |
 | Approve a spec | Operator; the lead then moves the card | GitLab or the board page | It stays in Needs answer. Nothing is built |
 | Agree to a plan's child cards | Operator | GitLab: comment, then Ready | No child cards are created |
-| Answer a permission prompt | Operator | T3, in the card's thread | The card stands still, and with `max_parallel: 1` so do all others. The lead isn't told |
+| Answer a permission prompt | Operator | T3, in the card's thread | The card stands still, and with `max_parallel: 1` so do all others. The lead is told once |
 | Check a Done card, commit, open the merge request | Lead | Terminal and GitLab | The work stays uncommitted on this machine |
 | Approve the merge | Operator | T3 (to the lead) or GitLab | The merge request stays open |
 | Update the main checkout and restart t3rig | Not written down; so far the lead, after the operator's yes | Terminal | The old version keeps running |
-| Renew the T3 sign-in, every 30 days | Operator | Terminal: `t3rig login` | No step can start or finish, though a conversation can go on. Only the board page and t3rig's own output say so |
+| Renew the T3 sign-in, every 30 days | Operator | Terminal: `t3rig login` | No step can start or finish, though a conversation can go on. The board page and t3rig's own output say so, and after 10 minutes of failed polls the lead is told |
 | Keep `t3rig run` running | Operator | Terminal | Nothing moves, the pages are down, and no message is sent |

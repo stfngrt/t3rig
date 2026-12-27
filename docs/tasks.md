@@ -94,10 +94,18 @@ Later steps don't see the comments from before your approval. Everything they ne
 ## A lead
 
 One T3 thread can lead the work: you talk to it, it writes the cards and checks what comes back, and
-the rig builds. Run `t3rig lead` inside that thread, and t3rig messages it whenever its work on a card
-stops in Needs answer or Done, and for each {term}`question round`. It sends nothing when a person
-moves a card, or when a card goes to Needs answer because it has two workflow labels. Running it in
-another thread hands over. What a lead may do by itself is up to
+the rig builds. Run `t3rig lead` inside that thread, and t3rig messages it when:
+
+- its work on a card stops in Needs answer or Done, and for each {term}`question round`;
+- a card's thread waits for a person in T3, for a permission or an answer;
+- a card is in progress or in review, but t3rig has no run for it;
+- its polls have failed for 10 minutes in a row, and again once a poll works.
+
+It sends nothing when a person moves a card, or when a card goes to Needs answer because it has two
+workflow labels. Each of the last three is sent once, also across a restart, and again only if it
+stops and comes back. One that can't be sent, or that holds before a lead registers, is tried at the
+next poll. The messages hold only t3rig's own words, with the card's reference and links. Running
+`t3rig lead` in another thread hands over. What a lead may do by itself is up to
 your instructions, not enforced by t3rig. This repository's are in
 [docs/agents/lead.md](https://gitlab.com/stfngrt/t3rig/-/blob/main/docs/agents/lead.md).
 

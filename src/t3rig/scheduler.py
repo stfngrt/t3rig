@@ -6,7 +6,7 @@ import re
 import time
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -29,6 +29,7 @@ MAX_REPLY = 12000  # Characters of an agent's reply that go on the card.
 ORIGINAL = "<!-- t3rig: original request -->"  # In a description: what a person wrote is below.
 HANDOVER = "<!-- t3rig: approved work starts here -->"  # In a comment: older ones are settled.
 QUESTIONS = "<!-- t3rig: question round -->"  # In a comment: the answers are the ones after it.
+FAILING = timedelta(minutes=10)  # Polls fail this long before the lead hears of it.
 
 
 def state_file(project: Project) -> Path:
@@ -183,13 +184,27 @@ class Scheduler:
         out: Callable[[str], None] = lambda line: print(line, flush=True),
     ):
         self.project, self.board, self.t3, self.path, self.out = project, board, t3, path, out
-        self.runs: dict[str, dict] = load_state(path).get("runs", {})
+        state = load_state(path)
+        self.runs: dict[str, dict] = state.get("runs", {})
         self.history = History(path.with_suffix(".history.jsonl"))
         self.cards: dict[str, Card] = {}  # As of the last poll, plus our own moves since.
-        self.asking: set[str] = set()  # Cards whose thread waits for a person in T3.
+        self.asking: set[str] = set(state.get("asking", []))  # Their thread waits for a person.
+        self.told: set[str] = set(state.get("told", []))  # Events the lead has heard of.
+        self.skipped: set[str] = set(state.get("skipped", []))  # Their card wasn't polled.
+        self.failing: str | None = state.get("failing")  # When the polls began to fail.
+        self.clock: Callable[[], datetime] = lambda: datetime.now(UTC)
 
     def save(self) -> None:
-        save_state(self.path, {"runs": self.runs})
+        save_state(
+            self.path,
+            {
+                "runs": self.runs,
+                "asking": sorted(self.asking),
+                "told": sorted(self.told),
+                "skipped": sorted(self.skipped),
+                "failing": self.failing,
+            },
+        )
 
     def record(self, card_id: str, run: dict, result: str, text: str = "") -> None:
         """Keep the current step in the history. Call it before the run moves on."""
@@ -271,16 +286,87 @@ class Scheduler:
             self.tell_lead(card, target)
 
     def tell_lead(self, card: Card, state: str) -> None:
-        """Wake the project's lead, if it has one. The card's own words stay out of the message:
-        anyone may have written them."""
-        lead = load_state(lead_file(self.path)).get("thread")
-        if not lead:
-            return
         column = self.project.tracker.states[state]
+        self.send_lead(f"t3rig: card {card.ref} is now in {column}. {card.url}")
+
+    def send_lead(self, text: str) -> bool:
+        """Wake the project's lead, if it has one, and say whether it was told. Only t3rig's own
+        words go in, with references and links: anyone may have written a card's title or an
+        error's text."""
         try:
-            self.t3.send(lead, f"t3rig: card {card.ref} is now in {column}. {card.url}")
-        except T3Error as error:  # The board has it all, so the work goes on without the lead.
-            self.out(f"Couldn't tell the lead about {card.ref}: {error}")
+            lead = load_state(lead_file(self.path)).get("thread")
+            if not lead:
+                return False
+            self.t3.send(lead, text)
+            return True
+        except (T3Error, TaskError) as error:  # The work goes on without the lead.
+            self.out(f"Couldn't tell the lead: {error}")
+            return False
+
+    def tell(self, kind: str, events: dict[str, str], held: set[str] = frozenset()) -> None:
+        """Tell the lead each event of this kind that holds, by key, once. One that no longer
+        holds, and isn't `held`, is forgotten, so it's told again if it comes back."""
+        told = set(self.told)
+        self.told -= {key for key in told if key.startswith(kind)} - events.keys() - held
+        for key, text in events.items():
+            if key not in self.told and self.send_lead(text):
+                self.told.add(key)
+        if self.told != told:
+            self.save()
+
+    def notice(self) -> None:
+        """What the lead should hear of after a poll that listed the cards. Paging can skip a
+        card, so an event whose card is missing is kept until it's missing twice in a row."""
+        missing = {
+            key
+            for key in self.told
+            if key.startswith(("asking:", "lost:")) and key.partition(":")[2] not in self.cards
+        }
+        held = missing - self.skipped
+        if missing != self.skipped:
+            self.skipped = missing
+            self.save()
+        asking = {}
+        for card_id in self.asking & self.cards.keys() & self.runs.keys():
+            run, card = self.runs[card_id], self.cards[card_id]
+            where = run.get("link") or run.get("thread")
+            asking[f"asking:{card_id}"] = (
+                f"t3rig: card {card.ref} waits for a person in T3, in {where}. {card.url}"
+            )
+        self.tell("asking:", asking, held)
+        lost = {}
+        for card in self.cards.values():
+            if card.id not in self.runs and card.state in {"running", "review"}:
+                column = self.project.tracker.states[card.state]
+                lost[f"lost:{card.id}"] = (
+                    f"t3rig: card {card.ref} is in {column}, but t3rig has no run for it. "
+                    + card.url
+                )
+        self.tell("lost:", lost, held)
+
+    def failed(self) -> None:
+        """A poll failed. Once they have failed for long enough, the lead hears of it."""
+        moment = self.clock()
+        if not self.failing:
+            self.failing = moment.isoformat()
+            self.save()
+        if moment - datetime.fromisoformat(self.failing) >= FAILING:
+            self.tell(
+                "failing",
+                {
+                    "failing": "t3rig: its polls have failed for 10 minutes. "
+                    "See the board page and t3rig's log."
+                },
+            )
+
+    def worked(self) -> None:
+        """A poll worked. If the lead heard they were failing, it hears that they work again."""
+        if self.failing:
+            self.failing = None
+            self.save()
+        if "failing" in self.told and self.send_lead("t3rig: its polls work again."):
+            self.told.discard("failing")
+            self.save()
 
     def block(self, card: Card, run: dict, reason: str) -> None:
         self.record(card.id, run, "blocked", reason)
@@ -329,9 +415,12 @@ class Scheduler:
         if thread.get("pendingRequestCount"):
             if card.id not in self.asking:
                 self.out(f"{card.ref} needs input in {run['thread']}")
-            self.asking.add(card.id)
+                self.asking.add(card.id)
+                self.save()
             return
-        self.asking.discard(card.id)
+        if card.id in self.asking:
+            self.asking.discard(card.id)
+            self.save()
         if run["state"] == "blocked":  # A conversation waits for the operator.
             if card.state == "ready":
                 self.answer(card, run, flow, is_busy(thread))
@@ -515,7 +604,15 @@ class Scheduler:
 
     def tick(self) -> None:
         """One poll. A card that fails doesn't hold up the others; its error is raised at the end
-        and the card is tried again next time."""
+        and the card is tried again next time. The lead hears of what needs it."""
+        try:
+            self.work()
+        except Exception:
+            self.failed()
+            raise
+        self.worked()
+
+    def work(self) -> None:
         self.cards = {card.id: card for card in self.board.cards()}
         polled = list(self.cards.values())
         known = set(self.runs)
@@ -527,7 +624,9 @@ class Scheduler:
             except (TrackerError, T3Error) as exc:
                 errors.append(exc)
 
-        self.asking &= known
+        if self.asking - known:
+            self.asking &= known
+            self.save()
         for card_id, run in list(self.runs.items()):
             card = self.cards.get(card_id)
             if card is None and not run.get("missing"):
@@ -546,6 +645,7 @@ class Scheduler:
                 self.out(f"{card.ref} has no local run. Inspect it before moving it to Ready.")
             if card.state == "ready" and card.id not in self.runs and not self.full():
                 attempt(self.claim, card)
+        self.notice()
         if errors:
             raise errors[0]
 

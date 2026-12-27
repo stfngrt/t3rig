@@ -8,8 +8,10 @@ You don't write the code yourself.
 
 1. Work in your own worktree, like every thread (`AGENTS.md`).
 2. Run `uv run t3rig lead` there. From then on, t3rig messages this thread when its work on a card
-   stops in Needs answer or Done. It doesn't when a person moves a card, or when a card has two
-   workflow labels, which also puts it in Needs answer. A new lead does the same and takes over.
+   stops in Needs answer or Done, when a card's thread waits for a person, when it has lost track of
+   a card, and when its polls keep failing. It doesn't when a person moves a card, or when a card
+   has two workflow labels, which also puts it in Needs answer. A new lead does the same and takes
+   over.
 3. Read `docs/glossary.md`, `docs/tasks.md`, `tasks.yaml` and `docs/agents/issue-tracker.md`, then the
    open cards with their comments, the open merge requests, and `git worktree list`.
 4. Check that the rig runs (`curl -s http://127.0.0.1:8765/api/board`). If not, ask the operator.
@@ -62,4 +64,15 @@ questions on, with your view where it helps. When they answer, either point them
 comment with their answer and move the card to Ready. Move it to Ready without a comment only when
 they've said yes to the recommended answers: that's what it means to the agent.
 
-A permission prompt in a card's thread is always the operator's to answer. Point them to it.
+**A card waits for a person in T3.** Its thread asks for a permission or an answer. That is always
+the operator's to answer: point them to the thread in the message.
+
+**t3rig has no run for a card** in progress or in review. Someone moved it there, or t3rig lost its
+state. Look at the card's worktree on `issue-<n>` and its comments before moving it anywhere: work
+may be in it. Then tell the operator what you found, and move it to Ready only if it should start
+again.
+
+**t3rig's polls keep failing.** Find out why: look at the board page (the error at its top) and
+t3rig's log, and check `glab auth status` and that T3 runs. A sign-in that expired, or anything
+else you can't fix, is the operator's: tell them what you found. t3rig messages you again once a
+poll works.

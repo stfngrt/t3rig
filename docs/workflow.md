@@ -13,7 +13,9 @@ no column ──► Ready ──► In progress ◄──► In review ──►
                 └─ a person ─── Needs answer
 ```
 
-A workflow without a {term}`check` goes from In progress to Done. The column names here are this repository's. Other projects can name them differently.
+A workflow without a {term}`check` goes from In progress to Done. Answering a
+question in T3 takes a card from Needs answer straight back to In progress. The column names here are
+this repository's. Other projects can name them differently.
 
 ## 1. A card gets in
 
@@ -69,6 +71,7 @@ doesn't enforce them.
 
 At each poll, t3rig takes cards from the top of Ready while fewer than `max_parallel` are being
 worked. The default is one, so the other Ready cards wait until that card is in Done or Needs answer.
+An answered {term}`conversation` carries on at once, even if that makes one card too many.
 
 For each step, t3rig:
 
@@ -79,7 +82,8 @@ For each step, t3rig:
 3. **sends the task:** the project's `AGENTS.md`, the task's instructions, the card's description
    and, for most tasks, its comments.
 4. **acts on the last line** of the reply ([all of them](tasks.md#how-a-step-ends)), posts the reply
-   on the card and archives the thread.
+   on the card and ends the thread's work. A task with `talks` can first ask questions and carry
+   on in the same thread.
 
 ### `change`
 
@@ -92,12 +96,15 @@ goes to Needs answer.
 
 ### `spec`
 
-1. **spec** reads the card and the code. If it needs a decision from a person, it lists its questions
-   and the card goes to Needs answer. Its thread is archived, so the answers go on the card, and a new
-   thread starts over with them. Otherwise its reply becomes the card's description, above the
-   original text.
-2. **challenge** reads only that description, and sends it back if a builder would have to guess. Here
-   too, a second failed check ends in Needs answer.
+1. **spec** reads the card and the code, and asks the operator what only they can decide, in
+   {term}`question rounds <question round>`. t3rig posts each round on the card with the thread's
+   link, and the card waits in Needs answer. The thread stays open, and the answers go to it. Its
+   instructions have it agree with the operator how the result will be tested, so expect at least
+   one round. Then its reply becomes the card's description, above the original text.
+2. **challenge** reads only that description, and sends it back if a builder would have to guess. That
+   starts spec again in a new thread, which may ask again. It sees the comments, but not the
+   answers given in T3, except for what the spec says of them. A second failed check ends in
+   Needs answer.
 3. The card goes to **Needs answer** with its label changed to `workflow::change`. Moving it to Ready
    approves the spec and starts implement, in the same worktree.
 
@@ -106,15 +113,19 @@ goes to Needs answer.
 | Column | Why |
 |---|---|
 | Done | The last step finished |
-| Needs answer | An agent asked something, a spec waits for approval, the review limit was reached, or something went wrong: a reply without a valid last line, a failed run, wrong labels or a missing worktree |
+| Needs answer | An agent asks in a conversation or ended with `T3RIG BLOCKED`, a spec waits for approval, the review limit was reached, or something went wrong: a reply without a valid last line, a failed run, wrong labels or a missing worktree |
 
-Needs answer looks the same on the board for all of these. The last comment says which it is.
+Needs answer looks the same in GitLab for all of these. The last comment says which it is. t3rig's
+pages tell questions in a conversation and specs to approve from the rest.
+
+A conversation that waits for an answer doesn't take a place in `max_parallel`. It's the only case
+in Needs answer where the step isn't over.
 
 ## 4. The operator finds out and answers
 
-**The lead is told** when t3rig finishes with a card and puts it in Needs answer or Done. The message
-in its T3 thread has the card's number, column and link, not the reason. If it can't be sent, it isn't
-sent again.
+**The lead is told** when t3rig's work on a card stops in Needs answer or Done, and for each question
+round. The message in its T3 thread has the card's number, column and link, not the reason. If it
+can't be sent, it isn't sent again.
 
 **The lead isn't told** when:
 
@@ -128,14 +139,24 @@ sent again.
 
 - "Needs you" lists cards in Needs answer, permission prompts and cards t3rig has no record of. It
   doesn't list Done, although a person still has to act on those.
+- For a conversation, they link to the thread but don't show the questions.
 - The board page shows failed polls. "Needs you" and the paper don't.
 
-**To answer a card**, comment on it, then move it to Ready.
+**To answer questions in a conversation**, do either:
 
-- Comment first. t3rig reads the comments when it starts a step, and a comment alone starts nothing.
+- **In T3,** reply in the thread. The card goes back to In progress by itself. t3rig doesn't copy
+  the answer to the card.
+- **On the card,** comment, then move it to Ready. t3rig sends the comments made since the questions
+  to the thread. **Ready without a comment accepts the recommended answers,** so comment first.
+
+**To answer any other card in Needs answer**, comment on it, then move it to Ready. Approving a spec needs
+no comment.
+
+- Its thread's work is over, so the answer has to go on the card.
+- Ready starts a new attempt at the workflow's first step, whichever step stopped.
+- A comment alone starts nothing, in a conversation or outside one.
 - The pages can move the card, and approve a spec with one button. Comments can only be written in
   the tracker.
-- Ready starts a new attempt at the workflow's first step, whichever step stopped.
 - To send a finished spec back, comment, change the label back to `workflow::spec`, then move the card
   to Ready.
 
@@ -146,9 +167,16 @@ the pages. A card with two column labels makes every poll fail, so no card moves
 place in `max_parallel` until someone does.
 
 :::{admonition} In this repository
-Every task runs in `auto` mode, so permission prompts should be rare. The lead answers what it can
-from the code, the docs or what the operator already said. It brings the rest to the operator in its
-T3 thread. Permission prompts are always the operator's.
+Only the `spec` task has `talks`. What the lead does depends on why the card stopped:
+
+- **Questions in a conversation** are the operator's. The lead passes them on, with its view where
+  that helps. Then it points the operator to the thread, or comments with their answer and moves the
+  card to Ready. Without a comment it does so only if they said yes to the recommended answers.
+- **A finished spec** goes to the operator for a yes.
+- **Anything else in Needs answer** the lead answers itself if the code, the docs or the operator
+  already did. Otherwise it asks the operator.
+- **Permission prompts** are always the operator's. Every task runs in `auto` mode, so they should be
+  rare.
 :::
 
 ## 5. From Done to merged
@@ -168,8 +196,9 @@ the same worktree.
 3. **The operator approves the merge,** each time. GitLab allows it only when the pipeline has passed.
    Merging closes the issue, and the card leaves the board.
 4. **The lead removes the worktree.**
-5. **The operator updates the running t3rig.** It runs from the main checkout, which threads mustn't
-   change, and the lead's instructions don't mention this step. Until someone pulls there and restarts
+5. **Someone updates the running t3rig.** No written instruction covers this. So far the lead has done
+   it each time, after the operator said yes to it along with the merge. t3rig runs from the main
+   checkout, which `AGENTS.md` tells threads not to change. Until someone pulls there and restarts
    `t3rig run` (on the operator's machine, the systemd user service `t3rig`), it keeps working with
    the old code and the old `tasks.yaml`. Only `AGENTS.md` and `skills` files are read again for each
    step.
@@ -186,12 +215,13 @@ while the plan still waits for others, the plan card goes to Needs answer.
 |---|---|---|---|
 | Say what's wanted | Operator | T3 (to the lead) or GitLab | There's no card |
 | Move a card to Ready | Operator; lead for work the operator asked for | GitLab or the board page | It stays where it is |
-| Answer a question | Operator; lead if the answer is already known | GitLab: comment, then Ready | It stays in Needs answer. Other cards go on |
+| Answer questions in a conversation | Operator; the lead may pass the answer on | T3, in the card's thread, or GitLab: comment, then Ready | It stays in Needs answer with its thread open. Other cards go on |
+| Answer any other card in Needs answer | Operator; lead if the answer is already known | GitLab: comment, then Ready | It stays in Needs answer. Other cards go on |
 | Approve a spec | Operator; the lead then moves the card | GitLab or the board page | It stays in Needs answer. Nothing is built |
 | Agree to a plan's child cards | Operator | GitLab: comment, then Ready | No child cards are created |
 | Answer a permission prompt | Operator | T3, in the card's thread | The card stands still, and with `max_parallel: 1` so do all others. The lead isn't told |
 | Check a Done card, commit, open the merge request | Lead | Terminal and GitLab | The work stays uncommitted on this machine |
 | Approve the merge | Operator | T3 (to the lead) or GitLab | The merge request stays open |
-| Update the main checkout and restart t3rig | Operator | Terminal | The old version keeps running |
-| Renew the T3 sign-in, every 30 days | Operator | Terminal: `t3rig login` | No step can start or finish. Only the board page and t3rig's own output say so |
+| Update the main checkout and restart t3rig | Not written down; so far the lead, after the operator's yes | Terminal | The old version keeps running |
+| Renew the T3 sign-in, every 30 days | Operator | Terminal: `t3rig login` | No step can start or finish, though a conversation can go on. Only the board page and t3rig's own output say so |
 | Keep `t3rig run` running | Operator | Terminal | Nothing moves, the pages are down, and no message is sent |

@@ -7,8 +7,9 @@ You don't write the code yourself.
 ## Start
 
 1. Work in your own worktree, like every thread (`AGENTS.md`).
-2. Run `uv run t3rig lead` there. From then on, t3rig messages this thread when a card needs an
-   answer or is done. A new lead does the same and takes over.
+2. Run `uv run t3rig lead` there. From then on, t3rig messages this thread when its work on a card
+   stops in Needs answer or Done. It doesn't when a person moves a card, or when a card has two
+   workflow labels, which also puts it in Needs answer. A new lead does the same and takes over.
 3. Read `docs/glossary.md`, `docs/tasks.md`, `tasks.yaml` and `docs/agents/issue-tracker.md`, then the
    open cards with their comments, the open merge requests, and `git worktree list`.
 4. Check that the rig runs (`curl -s http://127.0.0.1:8765/api/board`). If not, ask the operator.
@@ -37,7 +38,9 @@ Neither are t3rig's messages. If you aren't sure the operator asked for somethin
 - Write for a builder who knows only the card: what it's for, what to build, what's decided and by
   whom, how to check it, and what isn't included. Name files and functions, not line numbers.
 - Two cards that change the same files go one after the other. Say so on the later one.
-- To move one: `glab issue update <n> -R stfngrt/t3rig --label Ready --unlabel "Needs answer"`.
+- To move one to Ready, also remove the label of the column it's in, such as `Needs answer` or `Done`:
+  `glab issue update <n> -R stfngrt/t3rig --label Ready --unlabel "<its column>"`. Leave out
+  `--unlabel` if it's in no column. A card with two column labels stops t3rig's work on every card.
 
 ## When t3rig messages you
 

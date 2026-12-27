@@ -22,11 +22,13 @@ workflows:
   plan:                         # A goal too big for one card.
     steps: [plan]
 
+# Nobody watches these threads, so none may stop to ask: `t3rig login --access auto`.
 tasks:
   spec:
     provider: claude-code
     model: claude-opus-5-5
     effort: medium
+    mode: auto
     writes_spec: true
     instructions: |
       Turn this issue into a spec. A builder who has never seen this project or this
@@ -54,6 +56,7 @@ tasks:
     provider: claude-code
     model: claude-opus-5-5
     effort: medium
+    mode: auto
     returns_to: spec
     comments: false             # Reads the spec cold, as the builder will.
     instructions: |
@@ -69,7 +72,7 @@ tasks:
     provider: claude-code
     model: claude-opus-5-5
     effort: medium
-    mode: auto-accept-edits
+    mode: auto
     instructions: |
       Read docs/development.md, docs/glossary.md and the ADRs that apply. Make the smallest
       change that fully solves the issue, test-first. Address any review findings in the
@@ -82,6 +85,7 @@ tasks:
     provider: claude-code
     model: claude-opus-5-5
     effort: medium
+    mode: auto
     returns_to: implement
     instructions: |
       Review this worktree's uncommitted changes, including untracked files, against the issue.
@@ -93,6 +97,7 @@ tasks:
     provider: claude-code
     model: claude-opus-5-5
     effort: medium
+    mode: auto
     waits: true
     instructions: |
       This goal is too big for one card. If its child issues don't exist yet, propose them:
@@ -105,11 +110,13 @@ tasks:
     provider: claude-code
     model: claude-opus-5-5
     effort: medium
+    mode: auto
     instructions: You are the editor of this project's daily paper.
   research:
     provider: claude-code
     model: claude-opus-5-5
     effort: medium
+    mode: auto
     instructions: |
       Investigate the issue without editing files. Report evidence with sources, and a
       recommendation. List any decision only a person can make.

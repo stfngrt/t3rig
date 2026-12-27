@@ -33,7 +33,7 @@ Who does what, and how a planning thread hands its result to you, is in
 
 | | |
 |---|---|
-| A simple change the operator asked for | Make it straight on `main`, without a card, a merge request or a separate yes. See below |
+| A simple change the operator asked for | Make it in a small pull request and merge that yourself once its checks pass, without a card or a separate yes. See below |
 | Other work the operator asked for in this conversation | Write the card and move it to Ready: their request is the yes |
 | A plan the operator approved in a planning thread, which recorded that on its ticket and messaged you | Check their yes in that thread, then create its cards, move the approved ones to Ready, and tell the operator what you started |
 | Your own ideas, and follow-ups you find | Write the card, leave it in no column, and mention it |
@@ -68,10 +68,12 @@ the working definition until the operator says otherwise:
 - **Not simple:** anything in `src/` or `tests/`, anything that changes what agents may do, or
   anything worth a review.
 
-Make it in your own worktree. Run the checks in `docs/development.md` before pushing to `main`, and
-watch the pipeline afterwards. t3rig doesn't notice such a change, so once the pipeline has passed,
-bring the main checkout up to date with `git pull --ff-only`, and restart the service `t3rig` if the
-change needs it, as `tasks.yaml` does. Tell the operator in a line what changed. Never force-push.
+Make it in your own worktree, on a branch of its own that isn't named `issue-<n>`: t3rig takes those
+for cards. Run the checks in `docs/development.md`, push the branch, and open a small pull request into
+`main` (`gh pr create -R stfngrt/t3rig`) that quotes what the operator asked for. Merge it yourself
+once its checks have passed. t3rig doesn't notice such a change, so then bring the main checkout up to
+date with `git pull --ff-only`, and restart the service `t3rig` if the change needs it, as `tasks.yaml`
+does. Tell the operator in a line what changed. Never force-push.
 
 ## Cards
 
@@ -189,6 +191,6 @@ Approve. There Ready is the answer: it carries on the work, or sends the merge r
 builder. Leaving Ready on needs the same yes as moving it there.
 
 **t3rig's polls keep failing.** Find out why: look at the board page (the error at its top) and
-t3rig's log, and check `glab auth status` and that T3 runs. A sign-in that expired, or anything
-else you can't fix, is the operator's: tell them what you found. t3rig messages you again once a
+t3rig's log, and check `glab auth status`, `gh auth status` and that T3 runs. A sign-in that expired,
+or anything else you can't fix, is the operator's: tell them what you found. t3rig messages you again once a
 poll works.

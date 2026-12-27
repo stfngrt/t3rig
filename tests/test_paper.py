@@ -103,7 +103,7 @@ def test_commits_are_facts_too(desk):
     git(desk.project.cwd, "commit", "--allow-empty", "-m", "A fix\n\nWhy | how")
     change = gather(desk, datetime.now().astimezone() + timedelta(minutes=1))["changes"][0]
     assert change["title"] == "A fix" and change["about"] == "Why | how"
-    assert change["url"] == f"https://gitlab.com/stfngrt/t3rig/-/commit/{change['id']}"
+    assert change["url"] == f"https://github.com/stfngrt/t3rig/commit/{change['id']}"
 
 
 def test_the_writer_works_in_its_own_worktree(desk, tmp_path):

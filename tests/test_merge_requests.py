@@ -842,6 +842,8 @@ def test_setup_creates_the_approve_column_only_with_merge_requests(tmp_path):
 
     own = load_project(Path("tasks.yaml"))
     assert own.merge_requests and own.go_live and own.go_live.check
+    assert own.tracker.address == "gitlab.com/stfngrt/t3rig"
+    assert own.code_host.address == "github.com/stfngrt/t3rig"
     assert list(own.tracker.states)[-2:] == ["approve", "done"]
     assert GitLab(own.tracker).wanted_labels([])["Approve"]
     path = tmp_path / "tasks.yaml"

@@ -73,3 +73,5 @@ the version is 0.x, a minor version can change behaviour.
   quick actions.
 - **Removed:** OpenRig-compatible rigs and seats, with `validate`, `up`, `ps`, `send`, `log`, `stop`,
   `down`, `watch` and `serve`. `t3rig tasks tasks.yaml` is now `t3rig run`.
+- **t3rig's own code, merge requests, checks and docs site are on GitHub again.** Its board stays on
+  GitLab.

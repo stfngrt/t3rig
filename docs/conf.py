@@ -32,12 +32,12 @@ html_theme_options = {
         "color-brand-primary": "#7aa2f7",
         "color-brand-content": "#7aa2f7",
     },
-    "source_repository": "https://gitlab.com/stfngrt/t3rig/",
+    "source_repository": "https://github.com/stfngrt/t3rig/",
     "source_branch": "main",
     "source_directory": "docs/",
 }
 
-ogp_site_url = "https://stfngrt.gitlab.io/t3rig/"
+ogp_site_url = "https://stfngrt.github.io/t3rig/"
 ogp_site_name = "t3rig"
-ogp_image = "https://stfngrt.gitlab.io/t3rig/_static/icon.svg"
+ogp_image = "https://stfngrt.github.io/t3rig/_static/icon.svg"
 ogp_description_length = 200

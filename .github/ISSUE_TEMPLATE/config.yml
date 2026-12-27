@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: The board, on GitLab
+    url: https://gitlab.com/stfngrt/t3rig/-/boards
+    about: Issues are tracked on GitLab. Please look there, and open new ones there too.

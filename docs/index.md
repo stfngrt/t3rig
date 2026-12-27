@@ -18,10 +18,10 @@ description: Work a GitLab issue board with T3 Code agents, one fresh thread per
 Get started
 ```
 
-```{button-link} https://gitlab.com/stfngrt/t3rig
+```{button-link} https://github.com/stfngrt/t3rig
 :outline:
 :color: primary
-View on GitLab
+View on GitHub
 ```
 
 Move a {term}`card` to Ready on your GitLab board. t3rig runs each {term}`step` of its

@@ -37,7 +37,8 @@ approves a card, also when it's set while creating the issue.
 
 :::{admonition} In this repository
 Most cards come from a conversation: the operator tells the lead, and the lead writes the card.
-A simple change they ask for, such as a setting, needs none: the lead makes it straight on `main`.
+A simple change they ask for, such as a setting, needs none: the lead makes it in a small pull
+request, and merges that itself once its checks pass.
 
 - Work the operator asked for goes straight to Ready, the {term}`queue`, with a comment that quotes their
   yes.
@@ -47,9 +48,9 @@ A simple change they ask for, such as a setting, needs none: the lead makes it s
 - The `plan` step first proposes its child cards and stops in Needs answer. Once a person agrees, it
   creates them with `workflow::spec` or `workflow::change`, in no column.
 
-Agents use the operator's GitLab account, so GitLab names the operator as the author of every card
-and comment. A 🤖 line at the top marks the ones agents wrote. t3rig's own comments start with
-`t3rig`.
+Agents use the operator's accounts on GitLab and GitHub, so both name the operator as the author of
+every card, merge request and comment. A 🤖 line at the top marks the ones agents wrote. t3rig's own
+comments start with `t3rig`.
 :::
 
 ## 2. The kind of work is chosen
@@ -80,7 +81,7 @@ one fits.
 
 The lead may move work the operator asked for to Ready by itself. A finished {term}`spec` needs the
 operator's yes first. These are [the lead's
-instructions](https://gitlab.com/stfngrt/t3rig/-/blob/main/docs/agents/lead.md), and t3rig doesn't
+instructions](https://github.com/stfngrt/t3rig/blob/main/docs/agents/lead.md), and t3rig doesn't
 enforce them.
 :::
 
@@ -272,11 +273,12 @@ move the card from Done to Ready. That starts the workflow again in the same wor
 
 With it, as in this repository, the card waits in **Approve** at its merge request, which says what
 the operator asked for in their own words, what's different for them, the proof and what wasn't
-checked. In this repository it also lists the questions the lead answered. GitLab's pipeline is the
-independent check: the project can't merge until it has passed. {doc}`tasks` has the details.
+checked. In this repository it also lists the questions the lead answered. GitHub's checks are the
+independent check: nothing can be merged until they have passed. {doc}`tasks` has the details.
 
 A project's code and merge requests can be on another host than its board: `code` in `tasks.yaml` says
-where. The way of a card is the same. Here, both are on GitLab.
+where. The way of a card is the same. Here, the board is on GitLab, and the code and
+its merge requests (pull requests) are on GitHub.
 
 - **Yes:** merge it, or tell the lead to. At its next poll t3rig goes live, then moves the card to
   Done, closes it and removes its worktree if nothing in it is uncommitted.
@@ -311,8 +313,8 @@ merged with `Closes #<n>` while the plan still waits for others, the plan card g
 | Agree to a plan's child cards | Operator | GitLab: comment, then Ready | No child cards are created |
 | Answer a permission prompt | Operator | T3, in the card's thread | The card stands still, and with `max_parallel: 1` so do all others. The lead is told once |
 | Remove a second column label | Operator or lead | GitLab | The card stands still, and keeps its place if it has one. Otherwise other cards go on. The lead is told once |
-| Approve the merge | Operator; the lead merges when told to | GitLab, or T3 (to the lead) | The card waits in Approve, t3rig keeps its merge request mergeable, and with `max_parallel: 1` no new card starts |
-| Say no to a merge request | Operator; the lead may move the card | GitLab: comment on the merge request, then move the card to Ready | It waits in Approve, and keeps its place |
+| Approve the merge | Operator; the lead merges when told to | GitHub, or T3 (to the lead) | The card waits in Approve, t3rig keeps its merge request mergeable, and with `max_parallel: 1` no new card starts |
+| Say no to a merge request | Operator; the lead may move the card | GitHub: comment on the merge request. Then GitLab or the board page: move the card to Ready | It waits in Approve, and keeps its place |
 | Answer a card whose going live didn't finish | Operator; lead if the answer is already known | Terminal, then GitLab: move it to Ready to try again | Nothing else goes live. Merging still works |
 | Renew the T3 sign-in, every 30 days | Operator | Terminal: `t3rig login` | No step can start or finish, though a conversation can go on. The board page and t3rig's own output say so, and after 10 minutes of failed polls the lead is told |
 | Keep `t3rig run` running | Operator | Terminal | Nothing moves, the pages are down, and no message is sent |

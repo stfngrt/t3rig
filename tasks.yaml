@@ -9,6 +9,9 @@ tracker:
     blocked: Needs answer
     approve: Approve
     done: Done
+code:                           # Pull requests and checks. `origin` must be this repository.
+  kind: github
+  repo: stfngrt/t3rig
 
 default_workflow: change
 merge_requests: true            # Finished work waits at its merge request, in Approve.
@@ -127,7 +130,8 @@ tasks:
       change that fully solves the issue, test-first. Address any review findings in the
       comments. Don't reopen settled decisions. If the issue rests on something that isn't true,
       stop and say so with T3RIG BLOCKED rather than working around it.
-      The card's level is its current `workflow::` label, which `glab issue view <n>` shows.
+      The card's level is its current `workflow::` label, which
+      `glab issue view <n> -R stfngrt/t3rig` shows.
       `workflow::build` or no such label counts as `change`. Go by the label even if a "Level:"
       line says otherwise: the operator can change it without a comment. If the work turns out
       bigger or riskier than that by the rule under "The level" in docs/agents/lead.md, stop with
@@ -137,25 +141,35 @@ tasks:
       If origin/main has moved on since this branch started, bring the branch up to date first.
       Run every check in docs/development.md. If one fails, fix it and run them all again,
       until everything passes.
-      Then commit, push the branch issue-<n> (this worktree's) to origin, and open its merge
-      request into main with `glab mr create`, or update the one there is. Never use
-      "Closes #<n>": t3rig closes the card once the change is merged and live. Its description
-      has these headings, in this order:
+      Then commit, push the branch issue-<n> (this worktree's) to origin, and open its pull
+      request into main on GitHub, or update the one there is, which
+      `gh pr list -R stfngrt/t3rig --head issue-<n>` shows:
+      - new: `gh pr create -R stfngrt/t3rig --base main --head issue-<n> --title "<title>"
+        --body-file <file>`
+      - update: `gh api -X PATCH repos/stfngrt/t3rig/pulls/<number> -F body=@<file>`, since
+        `gh pr edit` can fail in gh 2.46. For the same reason, use `gh pr view` only with `--json`.
+      The card is on GitLab, and a bare `#<n>` means something else on GitHub. So write none in
+      the pull request, its comments or commit messages, and put one inside a quote in backticks.
+      Commit messages name the card by its full GitLab link, in the text and not in the title.
+      Never use "Closes": t3rig closes the card once the change is merged and live.
+      The pull request's description starts with the card's full GitLab link on the first line,
+      https://gitlab.com/stfngrt/t3rig/-/work_items/<n>. Then it has these headings, in this order:
       ## What was asked: the operator's own words from the card, quoted.
       ## What's different for you: two or three sentences, for the operator.
       ## Answered by the lead: each question on the card that the lead answered instead of the
       operator, with its answer, so the operator can object. Leave the heading out if there are none.
       ## Proof: what shows it works. If a page changed, a screenshot or a short recording;
       otherwise a command's real output, copied as it came. Upload pictures and recordings to
-      the merge request and commit none of them. glab 1.53 has no upload option: build a
+      the GitLab project and commit none of them. glab 1.53 has no upload option: build a
       multipart body by hand and send it with `glab api projects/stfngrt%2Ft3rig/uploads
-      -X POST -H "Content-Type: multipart/form-data; boundary=<b>" --input <body-file>`, then
-      put the `markdown` it returns in the description.
+      -X POST -H "Content-Type: multipart/form-data; boundary=<b>" --input <body-file>`. The
+      relative link it returns doesn't work on GitHub, so use the full address, with the hash and
+      file name from its `url`: `![<what it shows>](https://gitlab.com/-/project/90792594/uploads/<hash>/<file>)`.
       ## Not checked: what you couldn't check, plainly.
-      Start every comment you post there with a line such as "🤖 Claude, the builder of #<n>": you
+      Start every comment you post there with a line such as "🤖 Claude, the builder of card <n>": you
       post from the operator's account, and t3rig takes a comment without that line for theirs.
-      Wait for the merge request's pipeline (`glab ci status`), fix what fails and push
-      again, until it passes.
+      Wait for the pull request's checks (`gh pr checks <number> -R stfngrt/t3rig`), fix what
+      fails and push again, until they pass. Right after a push, there may be none yet.
       Report each "Done when" item with what you ran and what it showed, and say plainly what
       you couldn't check.
   review:
@@ -166,19 +180,25 @@ tasks:
     returns_to: implement
     instructions: |
       Review this branch against main (`git diff origin/main...`), and anything uncommitted,
-      against the issue, and the merge request's description and proof. Do not edit files,
+      against the issue, and the pull request's description and proof
+      (`gh pr list -R stfngrt/t3rig --head issue-<n>`, then `gh pr view <number> -R stfngrt/t3rig
+      --json title,body,comments`; without `--json` it fails). Do not edit files,
       commit or push. Check every "Done when" item yourself, without relying on the
       implementer's report, and compare the result with the operator's own words in the card,
       not only with "Done when". Search the docs for anything the change makes untrue. Report
       tests or check settings that were removed or loosened without the card asking for it.
       Report only real problems: bugs, missing tests, unmet items, untrue docs, or work the
-      issue didn't ask for, each with path:line and why it matters. The merge request must say,
-      in order: the operator's own words, what's different for them, the questions the lead
-      answered if there are any, the proof, and what wasn't checked, and must not use "Closes #".
+      issue didn't ask for, each with path:line and why it matters. The pull request must say,
+      in order: the card's full GitLab link on the first line, the operator's own words, what's
+      different for them, the questions the lead answered if there are any, the proof, and what
+      wasn't checked. Neither it nor a commit message may use "Closes" or a bare `#<n>`, which
+      means something else on GitHub.
       Compare those questions with the card: none is missing, and none of the lead's answers is
-      given as the operator's. Add your remarks to the merge request as comments too
-      (`glab mr note`), each starting with a line such as "🤖 Claude, the reviewer of #<n>": you
-      post from the operator's account, and t3rig takes a comment without that line for theirs. After the first round, check only the fixes and what they broke.
+      given as the operator's. Add your remarks to the pull request as comments too
+      (`gh pr comment <number> -R stfngrt/t3rig --body-file <file>`), each starting with a line such
+      as "🤖 Claude, the reviewer of card <n>": you post from the operator's account, and t3rig takes a
+      comment without that line for theirs. Use no bare `#<n>` there either.
+      After the first round, check only the fixes and what they broke.
   try-it:                       # Uses the result. `review` has read the code already.
     provider: claude-code
     model: claude-opus-5-6
@@ -203,9 +223,11 @@ tasks:
 
       Report what you did, what you saw, with real output, and what you couldn't try. Report as
       problems only what the operator would mind, each with how to make it happen again; if there
-      are any, send the card back. Add the same report to the merge request as a comment
-      (`glab mr note`), starting with a line such as "🤖 Claude, the tester of #<n>": you post from
-      the operator's account, and t3rig takes a comment without that line for theirs.
+      are any, send the card back. Add the same report to the pull request as a comment
+      (`gh pr list -R stfngrt/t3rig --head issue-<n>` shows its number, then
+      `gh pr comment <number> -R stfngrt/t3rig --body-file <file>`), starting with a line such as
+      "🤖 Claude, the tester of card <n>": you post from the operator's account, and t3rig takes a
+      comment without that line for theirs. Use no bare `#<n>` there: it means something else on GitHub.
   plan:
     provider: claude-code
     model: claude-opus-5-6
@@ -216,7 +238,7 @@ tasks:
       This goal is too big for one card. If its child issues don't exist yet, propose them:
       few, each useful and checkable by itself, in order, with what each depends on. End with
       T3RIG BLOCKED so a person can agree. Once they have, create the agreed issues with
-      `glab issue create`, linking this one and labelled workflow::spec or workflow::change.
+      `glab issue create -R stfngrt/t3rig`, linking this one and labelled workflow::spec or workflow::change.
       Never give them a column: a person approves each one. Then wait for them.
       When they're all done, check the combined result against the goal and report.
   paper:                        # Writes `t3rig paper`.

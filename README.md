@@ -1,4 +1,4 @@
-<img src="https://gitlab.com/stfngrt/t3rig/-/raw/main/assets/icon.svg" width="64" height="64" alt="">
+<img src="https://raw.githubusercontent.com/stfngrt/t3rig/main/assets/icon.svg" width="64" height="64" alt="">
 
 # t3rig
 
@@ -18,7 +18,7 @@ Requires [uv](https://docs.astral.sh/uv/), a running T3 Code with the `t3` CLI, 
 [`glab`](https://gitlab.com/gitlab-org/cli).
 
 ```sh
-uv tool install git+https://gitlab.com/stfngrt/t3rig
+uv tool install git+https://github.com/stfngrt/t3rig
 cd your-project                        # a checkout that T3 Code has as a project
 # copy examples/tasks.yaml here as tasks.yaml, and set tracker.repo
 t3rig login --access auto-accept-edits

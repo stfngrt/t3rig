@@ -9,7 +9,7 @@ You need T3 Code running with your checkout added as a project, and
 [`glab`](https://gitlab.com/gitlab-org/cli) signed in (`glab auth login`) with an account that can
 edit issues, labels and boards.
 
-1. Copy [the example](https://gitlab.com/stfngrt/t3rig/-/blob/main/examples/tasks.yaml) to the root
+1. Copy [the example](https://github.com/stfngrt/t3rig/blob/main/examples/tasks.yaml) to the root
    of your checkout as `tasks.yaml`. Set `tracker.repo`, and each task's `provider`.
 2. Sign in to T3 at the highest `mode` your tasks use:
 
@@ -71,7 +71,7 @@ Labels pick what happens to a card. Without one, it gets `default_workflow`.
 
 An agent knows only what's on the card, so a rough idea needs a {term}`spec` before anyone builds
 it. Clear work differs too, in how much a mistake would cost. This repository's
-[tasks.yaml](https://gitlab.com/stfngrt/t3rig/-/blob/main/tasks.yaml) has five {term}`levels <level>` to
+[tasks.yaml](https://github.com/stfngrt/t3rig/blob/main/tasks.yaml) has five {term}`levels <level>` to
 copy from:
 
 | Label | For | Steps |
@@ -162,7 +162,7 @@ busy lead, and sends one message after a long pause, not several.
 
 Running `t3rig lead` in another thread hands over. What a lead may do by itself is up to your
 instructions, not enforced by t3rig. This repository's are in
-[docs/agents/lead.md](https://gitlab.com/stfngrt/t3rig/-/blob/main/docs/agents/lead.md).
+[docs/agents/lead.md](https://github.com/stfngrt/t3rig/blob/main/docs/agents/lead.md).
 
 ## The daily paper
 

@@ -4,7 +4,9 @@
 body { height: 100vh; height: 100dvh; min-height: 0; grid-template-rows: minmax(0, 1fr); }
 main { display: flex; flex-direction: column; min-height: 0; padding: 18px 0 0; overflow-y: auto; }
 .top, .log { flex: none; padding: 0 20px; }
-.top { margin-bottom: 12px; }
+.top { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; margin-bottom: 12px; }
+.top [sse-swap] { flex-basis: 100%; }
+.paused { flex: none; margin: 0 20px 12px; }
 .log { margin: 0; padding-block: 8px; border-top: 1px solid var(--line); font-size: .875rem; }
 
 .board { position: relative; flex: 1 0 280px; min-height: 0; display: flex; gap: 12px; padding: 4px 20px 12px; overflow: auto hidden; }
@@ -52,6 +54,7 @@ main { display: flex; flex-direction: column; min-height: 0; padding: 18px 0 0; 
   body { grid-template-rows: auto minmax(0, 1fr); align-content: stretch; }
   main { padding: 12px 0 0; }
   .top, .log { padding-inline: 16px; }
+  .paused { margin-inline: 16px; }
   .board { padding-inline: 16px; scroll-padding-inline: 16px; scroll-snap-type: x mandatory; }
   .board.dragging { scroll-snap-type: none; }
   .column { scroll-snap-align: start; }

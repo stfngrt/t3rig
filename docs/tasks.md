@@ -158,7 +158,8 @@ accounts, and those from before there was a lead, aren't passed on.
 
 **To wake the lead regularly,** set `wake_lead_minutes`. t3rig then sends it a message when it has heard
 nothing from t3rig for that long, as long as a card is in any column but Done. It never interrupts a
-busy lead, and sends one message after a long pause, not several.
+busy lead, sends one message after a long silence, not several, and none while t3rig is
+[paused](#pausing).
 
 Running `t3rig lead` in another thread hands over. What a lead may do by itself is up to your
 instructions, not enforced by t3rig. This repository's are in
@@ -175,7 +176,8 @@ steps and changes it's about. Earlier papers stay in the list beside it, and the
 them, with a search.
 
 Choose there when it's written: now, or every day at a set time while `t3rig run` is running.
-`t3rig paper` writes it from the command line. Writing it again replaces that day's paper, and a day
+`t3rig paper` writes it from the command line. While t3rig is [paused](#pausing), the set time starts
+nothing: a paper that came due is written after resume, if it's still the same day. Writing it again replaces that day's paper, and a day
 with nothing to report gets a short one without an agent.
 
 t3rig gathers the records and counts the figures. The task named `paper` in `tasks.yaml` writes the
@@ -378,20 +380,53 @@ the card to Needs answer, and tells the lead. Answer either way:
 
 - **In T3,** by replying in the thread. While the agent works on it, the card is back in its column.
 - **On the card,** by commenting and moving it to Ready, here or on t3rig's board page. t3rig sends
-  the comments made since the questions to the same thread. Without a comment, it tells the agent to
-  go with its recommended answers, unless the agent is already working on an answer from T3.
+  the comments made since the questions to the same thread, and only a reply from a turn that began
+  after that counts. Without a comment, it tells the agent to go with its recommended answers, unless
+  the agent was already given an answer in T3: then its reply to that counts.
 
 This repeats until the agent ends with a line from the table. A conversation waiting for an answer
 before the build doesn't count towards `max_parallel`, and an answered one carries on at once. The
 history gets one line when the step ends. A failed or empty turn still blocks the card, and so does
 `T3RIG BLOCKED`. Closing the card or moving it to another column stops it.
 
+(pausing)=
+## Pausing
+
+To stop t3rig's work and carry on later from the same point, press "Pause" at the top of the board page,
+or run `t3rig pause`. Agents that are working finish their step, and nothing new starts until you press
+"Resume" on any page or run `t3rig resume`. A pause outlasts restarts and never ends by itself. The
+commands also work while t3rig isn't running. It then starts paused.
+
+While t3rig is paused, every page says so, with since when, where that came from and which cards' agents
+are still at work. t3rig keeps polling:
+
+| | During a pause |
+|---|---|
+| An agent that's working | Finishes its step. Its reply is posted and the card moves on, but the next step waits |
+| Cards in Ready | Stay there. That goes for new cards, answers and a no at a merge request |
+| A card that waited for other cards or for a {term}`place` | Waits |
+| An answer typed in the agent's T3 thread | The agent works on it, because t3rig can't prevent that. If the card is in Ready too, the reply waits |
+| A merge request that can't be merged | Stays in Approve. Its builder starts after resume, if that's still needed |
+| A merge | Goes live as always, also for a card in Ready after a no. A failed go-live moved to Ready is tried again |
+| A card that's closed or moved away | Is dropped, and its agent is stopped |
+| Messages to the {term}`lead` | Are sent, except the regular wake-up |
+| The daily paper | Isn't started by the clock. The page's button and `t3rig paper` still work |
+
+After resume, everything goes on from the board as it is then: cards start in the order Ready has, and
+new worktrees start from the newest default branch. If you commented on a card and also answered its
+agent in T3, the agent gets the comments, and only its reply to those counts.
+
+There's no saved state to go back to: pausing undoes nothing, and what you change on the board meanwhile
+stays changed.
+
 ## The pages
 
 `t3rig run` serves the paper, the board, what needs you and the archive at <http://127.0.0.1:8765/>.
 They update by themselves. Each card on the board shows what the tracker can't: its steps, with links
 to their threads. The Ready column is the queue in its order, and its first card says what it waits for,
-such as "Starts when #29 is merged". `/api/board` has the same data as JSON.
+such as "Starts when #29 is merged". `/api/board` has the same data as JSON. Its `paused` is `null`, or
+says `since` when t3rig is [paused](#pausing) and where that came from (`by`). Both are empty if the
+pause file can't be read.
 
 On the board you can drag a card to another column, or use its "Move to" list. The tracker is
 changed right away, so dragging a card to Ready approves it, as it does there. Moving a card that's
@@ -401,7 +436,7 @@ columns" section of its own until you remove one of them in the tracker.
 
 There's no login, so only this machine can change anything. `--host` serves the pages on another
 address of this machine, where anyone who can reach it can read them, and nobody can change the
-board. `--no-page` leaves them out.
+board, pause or resume. `--no-page` leaves them out.
 
 ## On this machine
 
@@ -409,7 +444,9 @@ board. `--no-page` leaves them out.
 `.history.jsonl` with one line per finished step: card, task, round, times, result, reply and thread
 link. If the running-work file is lost, cards in progress are left alone until you check them and
 move them back to Ready. Each poll that handles its cards without an error writes its time to a `.poll.json`, and the
-update helper writes its decision to an `.update.json`. t3rig ignores what it doesn't know in these
+update helper writes its decision to an `.update.json`. A `.pause.json` is there while t3rig is
+[paused](#pausing). One that can't be read counts as paused, so damage never starts work, and resuming
+removes it. t3rig ignores what it doesn't know in these
 files, so an older version can read what a newer one wrote. New kinds of run must keep that
 true, or t3rig can't go back after a failed update.
 

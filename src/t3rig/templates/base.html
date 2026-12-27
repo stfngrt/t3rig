@@ -29,6 +29,9 @@
     {% endfor %}
   </nav>
   {% block side %}{% endblock %}
-  <main>{% block main %}{% endblock %}</main>
+  <main>
+    <div sse-swap="pause" role="status">{{ pause|safe }}</div>
+    {% block main %}{% endblock %}
+  </main>
 </body>
 </html>

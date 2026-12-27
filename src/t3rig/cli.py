@@ -4,6 +4,7 @@ import argparse
 import os
 import sys
 from collections.abc import Sequence
+from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -12,9 +13,10 @@ from t3rig.boards import ADAPTERS, TrackerError
 from t3rig.mcp import ACCESS_LEVELS, login
 from t3rig.page import HOST, serve
 from t3rig.paper import gather, publish
+from t3rig.pause import pause, read_pause, resume, when
 from t3rig.project import Project, load_project
 from t3rig.scheduler import Scheduler, code_host, lead_file, poll, preview, state_file
-from t3rig.state import save_state, single_runner
+from t3rig.state import load_state, save_state, single_runner
 from t3rig.t3 import T3Error
 from t3rig.threads import T3Code, TaskError
 from t3rig.worktrees import origin
@@ -30,6 +32,8 @@ def build_parser() -> argparse.ArgumentParser:
         ("preview", "Show each card's workflow. Reads the board; changes nothing."),
         ("lead", "Make this T3 thread the lead: t3rig messages it when something needs it."),
         ("paper", "Write today's paper on the last 24 hours. Changes nothing on the board."),
+        ("pause", "Start nothing new, also after a restart. Agents that work finish their step."),
+        ("resume", "Go on after a pause, from the same point."),
         ("run", "Work Ready cards until Ctrl-C, with a live page of the board."),
     ):
         command = commands.add_parser(name, help=text, description=text)
@@ -77,6 +81,28 @@ def wrong_origin(project: Project) -> str | None:
     return f"`code` is {wanted}, but this checkout's `origin` is {found or 'not a known address'}"
 
 
+def origin_of_pause(state: Path) -> str:
+    """Where this command runs, for the pages to say who paused."""
+    thread = os.environ.get("T3CODE_THREAD_ID")
+    if not thread:
+        return "from the command line"
+    with suppress(TaskError):  # Not knowing who leads is no reason not to pause.
+        if load_state(lead_file(state)).get("thread") == thread:
+            return "by the lead"
+    return "by another T3 thread"
+
+
+def _pause(project: Project) -> None:
+    path, repo = state_file(project), project.tracker.repo
+    new, paused = pause(path, origin_of_pause(path)), read_pause(path)
+    if new:
+        print(f"Paused {repo}. Agents that are working finish their step, and nothing new starts.")
+    elif paused and paused["since"]:
+        print(f"{repo} is already paused, since {when(paused['since'])}, {paused['by']}.")
+    else:
+        print(f"{repo} is already paused: its pause file can't be read. `t3rig resume` clears it.")
+
+
 def _run(args: argparse.Namespace) -> None:
     if args.command == "login":
         _login(args.access)
@@ -99,6 +125,13 @@ def _run(args: argparse.Namespace) -> None:
             raise TaskError("run this inside the T3 thread that should lead")
         save_state(lead_file(state_file(project)), {"thread": thread})
         print(f"This thread now leads {project.tracker.repo}")
+    elif args.command == "pause":
+        _pause(project)
+    elif args.command == "resume":
+        if resume(state_file(project)):
+            print(f"Resumed {project.tracker.repo}. Work goes on at t3rig's next poll.")
+        else:
+            print(f"{project.tracker.repo} isn't paused.")
     elif args.command == "paper":
         t3, path = T3Code(), state_file(project)
         facts = gather(Scheduler(project, board, t3, path), datetime.now().astimezone())
@@ -109,6 +142,8 @@ def _run(args: argparse.Namespace) -> None:
         path = state_file(project)
         with single_runner(path):
             scheduler = Scheduler(project, board, T3Code(), path, code=code_host(project, board))
+            if scheduler.paused():
+                print("t3rig is paused, so nothing new starts until `t3rig resume`.", flush=True)
             if args.once:
                 scheduler.tick()
             elif args.no_page:

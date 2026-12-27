@@ -1,4 +1,4 @@
-// The side list and the paper's options. Changes carry a header that other websites can't send here.
+// Pausing, the side list and the paper's options. Changes carry a header that other websites can't send here.
 
 const post = (path, body = {}) =>
   fetch(path, {
@@ -12,6 +12,16 @@ document.addEventListener("click", async (event) => {
   if (!button) return;
   button.disabled = true;
   if (!(await post("/api/paper")).ok) button.disabled = false;
+});
+
+// Pause and Resume. The banner follows by itself.
+document.addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-post]");
+  if (!button) return;
+  button.disabled = true;
+  const response = await post(button.dataset.post).catch(() => null);
+  button.disabled = false;
+  if (!response?.ok) alert(`${button.textContent} didn't work: ${response ? `t3rig answered ${response.status}` : "can't reach t3rig"}`);
 });
 
 document.addEventListener("change", async (event) => {

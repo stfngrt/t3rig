@@ -71,6 +71,13 @@ the version is 0.x, a minor version can change behaviour.
 - **A card whose go-live works on the second try is finished.** t3rig used to start it again right after
   closing it. A card that goes back from Approve and whose builder can't start is now tried once in that
   poll, not twice, and ends in Needs answer only. It could be left with the label In progress too.
+- **Pause t3rig, and carry on from the same point:** with a button on the board page, or `t3rig pause` and
+  `t3rig resume`. Agents that are working finish their step, and nothing new starts until someone
+  resumes, also across a restart. Merges still go live. Every page shows a pause, and `/api/board` has it
+  as `paused`.
+- **Comments on a card win over an older reply:** if a question round is answered on the card and in T3,
+  only the agent's reply to the comments counts. Without comments, its reply to the answer in T3 counts,
+  and it's no longer told to go with its recommended answers.
 - **The lead hears why** a card is in Needs answer, in t3rig's own words.
 - On GitLab, cards are taken in board order, agents don't see internal notes, and replies can't run
   quick actions.

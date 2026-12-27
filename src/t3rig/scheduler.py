@@ -24,6 +24,7 @@ from t3rig.boards import (
     by_person,
     card_ref,
 )
+from t3rig.pause import read_pause
 from t3rig.project import APPROVE, LabelError, Project, Template, Workflow
 from t3rig.state import History, load_state, save_state
 from t3rig.t3 import T3Error
@@ -51,6 +52,7 @@ ORIGINAL = "<!-- t3rig: original request -->"  # In a description: what a person
 HANDOVER = "<!-- t3rig: approved work starts here -->"  # In a comment: older ones are settled.
 QUESTIONS = "<!-- t3rig: question round -->"  # In a comment: the answers are the ones after it.
 STOP_SECONDS = 1  # A stop signal can reach a go-live command this long before it reaches t3rig.
+TURNS = 20  # How many of a thread's messages are read to tell its earlier turns.
 GIVEN = 500  # How many ids of comments that agents were given are kept, the newest.
 FAILING = timedelta(minutes=10)  # Polls fail this long before the lead hears of it.
 WHY = {  # Why a card is in Needs answer, as the lead is told. Only t3rig's own words.
@@ -263,6 +265,8 @@ class Scheduler:
         self.history = History(path.with_suffix(".history.jsonl"))
         self.cards: dict[str, Card] = {}  # As of the last poll, plus our own moves since.
         self.asking: set[str] = set(state.get("asking", []))  # Their thread waits for a person.
+        # Conversations whose agent worked on an answer from T3 at the last poll. See `working`.
+        self.busy: set[str] = set()
         self.told: set[str] = set(state.get("told", []))  # Events the lead has heard of.
         self.skipped: set[str] = set(state.get("skipped", []))  # Their card wasn't polled.
         self.failing: str | None = state.get("failing")  # When the polls began to fail.
@@ -303,6 +307,21 @@ class Scheduler:
                 "spoke": self.spoke,
             },
         )
+
+    def paused(self) -> bool:
+        """Whether nothing new may start. Asked each time before something would."""
+        return read_pause(self.path) is not None
+
+    def working(self) -> list[str]:
+        """The cards whose agent is at work, by id. Not a conversation that waits for an answer.
+        Safe from any thread, also during a poll."""
+        return [
+            i
+            for i, run in list(self.runs.items())
+            if "thread" in run
+            and "target" not in run
+            and (run["state"] != "blocked" or i in self.busy)
+        ]
 
     def named(self, key: int | str) -> int | str:
         """The id of a merge request, or of a comment on one, as it's kept: with its repository if
@@ -364,7 +383,7 @@ class Scheduler:
                     raise T3Error(f"waiting for {tid} to stop")
             if not detail.get("archived"):
                 self.t3.settle(tid)
-            for key in ("thread", "link", "started"):
+            for key in ("thread", "link", "started", "before"):
                 run.pop(key, None)
             self.save()
 
@@ -517,7 +536,7 @@ class Scheduler:
         """Wake the lead if it has heard nothing for the project's interval, there's open work and
         it isn't busy. However long t3rig was away, that's one message."""
         every, lead = self.project.wake_lead, self.lead()
-        if not every or not lead:
+        if not every or not lead or self.paused():
             return
         moment = self.clock()
         if not self.spoke:
@@ -642,6 +661,9 @@ class Scheduler:
         self.finish(card, run, "blocked", f"t3rig: {reason}", why)
 
     def start(self, card: Card, run: dict) -> None:
+        """Start the run's step in a fresh thread. While t3rig is paused, `check` does it later."""
+        if self.paused():
+            return
         flow = self.project.select(card.labels)[1]
         template = self.project.tasks[flow.steps[run["step"]]]
         building = run["step"] == self.project.builder(flow)
@@ -724,6 +746,10 @@ class Scheduler:
                 "task thread disappeared, inspect the worktree before requeueing"
             ) from exc
         thread = detail["thread"]
+        if run["state"] == "blocked" and is_busy(thread):
+            self.busy.add(card.id)
+        else:
+            self.busy.discard(card.id)
         if thread.get("pendingRequestCount"):
             if card.id not in self.asking:
                 self.out(f"{card.ref} needs input in {run['thread']}")
@@ -739,7 +765,9 @@ class Scheduler:
             if is_busy(thread) or turn != run.get("asked"):
                 self.answered(card, run)
             if card.state == "ready":
-                self.answer(card, run, flow, is_busy(thread))
+                if self.paused():
+                    return
+                self.answer(card, run, flow, is_busy(thread), turn)
             elif is_busy(thread):
                 self.carry_on(card, run, flow)  # Answered in T3.
                 return
@@ -747,12 +775,18 @@ class Scheduler:
             return
         if "asked" in run and turn == run["asked"]:
             return  # Still the round that was posted.
+        if turn in run.get("before", []):
+            return  # Written without the comments that were sent since.
         text = (message.get("text") or "").strip() if message.get("role") == "assistant" else ""
         outcome = text.splitlines()[-1] if text and thread.get("status") == "completed" else ""
         self.settle(card, run, flow, text, outcome, thread.get("status"), turn)
 
     def answered(self, card: Card, run: dict) -> None:
-        """Someone answered the conversation in T3, where the lead doesn't see it."""
+        """Someone answered the conversation in T3, where the lead doesn't see it. Told once per
+        question round: a card held in Ready by a pause comes here at every poll."""
+        if run.get("answered") == run.get("asked"):
+            return
+        run["answered"] = run.get("asked")
         where = run.get("link") or run["thread"]
         text = (
             f"t3rig: the questions on card {card.ref} were answered in T3, in {where}. {card.url}"
@@ -766,14 +800,27 @@ class Scheduler:
         self.save()
         self.publish(card, run)
 
-    def answer(self, card: Card, run: dict, flow: Workflow, busy: bool) -> None:
-        """The card was moved to Ready: pass its new comments on to the conversation. Without
-        any, the agent goes with its recommended answers, unless it's already working on an
-        answer given in T3."""
+    def turns(self, thread_id: str) -> list[str]:
+        """The thread's latest turns, one that's running or queued included."""
+        detail = self.t3.show_thread(thread_id, TURNS)
+        thread, messages = detail["thread"], detail.get("messages") or []
+        found = [m.get("runId") for m in messages]
+        found += [thread.get("latestRunId"), thread.get("activeRunId")]
+        return [turn for turn in dict.fromkeys(found) if turn]
+
+    def answer(
+        self, card: Card, run: dict, flow: Workflow, busy: bool, turn: str | None = None
+    ) -> None:
+        """The card was moved to Ready: pass its new comments on to the conversation. Only a turn
+        that begins after that can answer them, so replies from earlier ones no longer count.
+        Without any, the agent goes with its recommended answers, unless it was given an answer in
+        T3: it's working on that, or its last `turn` is newer than the questions."""
         given = self.give(answers(self.board.comments(card.id)))
         if given:
+            before = self.turns(run["thread"])
             self.t3.send(run["thread"], "The answers, from the card:\n\n" + "\n\n".join(given))
-        elif not busy:
+            run["before"] = before  # Saved with the card's move.
+        elif not busy and turn == run.get("asked"):
             self.t3.send(
                 run["thread"],
                 "The card was moved to Ready without a comment: go with your recommended answers.",
@@ -913,12 +960,16 @@ class Scheduler:
         run["live"] = {"phase": "queued", "at": self.clock().isoformat()}
 
     def waiting(self, card: Card, run: dict, flow: Workflow) -> None:
-        """A card in Approve: watch its merge request. A move to Ready is a no."""
-        if card.state == "ready":
+        """A card in Approve: watch its merge request. A move to Ready is a no, which waits there
+        while t3rig is paused, unless the merge request is merged after all."""
+        held = card.state == "ready"
+        if held and not self.paused():
             self.rebuild(card, run, flow, None)
             return
         request = self.code.merge_request(card_branch(card.id))
         if request is None or self.named(request.iid) != run["mr"]["iid"]:
+            if held:
+                return
             self.finish(card, run, "blocked", "t3rig: its merge request is gone.", "missing")
             return
         if run.pop("closed", None) and request.state != "closed":
@@ -931,7 +982,7 @@ class Scheduler:
             if not run.get("closed"):
                 run["closed"] = True
                 self.save()
-        else:
+        elif not held:
             self.keep_up(card, run, flow, request)
 
     def keep_up(self, card: Card, run: dict, flow: Workflow, request: MergeRequest) -> None:
@@ -950,6 +1001,8 @@ class Scheduler:
         fixed = run.get("fixed", {})  # The commit each reason was last sent back for.
         if request.pipeline == "success" and fixed.pop("pipeline", None):
             self.save()
+        if self.paused():
+            return  # Before a reason counts as tried.
         again = [r for r in reasons if r in fixed and (r == "pipeline" or fixed[r] == request.sha)]
         if again:
             why = "pipeline" if "pipeline" in again else "again"
@@ -1143,15 +1196,18 @@ class Scheduler:
             if children := [str(n) for n in run.get("children", [])]:
                 if any(n not in self.cards and n not in self.closed for n in children):
                     raise TaskError("a child issue is missing or closed, check dependencies")
-                if self.full() or any(
-                    n in self.cards and self.cards[n].state != "done" for n in children
-                ):
+                if self.paused() or self.full() or not self.children_done(run):
                     return
                 del run["children"]
                 run["completed_children"] = children
             self.check(card, run, flow)
         except (TaskError, OSError, UnicodeError) as exc:
             self.block(card, run, exc)
+
+    def children_done(self, run: dict) -> bool:
+        """Whether every card that this one waits for is in Done, or closed."""
+        children = [self.cards.get(str(n)) for n in run.get("children", [])]
+        return all(child is None or child.state == "done" for child in children)
 
     def withdraw(self, card_id: str, run: dict) -> None:
         """Stop work on a card that was closed or moved by someone else."""
@@ -1255,7 +1311,8 @@ class Scheduler:
                 self.out(f"{card.ref} is {card.problem}.")
             if self.stopping.is_set():
                 break
-            if self.queued(card) and (card.id in self.places or not self.full(new=True)):
+            free = card.id in self.places or not self.full(new=True)
+            if self.queued(card) and free and not self.paused():
                 attempt(self.claim, card)
         attempt(self.listen)
         self.notice()

@@ -20,16 +20,18 @@ from fastapi.staticfiles import StaticFiles
 from jinja2 import Environment, PackageLoader
 
 from t3rig import paper
+from t3rig.boards import card_ref
 from t3rig.moves import moves
+from t3rig.pause import pause, read_pause, resume, when
 from t3rig.scheduler import Scheduler, now
-from t3rig.snapshot import needing, snapshot, summary
+from t3rig.snapshot import held, needing, snapshot, summary
 from t3rig.state import load_state, save_state
 from t3rig.threads import T3, T3Code, TaskError
 
 HOST = "127.0.0.1"  # No login, so only reachable from another machine with `--host`.
 ALLOWED_HOSTS = [HOST, "localhost"]
 KEEPALIVE_SECONDS = 15
-FRAGMENTS = ("summary", "board", "log", "badge", "needs", "writing")
+FRAGMENTS = ("pause", "summary", "board", "log", "badge", "needs", "writing")
 MARKS = {"done": "✓", "changes": "↩", "blocked": "!", "waiting": "…", "withdrawn": "×"}
 
 
@@ -73,6 +75,7 @@ class BoardServer:
         self.changed = asyncio.Condition()
         self.templates = Environment(loader=PackageLoader("t3rig", "templates"), autoescape=True)
         self.templates.filters["ago"] = ago
+        self.templates.filters["when"] = when
         self.closing = False
         self.loop: asyncio.AbstractEventLoop | None = None
 
@@ -94,7 +97,7 @@ class BoardServer:
                 self.error = str(error)
             self.board = snapshot(self.scheduler)
         moment = datetime.now().astimezone()
-        if self.is_due(moment):
+        if self.is_due(moment) and not self.scheduler.paused():
             self.tried = moment.date()
             self.start_paper()
 
@@ -102,6 +105,19 @@ class BoardServer:
         """Show the scheduler's cards as they are now, and poll soon. Safe from any thread."""
         with self.lock:
             self.board = snapshot(self.scheduler)
+        self.poll_soon()
+
+    def pause(self) -> None:
+        """Start nothing new. Takes no lock, so it works at once, also during a poll."""
+        pause(self.scheduler.path, "from the board page")
+        self.announce()
+
+    def resume(self) -> None:
+        """Go on, with a poll as soon as none is running. Takes no lock either."""
+        resume(self.scheduler.path)
+        self.poll_soon()
+
+    def poll_soon(self) -> None:
         self.announce()
         if self.loop is not None and self.wake is not None:
             self.loop.call_soon_threadsafe(self.wake.set)
@@ -178,12 +194,24 @@ class BoardServer:
         self.writing = False
         self.announce()
 
+    def shown(self) -> tuple[dict[str, Any], dict[str, str] | None]:
+        """The board as the pages show it, and the pause as it is right now."""
+        paused = read_pause(self.scheduler.path)
+        return held(self.board) if paused else self.board, paused
+
     def fragment(self, name: str) -> str:
         today = date.today().isoformat()
+        board, paused = self.shown()
+        working = [
+            {"ref": card_ref(i), "link": self.scheduler.runs.get(i, {}).get("link")}
+            for i in self.scheduler.working()
+        ]
         return self.templates.get_template(f"_{name}.html").render(
-            board=self.board,
-            summary=summary(self.board),
-            needing=needing(self.board),
+            board=board,
+            paused=paused,
+            working=working,
+            summary=summary(board),
+            needing=needing(board),
             events=list(self.events),
             checked=self.checked,
             error=self.error,
@@ -328,6 +356,16 @@ def create_app(server: BoardServer, host: str = HOST) -> FastAPI:
             raise HTTPException(400, "Give a time such as 07:00") from error
         return {"at": server.every}
 
+    @options.post("/api/pause")
+    def pause_t3rig() -> dict[str, Any]:
+        server.pause()
+        return {"paused": server.shown()[1]}
+
+    @options.post("/api/resume")
+    def resume_t3rig() -> dict[str, Any]:
+        server.resume()
+        return {"paused": server.shown()[1]}
+
     app.include_router(options)
     app.include_router(moves(server, may_change(server)))
 
@@ -339,7 +377,8 @@ def create_app(server: BoardServer, host: str = HOST) -> FastAPI:
 
     @app.get("/api/board")
     def board() -> dict[str, Any]:
-        return server.board | {"checked": server.checked, "error": server.error}
+        board, paused = server.shown()
+        return board | {"checked": server.checked, "error": server.error, "paused": paused}
 
     @app.get("/api/stream")
     def stream(request: Request) -> StreamingResponse:

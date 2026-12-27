@@ -6,6 +6,7 @@
 {% block main %}
 <header class="top">
   <h1>{{ project }}</h1>
+  {% if editable %}<button type="button" class="pause" data-post="/api/pause" title="Agents that are working finish their step, and nothing new starts">Pause</button>{% endif %}
   <div sse-swap="summary" aria-live="polite">{{ summary|safe }}</div>
 </header>
 <div class="board" sse-swap="board">{{ board|safe }}</div>

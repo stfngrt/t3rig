@@ -90,6 +90,11 @@ planning thread
   A T3 thread that settles one topic with the operator and hands the result to the {term}`lead`. It
   creates no cards and changes no code. Not the `plan` {term}`step`, which works on a card.
 
+pause
+  From "Pause" or `t3rig pause` until someone resumes, t3rig starts nothing new. Agents that are working
+  finish their {term}`step`, and merges still {term}`go live`. Not a `waits` task, which waits for other
+  cards.
+
 paper
   The operator's short read on the last 24 hours: what happened, what's stuck and what needs them. A
   front page, with a page for each story. It looks back, while the {term}`board` shows the present.

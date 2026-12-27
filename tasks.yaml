@@ -127,10 +127,11 @@ tasks:
       change that fully solves the issue, test-first. Address any review findings in the
       comments. Don't reopen settled decisions. If the issue rests on something that isn't true,
       stop and say so with T3RIG BLOCKED rather than working around it.
-      The card's level is in the lead's newest "Level:" comment or the spec's summary, and is
-      `change` if neither names one. If the work turns out bigger or riskier than that by the rule
-      under "The level" in docs/agents/lead.md, stop with T3RIG BLOCKED and say which level fits
-      and why. Don't change the label yourself.
+      The card's level is its current `workflow::` label, which `glab issue view <n>` shows.
+      `workflow::build` or no such label counts as `change`. Go by the label even if a "Level:"
+      line says otherwise: the operator can change it without a comment. If the work turns out
+      bigger or riskier than that by the rule under "The level" in docs/agents/lead.md, stop with
+      T3RIG BLOCKED and say which level fits and why. Don't change the label yourself.
       Search the docs for anything your change makes untrue, and correct it: a small card has no
       reviewer.
       If origin/main has moved on since this branch started, bring the branch up to date first.

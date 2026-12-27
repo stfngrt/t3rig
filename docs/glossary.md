@@ -40,6 +40,9 @@ attempt
 worktree
   The card's git worktree on the branch `issue-<id>`, shared by all its steps.
 
+lead
+  The T3 thread the operator talks to. It writes and checks cards; the steps do the work.
+
 paper
   The front page on the last 24 hours, with a page for each story. t3rig keeps one for each day.
 

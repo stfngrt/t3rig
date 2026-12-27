@@ -13,4 +13,5 @@ applies to all of them.
   is in your worktree and checked, with no thread of yours still running.
 - **Read first:** `docs/glossary.md` for the words to use, the decisions in `docs/adr/` that touch
   your work, and `docs/development.md` for the checks to run.
-- **Never** move a card to Ready, merge, publish, or put a private address or token in anything posted.
+- **Never** merge, publish, or move a card to Ready, unless you're the lead
+  (`docs/agents/lead.md`) and it says you may. Never put a private address or token in anything posted.

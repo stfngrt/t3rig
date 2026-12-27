@@ -88,6 +88,14 @@ With `workflow::spec`:
 
 Later steps don't see the comments from before your approval. Everything they need is in the spec.
 
+## A lead
+
+One T3 thread can lead the work: you talk to it, it writes the cards and checks what comes back, and
+the rig builds. Run `t3rig lead` inside that thread, and t3rig messages it whenever a card moves to
+Needs answer or Done. Running it in another thread hands over. What a lead may do by itself is up to
+your instructions, not enforced by t3rig. This repository's are in
+[docs/agents/lead.md](https://gitlab.com/stfngrt/t3rig/-/blob/main/docs/agents/lead.md).
+
 ## The daily paper
 
 The first page of `t3rig run` is a front page on the last 24 hours: what changed, what it means, and

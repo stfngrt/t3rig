@@ -1,6 +1,7 @@
 """Work an issue board with T3 Code agents, one fresh thread per task."""
 
 import argparse
+import os
 import sys
 from collections.abc import Sequence
 from datetime import UTC, datetime
@@ -12,8 +13,8 @@ from t3rig.mcp import ACCESS_LEVELS, login
 from t3rig.page import HOST, serve
 from t3rig.paper import gather, publish
 from t3rig.project import load_project
-from t3rig.scheduler import Scheduler, poll, preview, state_file
-from t3rig.state import single_runner
+from t3rig.scheduler import Scheduler, lead_file, poll, preview, state_file
+from t3rig.state import save_state, single_runner
 from t3rig.t3 import T3Error
 from t3rig.threads import T3Code, TaskError
 
@@ -26,6 +27,7 @@ def build_parser() -> argparse.ArgumentParser:
         ("check", "Validate tasks.yaml. Contacts nothing."),
         ("setup", "Create the board, its columns and the labels that are missing."),
         ("preview", "Show each card's workflow. Reads the board; changes nothing."),
+        ("lead", "Make this T3 thread the lead: t3rig messages it when a card stops or is done."),
         ("paper", "Write today's paper on the last 24 hours. Changes nothing on the board."),
         ("run", "Work Ready cards until Ctrl-C, with a live page of the board."),
     ):
@@ -76,6 +78,12 @@ def _run(args: argparse.Namespace) -> None:
     elif args.command == "preview":
         for line in preview(project, board) or ["No cards in the board's columns."]:
             print(line)
+    elif args.command == "lead":
+        thread = os.environ.get("T3CODE_THREAD_ID")
+        if not thread:
+            raise TaskError("run this inside the T3 thread that should lead")
+        save_state(lead_file(state_file(project)), {"thread": thread})
+        print(f"This thread now leads {project.tracker.repo}")
     elif args.command == "paper":
         t3, path = T3Code(), state_file(project)
         facts = gather(Scheduler(project, board, t3, path), datetime.now().astimezone())

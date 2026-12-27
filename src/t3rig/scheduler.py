@@ -38,6 +38,11 @@ def state_file(project: Project) -> Path:
     return root / "t3rig" / f"tasks-{key}.json"
 
 
+def lead_file(state: Path) -> Path:
+    """Which T3 thread leads the project. It's read each time, so another can take over."""
+    return state.with_suffix(".lead.json")
+
+
 def now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
@@ -238,6 +243,20 @@ class Scheduler:
             del run["target"]
         self.save()
         self.out(f"{card.ref} → {target}")
+        if target in {"blocked", "done"}:
+            self.tell_lead(card, target)
+
+    def tell_lead(self, card: Card, state: str) -> None:
+        """Wake the project's lead, if it has one. The card's own words stay out of the message:
+        anyone may have written them."""
+        lead = load_state(lead_file(self.path)).get("thread")
+        if not lead:
+            return
+        column = self.project.tracker.states[state]
+        try:
+            self.t3.send(lead, f"t3rig: card {card.ref} is now in {column}. {card.url}")
+        except T3Error as error:  # The board has it all, so the work goes on without the lead.
+            self.out(f"Couldn't tell the lead about {card.ref}: {error}")
 
     def block(self, card: Card, run: dict, reason: str) -> None:
         self.record(card.id, run, "blocked", reason)

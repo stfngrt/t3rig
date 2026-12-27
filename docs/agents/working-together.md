@@ -1,6 +1,24 @@
 # How the agents work together
 
 Cards and fresh threads do the work. The lead is the one lasting thread.
+This is how information travels. The thick arrow is how the lead hears what needs it.
+
+```mermaid
+flowchart TD
+    Operator -->|wishes, yes or no| Lead
+    Lead -->|questions, links| Operator
+    t3rig ==>|what needs it, with a link| Lead
+    Lead -->|writes it, answers, moves it to Ready| Card
+    Operator -->|comments, or moves it to Ready| Card
+    t3rig <-->|reads the column, posts replies| Card
+    t3rig <-->|card and instructions out, reply back| Agents
+    Operator -->|answers and permissions, in T3| Agents
+    Agents -->|builder opens it, checks add remarks| MR[Merge request]
+    Operator -->|merges or comments| MR
+    Lead -->|comments, merges on the operator's yes| MR
+    t3rig <-->|reads state and comments, goes live after the merge| MR
+    linkStyle 2 stroke:#e8590c,stroke-width:5px
+```
 
 ## Who does what
 
@@ -10,7 +28,7 @@ Cards and fresh threads do the work. The lead is the one lasting thread.
 | Lead | Creates cards, picks their level, moves approved ones to Ready, answers the steps' questions first and passes the rest on to the operator, checks results, merges when the operator says so. Makes simple changes the operator asked for in small pull requests that it merges itself, as `lead.md` describes | Write any other code, open other merge requests or go live |
 | Planning thread | Settles one topic with the operator and records it on its ticket | Create cards, move them to Ready, or change code |
 | Steps (builder, reviewer, tester) | Work on one card. The builder runs the tests, commits and opens the merge request; the reviewer checks it; on a careful card, the tester then uses the result | Approve or merge |
-| t3rig | Starts the steps for Ready cards in their order, tells the lead what needs it, wakes it regularly, and goes live after the merge | Decide what gets built |
+| t3rig | Starts the steps for Ready cards in their order, wakes the lead regularly, and goes live after the merge | Decide what gets built |
 
 ## Handing over from planning
 

@@ -314,7 +314,8 @@ def test_a_no_goes_back_to_the_builder_with_the_new_comments_only(rig):
     assert "after the comments on it" in rig.board.notes["1"][-1]
 
 
-def test_a_no_whose_builder_cant_start_is_tried_once_per_poll(rig, monkeypatch):
+@pytest.mark.parametrize("said_no", [True, False])
+def test_a_builder_that_cant_start_again_is_tried_once_per_poll(rig, monkeypatch, said_no):
     build(rig)
     tries = []
 
@@ -323,7 +324,10 @@ def test_a_no_whose_builder_cant_start_is_tried_once_per_poll(rig, monkeypatch):
         raise TaskError("no worktree")
 
     monkeypatch.setattr(rig.t3, "launch", launch)
-    rig.board.rows["1"] = replace(rig.board.rows["1"], state="ready")
+    if said_no:
+        rig.board.rows["1"] = replace(rig.board.rows["1"], state="ready")
+    else:
+        rig.board.requests["issue-1"] = replace(rig.board.requests["issue-1"], conflict=True)
     rig.tick()
     assert len(tries) == 1 and rig.board.rows["1"].state == "blocked"
 

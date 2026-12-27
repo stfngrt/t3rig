@@ -382,6 +382,7 @@ class Scheduler:
         self.publish(card, run)
 
     def publish(self, card: Card, run: dict) -> None:
+        card = self.cards[card.id]  # The caller's can be from before a move in this poll.
         target = run["target"]
         talking = run.get("talking")  # The conversation goes on, in the same thread.
         if "spec" in run:

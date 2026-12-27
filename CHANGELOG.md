@@ -69,8 +69,8 @@ the version is 0.x, a minor version can change behaviour.
   `docs/agents/lead.md` and says why on the card. A spec's summary names the level for its build,
   and the builder stops if the work turns out bigger or riskier than its level.
 - **A card whose go-live works on the second try is finished.** t3rig used to start it again right after
-  closing it. A card sent back from Approve whose builder can't start is also no longer tried twice in
-  one poll.
+  closing it. A card that goes back from Approve and whose builder can't start is now tried once in that
+  poll, not twice, and ends in Needs answer only. It could be left with the label In progress too.
 - **The lead hears why** a card is in Needs answer, in t3rig's own words.
 - On GitLab, cards are taken in board order, agents don't see internal notes, and replies can't run
   quick actions.

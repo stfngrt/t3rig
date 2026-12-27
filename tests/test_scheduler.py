@@ -46,6 +46,8 @@ class FakeBoard:
     def move(self, card, state):
         if self.fail:
             raise TrackerError("offline")
+        # A real board removes the label of the column that `card` says it's in, and no other.
+        assert card.state == self.rows[card.id].state, "the card would end in two columns"
         self.rows[card.id] = replace(card, state=state)
 
     def update(self, card, body=None, add=None, remove=None):

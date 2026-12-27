@@ -1,4 +1,4 @@
-// The paper's options. Changes carry a header that other websites can't send here.
+// The side list and the paper's options. Changes carry a header that other websites can't send here.
 
 const post = (path, body = {}) =>
   fetch(path, {
@@ -27,4 +27,14 @@ document.addEventListener("htmx:sseBeforeMessage", (event) => {
   const written = (html) => html.match(/data-written="([^"]*)"/)?.[1];
   const [before, after] = [written(event.target.innerHTML), written(event.detail.data)];
   if (after && after !== before && location.pathname === "/") location.reload();
+});
+
+// "/" goes to the search, as in the box's hint.
+document.addEventListener("keydown", (event) => {
+  const typing = event.target.closest("input, select, textarea");
+  if (event.key !== "/" || typing || event.ctrlKey || event.metaKey || event.altKey) return;
+  const search = document.querySelector(".find input");
+  if (!search) return;
+  event.preventDefault();
+  search.focus();
 });

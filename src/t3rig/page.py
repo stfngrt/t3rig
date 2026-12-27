@@ -29,7 +29,6 @@ HOST = "127.0.0.1"  # No login, so only reachable from another machine with `--h
 ALLOWED_HOSTS = [HOST, "localhost"]
 KEEPALIVE_SECONDS = 15
 FRAGMENTS = ("summary", "board", "log", "badge", "needs", "writing")
-RECENT = 7  # Papers in the side list. The archive has them all.
 MARKS = {"done": "✓", "changes": "↩", "blocked": "!", "waiting": "…", "withdrawn": "×"}
 
 
@@ -196,7 +195,7 @@ class BoardServer:
         return self.templates.get_template(f"{template or here}.html").render(
             fragments
             | {"here": here, "project": project, "name": project.rpartition("/")[2]}
-            | {"editable": self.editable, "marks": MARKS}
+            | {"editable": self.editable, "marks": MARKS, "every": self.every}
             | values
         )
 
@@ -212,12 +211,10 @@ class BoardServer:
                 return None
             values = paper.view(edition, day, days, today)
             values["story"] = values["stories"][place - 1] if place else None
-        recent = days[:RECENT] if day in days[:RECENT] or not day else [*days[:RECENT], day]
         return self.page(
             "paper",
-            **{"when": "No paper yet", "place": place, "every": self.every} | values,
-            recent=paper.headlines(path, recent),
-            papers=len(days),
+            **{"when": "No paper yet", "place": place} | values,
+            tree=paper.tree(path, day, today),
             today=today.isoformat(),
         )
 
@@ -228,7 +225,10 @@ class BoardServer:
         for entry in paper.headlines(path, found):
             month = f"{date.fromisoformat(entry['day']):%B %Y}"
             months.setdefault(month, []).append(entry)
-        return self.page("archive", q=q, months=list(months.items()))
+        today = date.today()
+        tree = paper.tree(path, None, today)
+        values = {"q": q, "tree": tree, "today": today.isoformat()}
+        return self.page("archive", **values, months=list(months.items()))
 
     async def stream(self, disconnected: Callable[[], Awaitable[bool]]) -> AsyncIterator[str]:
         """Server-sent events: each fragment that changed, and a keepalive when nothing did."""

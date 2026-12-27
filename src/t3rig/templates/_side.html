@@ -1,0 +1,59 @@
+{% macro glyph(name) %}<svg viewBox="0 0 24 24" aria-hidden="true">
+  {%- if name == "folder" %}<path d="M3.500 6h6l2 2.500h9V19h-17z"/>
+  {%- elif name == "front" %}<path d="M4 11l8-7 8 7v9h-5.500v-6h-5v6H4z"/>
+  {%- elif name == "change" %}<path d="M3 12h5.500M15.500 12H21M12 8.500a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7z"/>
+  {%- elif name == "find" %}<path d="M10.500 4a6.500 6.500 0 1 0 0 13 6.500 6.500 0 0 0 0-13zM15.500 15.500L20 20"/>
+  {%- else %}<path d="M5 4.500h14v15H5zM8.500 9h7M8.500 13h4.500"/>{% endif -%}
+</svg>{% endmacro %}
+
+{% macro front(entry) %}
+<li><a class="row" href="/paper/{{ entry.day }}"{% if entry.day == day and not place %} aria-current="page"{% endif %}>{{ glyph("front") }}<span>Front page</span></a></li>
+{% endmacro %}
+
+{% macro row(entry, item) %}
+<li><a class="row" href="/paper/{{ entry.day }}/{{ item.place }}" title="{{ item.headline }}"{% if entry.day == day and item.place == place %} aria-current="page"{% endif %}>
+  {{ glyph("change" if item.source == "change" else "card") }}<span>{{ item.headline }}</span><small>{{ item.source }}</small></a></li>
+{% endmacro %}
+
+{% macro folder(entry) %}
+<details{% if entry.day == day %} open{% endif %}>
+  <summary class="row">{{ glyph("folder") }}<span>{{ entry.name }}</span></summary>
+  <ul>{{ front(entry) }}{% for items in entry.topics.values() %}{% for item in items %}{{ row(entry, item) }}{% endfor %}{% endfor %}</ul>
+</details>
+{% endmacro %}
+
+<aside class="side" aria-label="Papers">
+  <form class="find" action="/archive">
+    {{ glyph("find") }}<input type="search" name="q" value="{{ q or '' }}" placeholder="Search every paper" aria-label="Search every paper"><kbd>/</kbd>
+  </form>
+  {% for entry in tree.newest %}
+  <h2>{{ entry.name }}{% if entry.day == today %} · today{% endif %}</h2>
+  <ul>{{ front(entry) }}</ul>
+  {% for topic, items in entry.topics.items() %}
+  <details open>
+    <summary class="row">{{ glyph("folder") }}<span>{{ topic }}</span><small>{{ items|length }}</small></summary>
+    <ul>{% for item in items %}{{ row(entry, item) }}{% endfor %}</ul>
+  </details>
+  {% endfor %}
+  {% endfor %}
+  {% if tree.week or tree.last_week %}
+  <h2>Earlier</h2>
+  {% for entry in tree.week %}{{ folder(entry) }}{% endfor %}
+  {% if tree.last_week %}
+  <details{% if day in tree.last_week|map(attribute="day") %} open{% endif %}>
+    <summary class="row">{{ glyph("folder") }}<span>Last week</span><small>{{ tree.last_week|length }}</small></summary>
+    <div class="inside">{% for entry in tree.last_week %}{{ folder(entry) }}{% endfor %}</div>
+  </details>
+  {% endif %}
+  {% endif %}
+  <section class="options">
+    <div sse-swap="writing">{{ writing|safe }}</div>
+    {% if editable %}
+    <form data-schedule>
+      <label><input type="checkbox" name="on"{% if every %} checked{% endif %}> Write it every day at</label>
+      <input type="time" name="at" value="{{ every or '07:00' }}" required aria-label="Time">
+      <output></output>
+    </form>
+    {% elif every %}<p>Written every day at {{ every }}</p>{% endif %}
+  </section>
+</aside>

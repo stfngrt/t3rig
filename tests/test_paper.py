@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from t3rig.boards import Card
 from t3rig.page import BoardServer, create_app
-from t3rig.paper import BRANCH, editions, folder, gather, publish, read_edition
+from t3rig.paper import BRANCH, editions, folder, gather, publish, read_edition, tree
 from t3rig.project import load_project
 from t3rig.scheduler import Scheduler
 from t3rig.threads import MemoryT3, TaskError
@@ -147,10 +147,24 @@ def test_the_archive_lists_and_searches_every_paper(desk, client):
     older.write_text(read_text(desk).replace("Newest", "Zürich opens"))
     page = client.get("/archive").text
     assert "Newest" in page and "Zürich opens" in page and "January 2025" in page
-    found = client.get("/archive", params={"q": "zÜrich"}).text
+    found = client.get("/archive", params={"q": "zÜrich"}).text.partition("<main>")[2]
     assert "Zürich opens" in found and "Newest" not in found
-    assert "No paper mentions" in client.get("/archive", params={"q": "nothing"}).text
+    assert "No paper does" in client.get("/archive", params={"q": "nothing"}).text
     assert "No. 1<" in client.get("/paper/2025-01-02").text
+
+
+def test_the_side_list_groups_papers_by_age(desk):
+    finished(desk, "9", 2)
+    write(desk, words(story("A", kicker="Specs"), story("B"), story("C", kicker="Specs")))
+    days = [(NOW - timedelta(days=n)).date().isoformat() for n in (0, 3, 9, 40)]
+    for day in days[1:]:
+        (folder(desk.path) / f"{day}.json").write_text(read_text(desk))
+    groups = tree(desk.path, None, NOW.date())
+    shown = {name: [entry["day"] for entry in entries] for name, entries in groups.items()}
+    assert shown == {"newest": [days[0]], "week": [days[1]], "last_week": [days[2]]}
+    specs = groups["newest"][0]["topics"]["Specs"]
+    assert [(item["headline"], item["place"]) for item in specs] == [("A", 1), ("C", 3)]
+    assert days[3] in [entry["day"] for entry in tree(desk.path, days[3], NOW.date())["week"]]
 
 
 def read_text(desk):

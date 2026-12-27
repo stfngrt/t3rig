@@ -1,32 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ story.headline if story else when ~ " at " ~ name }}{% endblock %}
 
-{% block side %}
-<aside class="side" aria-label="Papers">
-  {% for paper in recent %}
-  <details{% if paper.day == day %} open{% endif %}>
-    <summary>{{ paper.name }}{% if paper.day == today %} · today{% endif %}</summary>
-    <ul>
-      <li><a href="/paper/{{ paper.day }}"{% if paper.day == day and not story %} aria-current="page"{% endif %}>Front page</a></li>
-      {% for item in paper.stories %}
-      <li><a href="/paper/{{ paper.day }}/{{ loop.index }}"{% if paper.day == day and loop.index == place %} aria-current="page"{% endif %}>{{ item.headline }}</a></li>
-      {% endfor %}
-    </ul>
-  </details>
-  {% endfor %}
-  {% if papers > recent|length %}<p><a href="/archive">All {{ papers }} papers</a></p>{% endif %}
-  <section class="options">
-    <div sse-swap="writing">{{ writing|safe }}</div>
-    {% if editable %}
-    <form data-schedule>
-      <label><input type="checkbox" name="on"{% if every %} checked{% endif %}> Write it every day at</label>
-      <input type="time" name="at" value="{{ every or '07:00' }}" required aria-label="Time">
-      <output></output>
-    </form>
-    {% elif every %}<p>Written every day at {{ every }}</p>{% endif %}
-  </section>
-</aside>
-{% endblock %}
+{% block side %}{% include "_side.html" %}{% endblock %}
 
 {% macro teaser(item, place, level) %}
 <p class="kicker tone-{{ topics.index(item.kicker) % 4 }}">{{ item.kicker }}</p>

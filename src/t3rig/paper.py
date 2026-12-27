@@ -81,6 +81,32 @@ def headlines(state: Path, days: list[str]) -> list[dict[str, Any]]:
     ]
 
 
+def tree(state: Path, day: str | None, today: date) -> dict[str, list[dict[str, Any]]]:
+    """The papers for the side list: the newest, this week's, last week's, and an older one that's
+    being read. The archive has the rest."""
+    groups: dict[str, list[str]] = {"newest": [], "week": [], "last_week": []}
+    for index, each in enumerate(editions(state)):
+        age = (today - date.fromisoformat(each)).days
+        if index == 0:
+            groups["newest"].append(each)
+        elif age < 7 or (age >= 14 and each == day):
+            groups["week"].append(each)
+        elif age < 14:
+            groups["last_week"].append(each)
+    return {name: [by_topic(e) for e in headlines(state, days)] for name, days in groups.items()}
+
+
+def by_topic(entry: dict[str, Any]) -> dict[str, Any]:
+    """The same paper, its stories in folders by topic. Each keeps its place in the paper."""
+    topics: dict[str, list[dict[str, Any]]] = {}
+    for place, story in enumerate(entry["stories"], 1):
+        first = story["about"][0]
+        source = first if first.startswith("#") else "change"
+        item = {"place": place, "headline": story["headline"], "source": source}
+        topics.setdefault(story["kicker"], []).append(item)
+    return entry | {"topics": topics}
+
+
 def stories(edition: dict[str, Any]) -> list[dict[str, Any]]:
     return (edition.get("words") or {}).get("stories", [])
 

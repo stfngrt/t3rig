@@ -14,7 +14,7 @@ from t3rig.snapshot import snapshot
 from t3rig.state import save_state
 from t3rig.t3 import T3Error
 
-LEAD = ("lead", "t3rig: card #1 is now in Needs answer. url")
+LEAD = ("lead", "t3rig: card #1 is now in Needs answer: its agent asks questions. url")
 
 
 @pytest.fixture

@@ -19,6 +19,7 @@ STATE_COLORS = {
     "running": "#c17d10",
     "review": "#7b58cf",
     "blocked": "#dd2b0e",
+    "approve": "#2f6f9f",
     "done": "#108548",
 }
 SELECTOR_COLOR = "#737278"
@@ -72,6 +73,33 @@ class Board(Protocol):
     def setup(self, selectors: list[str]) -> list[str]:
         """Create what's missing for these selector labels and the columns. Says what it made."""
         ...
+
+
+@dataclass(frozen=True)
+class MergeRequest:
+    """The newest merge request from a card's branch, as far as t3rig needs it."""
+
+    iid: str
+    url: str
+    state: str  # "opened", "merged" or "closed".
+    sha: str  # Its newest commit.
+    behind: bool = False  # The default branch moved on, so it can't be merged as it is.
+    conflict: bool = False
+    pipeline: str | None = None  # Its newest pipeline's status, such as "running" or "failed".
+
+
+class Merging(Protocol):
+    """What a board that has merge requests can do as well. Only GitLab, for now."""
+
+    def merge_request(self, branch: str) -> MergeRequest | None:
+        """The newest merge request from this branch, in any state, or None."""
+        ...
+
+    def merge_request_notes(self, iid: str) -> list[tuple[int, str]]:
+        """Its comments, oldest first, with their ids. Not GitLab's own system notes."""
+        ...
+
+    def close(self, card: Card) -> None: ...
 
 
 @dataclass(frozen=True)
@@ -169,6 +197,47 @@ class GitLab(Forge):
             body = row.get("description") or ""
             cards.append(Card(card_id, row["title"], body, row["web_url"], labels, state))
         return cards
+
+    def merge_request(self, branch: str) -> MergeRequest | None:
+        rows = run_json(
+            [
+                *self.cli,
+                f"{self.base}/merge_requests?source_branch={quote(branch, safe='')}"
+                "&state=all&order_by=created_at&sort=desc&per_page=1",
+            ]
+        )
+        if not isinstance(rows, list):
+            raise TrackerError("expected a list of merge requests")
+        if not rows:
+            return None
+        row = run_json(
+            [
+                *self.cli,
+                f"{self.base}/merge_requests/{rows[0]['iid']}?with_merge_status_recheck=true",
+            ]
+        )
+        status = row.get("detailed_merge_status") or ""
+        return MergeRequest(
+            str(row["iid"]),
+            row["web_url"],
+            row["state"],
+            row.get("sha") or "",
+            behind=status == "need_rebase",  # Only where merges must fast-forward.
+            conflict=bool(row.get("has_conflicts")) or status == "conflict",
+            pipeline=(row.get("head_pipeline") or {}).get("status"),
+        )
+
+    def merge_request_notes(self, iid: str) -> list[tuple[int, str]]:
+        return [
+            (note["id"], note["body"])
+            for note in self.pages(f"/merge_requests/{iid}/notes?order_by=created_at&sort=asc")
+            if not (note.get("system") or note.get("internal") or note.get("confidential"))
+        ]
+
+    def close(self, card: Card) -> None:
+        run_json(
+            [*self.cli, f"{self.base}/issues/{card.id}", "-X", "PUT", "-f", "state_event=close"]
+        )
 
     def comments(self, card_id: str) -> list[str]:
         # Internal notes stay out: the agent's reply is posted where everyone can read it.

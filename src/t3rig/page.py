@@ -121,6 +121,12 @@ class BoardServer:
         self.closing = True
         self.announce()
 
+    def stop(self) -> None:
+        """t3rig was told to stop: end the streams, and don't let a poll hold it up by going live.
+        Safe from a signal handler."""
+        self.scheduler.stopping.set()
+        self.close_streams()
+
     async def run(self) -> None:
         self.wake = asyncio.Event()
         while True:
@@ -363,7 +369,7 @@ def listen(host: str, port: int) -> socket.socket:
 
 
 class _Uvicorn(uvicorn.Server):
-    """Ends the event streams on Ctrl-C; otherwise an open page keeps the server waiting."""
+    """Calls `on_exit` on Ctrl-C or SIGTERM, before the server waits for open pages and the poll."""
 
     def __init__(self, config: uvicorn.Config, on_exit: Callable[[], None]) -> None:
         super().__init__(config)
@@ -383,4 +389,4 @@ def serve(scheduler: Scheduler, interval: float, host: str, port: int) -> None:
         if host != HOST:
             print("Anyone who can reach this address can read the pages; they have no login.")
         config = uvicorn.Config(create_app(server, host), log_level="warning")
-        _Uvicorn(config, server.close_streams).run(sockets=[sock])
+        _Uvicorn(config, server.stop).run(sockets=[sock])

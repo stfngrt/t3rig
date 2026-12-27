@@ -32,5 +32,11 @@ they still arrive.
 - Modes make an agent ask before acting. They don't isolate it: an agent that may run shell commands
   could use your `t3` or `glab` login.
 - "Do not edit files" in a check's instructions is guidance, not a read-only filesystem.
+- With `merge_requests`, the prompt lets steps commit, push the card's branch and open its merge
+  request, and forbids merging, approving, closing the card and pushing anywhere else. That's
+  guidance too: they use your `git` and `glab` logins, which can do all of it. Protect the default
+  branch in GitLab, and require a passed pipeline to merge.
+- `go_live` commands run in the project's main folder under your account, without a sandbox, after
+  every merge. Whoever can merge decides what they run.
 - Anyone who can move a card to Ready can start agent work, and anyone who can comment on a card can
   put text in front of its agent. On a public project, check a card's comments before approving it.

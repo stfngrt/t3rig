@@ -44,13 +44,16 @@ project.
 | `running` | `in-progress` | t3rig, while a step works |
 | `review` | `in-review` | t3rig, while a {term}`check` runs |
 | `blocked` | `needs-answer` | t3rig, when it needs you. Answer in a comment and move the card to Ready |
-| `done` | `done` | t3rig, after the last step |
+| `approve` | `approve` | t3rig, when its work waits at its merge request. Only with `merge_requests` |
+| `done` | `done` | t3rig, after the last step, or once the merge is live |
 
 Name the columns to suit you under `tracker.states`. Cards are taken from the top of the Ready
 column. Moving a card out of its column, or closing the issue, stops the work on it.
 
-t3rig never closes issues, merges, commits or deletes worktrees. Done means every step finished: the
-changes are in the card's {term}`worktree` for you to look at (`git worktree list`).
+t3rig never merges, commits or pushes. Without `merge_requests`, it never closes issues or deletes
+worktrees either: Done means every step finished, and the changes are in the card's
+{term}`worktree` for you to look at (`git worktree list`). With it, see
+[merge requests](#merge-requests).
 
 Every thread gets the `AGENTS.md` from the project's folder, if there is one. Put what applies to all
 work there, such as this project's rule to use T3 threads in worktrees and no subagents.
@@ -71,8 +74,8 @@ sizes of work to copy from:
 
 | Label | For | Steps |
 |---|---|---|
-| none | Small or already clear work | implement → review |
-| `workflow::spec` | A rough idea | spec → challenge, your approval, then implement → review |
+| none | Small or already clear work | ready-check → implement → review |
+| `workflow::spec` | A rough idea | spec → challenge, your approval, then `workflow::build`: implement → review |
 | `workflow::plan` | A goal too big for one card | Splits it into child cards that you approve one by one |
 
 With `workflow::spec`:
@@ -83,20 +86,36 @@ With `workflow::spec`:
    Ready. Moving it to Ready without a comment accepts the recommended answers. Rounds go on until
    it has agreed with you how the result will be tested, and written the spec.
 2. The spec replaces the card's description, with your original text kept word for word at the end.
+   It starts with `## Summary`: at most five sentences on what you get, what you don't, and what was
+   decided for you.
 3. **challenge** sees only the description, as a builder will, and sends the spec back if a builder
-   would have to guess.
-4. The card waits in Needs answer with its label changed to `workflow::change`. Read the description
+   would have to guess, or if the summary doesn't match the rest.
+4. The card waits in Needs answer with its label changed to `workflow::build`. Read the description
    and move the card to Ready to approve it. For changes, say what in a comment and swap the label
    back first.
 
 Later steps don't see the comments from before your approval. Everything they need is in the spec.
+
+Work without a spec starts with **ready-check**, a `talks` task. It checks only that the card says
+why it exists and what you asked for in your own words, that a builder wouldn't have to guess
+something that changes the result, and that nothing in it is untrue. What the code or the docs
+answer, it adds itself. What only you can decide, it asks, with a recommended answer. Its last reply
+repeats your answers, because the builder can't see what was said in T3. `workflow::build` skips it,
+since challenge has checked those cards already.
+
+t3rig runs no tests or other commands itself. What to run is in the project's docs, here
+{doc}`development`, and **implement**'s instructions tell the builder to run all of it, and to fix
+and repeat until everything passes, before it hands over. **review** also
+searches the docs for anything the change makes untrue, reports tests or check settings that were
+removed or loosened without the card asking for it, and compares the result with your own words.
 
 ## A lead
 
 One T3 thread can lead the work: you talk to it, it writes the cards and checks what comes back, and
 the rig builds. Run `t3rig lead` inside that thread, and t3rig messages it when:
 
-- its work on a card stops in Needs answer or Done, and for each {term}`question round`;
+- its work on a card stops in Needs answer, Approve or Done, and for each {term}`question round`;
+- a card's merge request was closed without merging;
 - a card's thread waits for a person in T3, for a permission or an answer;
 - a card is in progress or in review, but t3rig has no run for it;
 - its polls have failed for 10 minutes in a row, and again once a poll works.
@@ -104,7 +123,12 @@ the rig builds. Run `t3rig lead` inside that thread, and t3rig messages it when:
 It sends nothing when a person moves a card, or when a card goes to Needs answer because it has two
 workflow labels. Each of the last three is sent once, also across a restart, and again only if it
 stops and comes back. One that can't be sent, or that holds before a lead registers, is tried at the
-next poll. The messages hold only t3rig's own words, with the card's reference and links. Running
+next poll. A message about Needs answer says which it is: questions to answer, a spec to approve,
+the agent is blocked, the round limit was reached, the merge request is missing or incomplete, a
+waiting merge request still can't be merged after a fix, going live didn't finish, or something
+went wrong. One about Approve links to the merge request. The
+messages hold only t3rig's own words, with the card's reference and links: no text from a card, an
+agent or an error. Running
 `t3rig lead` in another thread hands over. What a lead may do by itself is up to
 your instructions, not enforced by t3rig. This repository's are in
 [docs/agents/lead.md](https://gitlab.com/stfngrt/t3rig/-/blob/main/docs/agents/lead.md).
@@ -145,9 +169,87 @@ Each entry in `tasks` takes:
 | `waits: true` | Lets it pause until other cards are done |
 | `talks: true` | A reply without an ending line is a {term}`question round`: see below |
 
+At the top level, `merge_requests: true` makes finished work wait at its merge request (GitLab only,
+and with worktrees), and `go_live` takes `run`, the command that brings a merged change into use, and
+`check`, one that says whether it worked. `go_live` needs `merge_requests`. See below.
+
 A workflow has `steps`, and `max_review_rounds` (default 2): how often its checks may be run before a
 card that still needs changes is blocked. With `then`, a finished card isn't Done: it waits for your
 approval, labelled for the workflow named there.
+
+(merge-requests)=
+## Merge requests
+
+With `merge_requests: true`, a card's work waits at its merge request for you, and isn't done until
+it's merged and live. The steps do the git work: tell them in their instructions, as this
+repository's `implement` does, to commit, push the branch `issue-<n>`, open its merge request or
+update the one there is, and fix what fails in its pipeline. Their prompt then allows that, and still
+forbids merging, approving, closing the card and pushing anywhere else. Don't use `Closes #<n>`:
+t3rig closes the card itself, at the end.
+
+When the last step has passed, t3rig looks at the card's worktree and the newest merge request from
+its branch:
+
+| What it finds | Where the card goes |
+|---|---|
+| An open merge request with everything committed in it | Approve, with a link to the merge request. It takes no place in `max_parallel` |
+| Changes on the branch or in the worktree, but no open merge request | Needs answer |
+| Work in the worktree that isn't in the merge request: uncommitted, or not pushed | Needs answer, since you'd approve something incomplete |
+| A merge request you merged already, with everything committed in it | Straight on to going live |
+| Work in the worktree that a merged merge request doesn't have | Needs answer. Nothing goes live for it yet |
+| No changes at all | Done, as without merge requests |
+
+**Merging it is your yes.** t3rig sees the merge at its next poll, goes live, then moves the card to
+Done and closes it. If a request to GitLab fails, it's tried again at the next poll. t3rig never
+merges. If the merge request is closed without merging, the lead is told
+once, and the card stays in Approve.
+
+**A no goes back to the builder:** comment on the merge request and move the card from Approve to
+Ready. The {term}`builder`'s step starts again, without the steps before it and with a fresh set of
+rounds, and gets the merge request's comments made since it was last started. It gets those at every
+start, also one that isn't your no, so none is lost. Its
+instructions say to update the same merge request and resolve the threads it dealt with. Then the
+checks run again, and the card is back in Approve.
+
+**Waiting merge requests are kept mergeable.** If the default branch moved on, there's a conflict or
+its pipeline failed, the builder starts again with that reason, once, and the card comes back to
+Approve with a note on why. A pipeline that's still running is no reason. If the pipeline fails again
+after the builder was started for it, or the same reason holds for the same commit after a fix, the
+card goes to Needs answer instead. A passed pipeline starts that count again. Another reason in
+between doesn't.
+
+Both kinds of restart count towards `max_parallel`: the card stays in Approve, or in Ready after your
+no, until there's a place.
+
+### Going live
+
+With `go_live`, after a merge t3rig brings the project's {term}`main folder` up to date, by fetching
+and fast-forwarding its default branch, and runs `go_live.run` there, then `go_live.check` if there is
+one. Both run under your account, without a sandbox, one card at a time, in the order the merges were
+seen, for up to 30 minutes each. They get the card's id in `T3RIG_CARD`, the main folder's commits
+before the first try and after the update in `T3RIG_BEFORE` and `T3RIG_AFTER`, and t3rig's state file in `T3RIG_STATE`.
+Without `go_live`, the merge is the end.
+
+- **If the main folder has changes, or isn't on the default branch,** t3rig stops before touching it
+  and says so on the card. It never overwrites or sets anything aside.
+- **If going live fails,** the card goes to Needs answer, with the end of the command's output, and
+  the lead is told. Nothing else goes live: later merged cards wait in Approve. Moving that card to
+  Ready tries again with the newest version. Merging stays possible, because t3rig can't block
+  GitLab's button.
+- **If t3rig stops halfway,** it carries on at the same point and never runs the command twice by
+  itself. Stopping t3rig also stops a go-live command that's running, and that doesn't count as a
+  failure. If it was stopped while `go_live.run` ran, the next start runs the check command, or without
+  one asks in Needs answer. If it was stopped during the check, the next start runs the check again.
+- **Afterwards** it removes the card's worktree, but only if nothing uncommitted is in it, and says on
+  the card if it kept it.
+
+For a project that runs t3rig itself, as this one does, the go-live command can't restart the
+service it runs in and see what happens. `python -m t3rig.update start --service <name>` starts a
+helper in a systemd user unit of its own, which restarts that service and waits up to a minute for
+one successful poll by the new version: one that handled every card without an error. If none comes,
+or the restart itself fails, it brings back the previous version in the main
+folder, restarts that and tells the lead. The change stays merged. `python -m t3rig.update status`,
+as the check command, then says which it was, so going live stops as for any other failure.
 
 ## How a step ends
 
@@ -207,7 +309,9 @@ board. `--no-page` leaves them out.
 `~/.local/state/t3rig` (or under `$XDG_STATE_HOME`) has a file of running work per project, and a
 `.history.jsonl` with one line per finished step: card, task, round, times, result, reply and thread
 link. If the running-work file is lost, cards in progress are left alone until you check them and
-move them back to Ready.
+move them back to Ready. Each poll that handles its cards without an error writes its time to a `.poll.json`, and the
+update helper writes its decision to an `.update.json`. t3rig ignores what it doesn't know in these
+files, so an older version can read what a newer one wrote.
 
 ## Use GitHub instead
 

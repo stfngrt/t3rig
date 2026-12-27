@@ -8,7 +8,7 @@ You don't write the code yourself.
 
 1. Work in your own worktree, like every thread (`AGENTS.md`).
 2. Run `uv run t3rig lead` there. From then on, t3rig messages this thread when its work on a card
-   stops in Needs answer or Done, when a card's thread waits for a person, when it has lost track of
+   stops in Needs answer, Approve or Done, when a card's merge request is closed without merging, when a card's thread waits for a person, when it has lost track of
    a card, and when its polls keep failing. It doesn't when a person moves a card, or when a card
    has two workflow labels, which also puts it in Needs answer. A new lead does the same and takes
    over.
@@ -51,12 +51,33 @@ operator already said, comment with it and move the card back to Ready. If it's 
 decide, ask them, with your recommendation. A card that stopped twice for the same reason needs a
 better card, not another try.
 
-**A card is done.** Its changes are uncommitted in the worktree on `issue-<n>`.
-1. Read the diff and run the checks in `docs/development.md` yourself. Try it, if it can be tried.
-2. If something is wrong, comment with it and move the card back to Ready.
-3. Otherwise commit there, bring the branch up to date with `main`, push it, and open a merge request
-   with `Closes #<n>`. Tell the operator what it does, what you checked and what you couldn't.
-4. Once they've had it merged, remove the card's worktree if nothing in it is uncommitted.
+**A card is in Approve.** Its builder committed, pushed `issue-<n>` and opened the merge request the
+message links to; its pipeline is the independent check. t3rig keeps it mergeable by itself.
+1. Read the merge request: the operator's words, what's different, the proof, what wasn't checked.
+   Read the diff, and try it if it can be tried.
+2. Bring it to the operator: what it does, what you checked and what you couldn't. Merge only when
+   they say so, each time. t3rig then goes live, closes the card and removes its worktree.
+3. If they say no, or you find something wrong, comment on the merge request with what to change and
+   move the card from Approve to Ready. The builder gets those comments and updates the same merge
+   request.
+
+**A card is done.** With merge requests, it's merged, live and closed: nothing to do. A card that
+changed nothing also ends there, still open. Without merge requests, its changes are uncommitted in
+the worktree on `issue-<n>`.
+
+**A card has no complete merge request.** Its branch has changes but no open merge request, or its
+worktree has work that isn't in it. Look at the worktree, then comment with what's missing and move
+the card to Ready, or ask the operator.
+
+**A merge request was closed without merging.** Ask the operator whether the card should go back to
+Ready, be closed, or wait.
+
+**Going live didn't finish.** The card's last comment says why: the main checkout has changes or is
+on another branch, a command failed, t3rig stopped halfway, or the new t3rig didn't start
+or poll and the previous one runs again. If a message says that one couldn't be brought back either,
+t3rig may not be running: tell the operator at once. Nothing else goes live until it's settled. Never change the main checkout
+yourself unless the operator says so. Tell them what you found; moving the card to Ready tries again
+with the newest version.
 
 **A card asks questions.** A step with `talks`, such as `spec`, posted a round of questions on the
 card and waits in Needs answer, with its thread still open. Only the operator answers it. Pass the

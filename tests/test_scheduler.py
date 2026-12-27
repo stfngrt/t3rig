@@ -31,6 +31,9 @@ class FakeBoard:
     def comment(self, card_id, body):
         self.notes.setdefault(card_id, []).append(body)
 
+    def merge_request(self, branch):
+        return None
+
     def move(self, card, state):
         if self.fail:
             raise TrackerError("offline")
@@ -364,7 +367,7 @@ def test_an_idea_becomes_an_approved_spec(speccing):
     speccing.tick()
     reply(speccing, "clear\nT3RIG DONE")
     card = board.rows["1"]
-    assert card.state == "blocked" and card.labels == {"workflow::change"}
+    assert card.state == "blocked" and card.labels == {"workflow::build"}
     assert "Your approval is needed" in board.notes["1"][-1] and not speccing.runs
 
     board.comment("1", "ship it")
@@ -385,7 +388,7 @@ def test_a_handover_survives_a_failed_move(speccing):
     board.fail = False
     again = Scheduler(speccing.project, board, speccing.t3, speccing.path)
     again.tick()
-    assert board.rows["1"].state == "blocked" and board.rows["1"].labels == {"workflow::change"}
+    assert board.rows["1"].state == "blocked" and board.rows["1"].labels == {"workflow::build"}
     assert not again.runs
 
 
@@ -402,7 +405,10 @@ def test_the_lead_hears_when_a_card_stops(runner):
     runner.tick()
     assert all(thread != "lead" for thread, _ in runner.t3.sent)
     reply(runner, "Which one?\nT3RIG BLOCKED")
-    assert runner.t3.sent[-1] == ("lead", "t3rig: card #1 is now in Needs answer. url")
+    assert runner.t3.sent[-1] == (
+        "lead",
+        "t3rig: card #1 is now in Needs answer: its agent is blocked. url",
+    )
 
 
 def test_a_missing_lead_holds_nothing_up(runner):
@@ -709,3 +715,17 @@ def test_one_failing_card_counts_as_a_failing_poll(led):
     assert to_lead(led) == [
         "t3rig: its polls have failed for 10 minutes. See the board page and t3rig's log."
     ]
+
+
+def test_this_repository_asks_before_building_and_skips_it_after_a_spec(monkeypatch, capsys):
+    own = load_project(Path("tasks.yaml"))
+    assert own.workflows["change"].steps == ("ready-check", "implement", "review")
+    assert own.workflows["build"].steps == ("implement", "review")
+    assert own.workflows["spec"].then == "build" and own.tasks["ready-check"].talks
+    board = FakeBoard()
+    board.rows["2"] = replace(board.rows["1"], id="2", labels=frozenset({"workflow::build"}))
+    monkeypatch.setitem(ADAPTERS, "gitlab", lambda config: board)
+    assert main(["preview"]) == 0
+    out = capsys.readouterr().out
+    assert "#1 [Ready] Title: workflow::change (ready-check → implement → review)" in out
+    assert "#2 [Ready] Title: workflow::build (implement → review)" in out

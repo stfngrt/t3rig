@@ -20,7 +20,7 @@
         {% endfor %}
       </ol>
       {% endif %}
-      {% if card.need %}<p class="note">{{ card.need }}</p>
+      {% if card.need %}<p class="note">{{ card.need }}{% if card.merge_request %}: <a href="{{ card.merge_request }}" draggable="false">open the merge request</a>{% endif %}</p>
       {% elif card.waiting_for %}<p class="note">Waiting for {{ card.waiting_for|join(", ") }}</p>
       {% endif %}
       {% if card.reason %}

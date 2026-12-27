@@ -1,0 +1,197 @@
+"""The helper that lets t3rig go live with a new version of itself.
+
+t3rig can't restart the service it runs in and see what happens, so its go-live command starts this
+helper in a systemd user unit of its own, which outlives that service. The helper restarts the
+service and waits up to a minute for one successful poll by the new version. Without one, it brings
+back the previous version in the main folder, restarts that and tells the lead. The change stays
+merged. The check command then says which it was, so t3rig stops going live as for any other
+failure.
+
+    go_live:
+      run: uv run python -m t3rig.update start --service t3rig
+      check: uv run python -m t3rig.update status
+"""
+
+import argparse
+import os
+import subprocess
+import sys
+import time
+from collections.abc import Callable, Sequence
+from datetime import UTC, datetime
+from pathlib import Path
+
+from t3rig.state import load_state, save_state
+from t3rig.t3 import T3Cli, T3Error
+from t3rig.threads import TaskError
+
+WAIT_SECONDS = 60  # For the new version's first successful poll.
+STATUS_SECONDS = 120  # How long `status` waits for the helper's decision.
+
+
+def result_file(state: Path) -> Path:
+    return state.with_suffix(".update.json")
+
+
+def decide(
+    restart: Callable[[], None],
+    polled_since: Callable[[datetime], bool],
+    restore: Callable[[], None],
+    tell: Callable[[str], None],
+    clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    sleep: Callable[[float], None] = time.sleep,
+    wait: float = WAIT_SECONDS,
+) -> str:
+    """Restart, and keep the new version if it polls within `wait` seconds. Otherwise bring
+    back the previous one, restart that and tell the lead. Returns "kept", "restored", or "failed"
+    if the previous one couldn't be brought back either."""
+    problem = "couldn't be started"
+    if worked(restart):
+        problem = "didn't poll within a minute of going live"
+        started = clock()  # Once the old process is gone, so its polls don't count.
+        while (clock() - started).total_seconds() < wait:
+            if polled_since(started):
+                return "kept"
+            sleep(1)
+        if polled_since(started):
+            return "kept"
+    back = worked(restore) and worked(restart)
+    tell(
+        f"t3rig: its new version {problem}, "
+        + (
+            "so the previous one runs again. "
+            if back
+            else "and the previous one couldn't be brought back: t3rig may not be running. "
+        )
+        + "The change stays merged, and going live has stopped."
+    )
+    return "restored" if back else "failed"
+
+
+def worked(action: Callable[[], None]) -> bool:
+    """Run a command, and say whether it worked."""
+    try:
+        action()
+        return True
+    except (OSError, subprocess.CalledProcessError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return False
+
+
+def polled(state: Path) -> Callable[[datetime], bool]:
+    def since(moment: datetime) -> bool:
+        try:
+            at = load_state(state.with_suffix(".poll.json")).get("at")
+        except TaskError:
+            return False
+        return bool(at) and datetime.fromisoformat(at) >= moment
+
+    return since
+
+
+def git(main: Path, *args: str) -> None:
+    subprocess.run(["git", "-C", str(main), *args], check=True, capture_output=True)
+
+
+def systemctl(service: str) -> Callable[[], None]:
+    def restart() -> None:
+        subprocess.run(["systemctl", "--user", "restart", service], check=True)
+
+    return restart
+
+
+def tell_lead(state: Path) -> Callable[[str], None]:
+    def tell(text: str) -> None:
+        try:
+            lead = load_state(state.with_suffix(".lead.json")).get("thread")
+            if lead:
+                T3Cli().send(lead, text)
+        except (T3Error, TaskError) as error:
+            print(f"Couldn't tell the lead: {error}", file=sys.stderr)
+
+    return tell
+
+
+def from_env(name: str) -> str:
+    value = os.environ.get(name)
+    if not value:
+        raise TaskError(f"{name} isn't set: run this as t3rig's go_live command")
+    return value
+
+
+def start(service: str) -> None:
+    """Start the helper in a unit of its own, and return at once."""
+    card, before, after = (from_env(f"T3RIG_{x}") for x in ("CARD", "BEFORE", "AFTER"))
+    state = Path(from_env("T3RIG_STATE"))
+    result_file(state).unlink(missing_ok=True)
+    subprocess.run(
+        [
+            "systemd-run",
+            "--user",
+            "--collect",
+            f"--unit=t3rig-update-{card}-{after[:8]}",
+            "--same-dir",
+            f"--setenv=PATH={os.environ.get('PATH', '')}",  # For git and t3.
+            sys.executable,
+            "-m",
+            "t3rig.update",
+            "run",
+            f"--service={service}",
+            f"--card={card}",
+            f"--before={before}",
+            f"--after={after}",
+            f"--state={state}",
+            f"--main={Path.cwd()}",
+        ],
+        check=True,
+    )
+
+
+def run(args: argparse.Namespace) -> None:
+    state, main = Path(args.state), Path(args.main)
+    outcome = decide(
+        systemctl(args.service),
+        polled(state),
+        lambda: git(main, "reset", "--keep", args.before),
+        tell_lead(state),
+    )
+    save_state(result_file(state), {"card": args.card, "after": args.after, "result": outcome})
+
+
+def status(state: Path, card: str, after: str, sleep: Callable[[float], None] = time.sleep) -> bool:
+    """Wait for the helper's decision on this card's version. True if it was kept."""
+    for _ in range(STATUS_SECONDS):
+        result = load_state(result_file(state))
+        if result.get("card") == card and result.get("after") == after:
+            return result.get("result") == "kept"
+        sleep(1)
+    return False
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m t3rig.update", description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("start").add_argument("--service", required=True)
+    commands.add_parser("status")
+    helper = commands.add_parser("run")
+    for name in ("service", "card", "before", "after", "state", "main"):
+        helper.add_argument(f"--{name}", required=True)
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "start":
+            start(args.service)
+        elif args.command == "run":
+            run(args)
+        else:
+            state = Path(from_env("T3RIG_STATE"))
+            kept = status(state, from_env("T3RIG_CARD"), from_env("T3RIG_AFTER"))
+            print("The new version runs." if kept else "The new version wasn't kept.")
+            return 0 if kept else 1
+    except (TaskError, OSError, subprocess.CalledProcessError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

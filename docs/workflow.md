@@ -7,15 +7,18 @@ t3rig does the same for every project. How a project uses it is up to its `tasks
 people. Boxes titled "In this repository" describe how t3rig itself is developed.
 
 ```text
-no column ──► Ready ──► In progress ◄──► In review ──► Done ──► commit, merge request, merge
-                ▲            │               │                  (outside t3rig)
+no column ──► Ready ──► In progress ◄──► In review ──► Approve ──► merged, live ──► Done, closed
+                ▲  ▲         │               │            │
+                │  └─────────┼───── a no ────┼────────────┘
                 │            ▼               ▼
                 └─ a person ─── Needs answer
 ```
 
-A workflow without a {term}`check` goes from In progress to Done. Answering a
-question in T3 takes a card from Needs answer straight back to In progress. The column names here are
-this repository's. Other projects can name them differently.
+A workflow without a {term}`check` goes from In progress to the end. Without `merge_requests`, the
+end is Done, with the changes uncommitted in the worktree, and committing and merging happen outside
+t3rig. With it, as in this repository, the end is Approve, and a card reaches Done once its merge
+request is merged and live. Answering a question in T3 takes a card from Needs answer straight back to
+In progress. The column names here are this repository's. Other projects can name them differently.
 
 ## 1. A card gets in
 
@@ -56,8 +59,9 @@ moved it or whether they should have: anyone who can change the card's labels ca
 :::{admonition} In this repository
 | Label | Steps | For |
 |---|---|---|
-| none, or `workflow::change` | implement → review | Small or clear work |
-| `workflow::spec` | spec → challenge, approval, then `workflow::change` | A rough idea |
+| none, or `workflow::change` | ready-check → implement → review | Small or clear work |
+| `workflow::build` | implement → review | An approved spec |
+| `workflow::spec` | spec → challenge, approval, then `workflow::build` | A rough idea |
 | `workflow::plan` | plan | A goal too big for one card |
 | `task::...` | That task alone, such as `task::research` | One-off work |
 
@@ -85,11 +89,16 @@ For each step, t3rig:
    on the card and ends the thread's work. A task with `talks` can first ask questions and carry
    on in the same thread.
 
-### `change`
+### `change` and `build`
 
-1. **implement** changes the code and leaves it uncommitted.
-2. **review** reads the changes. If they pass, the card goes to Done. If not, it goes back to
-   implement for the next {term}`round`.
+1. **ready-check** (only in `change`) asks the operator what a builder would otherwise guess, in
+   {term}`question rounds <question round>`, and repeats their answers in its last reply.
+2. **implement** changes the code, runs every check in {doc}`development` and fixes what fails
+   until they all pass. t3rig runs no checks itself. In this repository it then commits, pushes
+   `issue-<n>`, opens or updates the merge request, and fixes what fails in its pipeline.
+3. **review** reads the branch against `main` and the merge request's text and proof, and compares
+   them with the operator's own words and the docs. It adds its remarks to the merge request. If they
+   pass, the card moves on. If not, it goes back to implement for the next {term}`round`.
 
 With `max_review_rounds: 2`, that's at most two reviews. If the second still finds problems, the card
 goes to Needs answer.
@@ -105,15 +114,16 @@ goes to Needs answer.
    starts spec again in a new thread, which may ask again. It sees the comments, but not the
    answers given in T3, except for what the spec says of them. A second failed check ends in
    Needs answer.
-3. The card goes to **Needs answer** with its label changed to `workflow::change`. Moving it to Ready
+3. The card goes to **Needs answer** with its label changed to `workflow::build`. Moving it to Ready
    approves the spec and starts implement, in the same worktree.
 
 ### How a card stops
 
 | Column | Why |
 |---|---|
-| Done | The last step finished |
-| Needs answer | An agent asks in a conversation or ended with `T3RIG BLOCKED`, a spec waits for approval, the review limit was reached, or something went wrong: a reply without a valid last line, a failed run, wrong labels or a missing worktree |
+| Done | The last step finished, without `merge_requests` or without changes; or the merge is live |
+| Approve | The last step finished, and all the work is in an open merge request |
+| Needs answer | An agent asks in a conversation or ended with `T3RIG BLOCKED`, a spec waits for approval, the review limit was reached, the merge request is missing or incomplete, a waiting merge request still can't be merged after a fix, going live didn't finish, or something went wrong: a reply without a valid last line, a failed run, wrong labels or a missing worktree |
 
 Needs answer looks the same in GitLab for all of these. The last comment says which it is. t3rig's
 pages tell questions in a conversation and specs to approve from the rest.
@@ -125,16 +135,22 @@ in Needs answer where the step isn't over.
 
 **The lead is told**, in its T3 thread, when:
 
-- t3rig's work on a card stops in Needs answer or Done, and for each question round. If the message
-  can't be sent, it isn't sent again.
+- t3rig's work on a card stops in Needs answer, Approve or Done, and for each question round. If the
+  message can't be sent, it isn't sent again. One about Approve links to the merge request.
+- a card's merge request was closed without merging, once.
 - an agent waits for permission or an answer in a card's thread. The message links to the thread.
 - t3rig finds a card in progress or in review that it has no record of
 - t3rig's polls have failed for 10 minutes, for example because it can't reach GitLab or T3, or its
   T3 sign-in has expired and a step has to start or finish. One more message follows when a poll
   works again. Messages go through the `t3` command, not that sign-in, so they still arrive.
 
-Each message has the card's number and link, not the reason; for failing polls it points to the
-board page and t3rig's log. The last three are sent once each, also across a restart. One that can't
+Each message has the card's number and link. One about Needs answer also says why, in t3rig's own
+words: its agent asks questions, a spec waits for approval, its agent is blocked, the round limit was
+reached, it has changes but no open merge request, its worktree has work that isn't in its merge
+request, its merge request's pipeline failed again after a fix, its merge request still can't be
+merged after a fix, going live didn't finish, or something went wrong. The details are in the card's
+last comment. For
+failing polls it points to the board page and t3rig's log. The last three are sent once each, also across a restart. One that can't
 be sent is tried again at the next poll, as long as it still holds. One that stops holding and comes
 back is sent again.
 
@@ -146,8 +162,8 @@ back is sent again.
 
 **The pages** show the same and more, to someone who looks.
 
-- "Needs you" lists cards in Needs answer, permission prompts and cards t3rig has no record of. It
-  doesn't list Done, although a person still has to act on those.
+- "Needs you" lists cards in Needs answer, cards in Approve with a link to their merge request,
+  permission prompts and cards t3rig has no record of.
 - For a conversation, they link to the thread but don't show the questions.
 - The board page shows failed polls from the first one, and their error. "Needs you" and the paper
   don't.
@@ -189,33 +205,35 @@ Only the `spec` task has `talks`. What the lead does depends on why the card sto
   rare.
 :::
 
-## 5. From Done to merged
+## 5. From Approve to merged and live
 
-t3rig's part ends at Done. It never commits, pushes, merges, closes the issue or removes the
-worktree. The changes are uncommitted in the card's worktree on this machine, and `git worktree list`
-shows where. The pages show neither the changes nor a merge request.
+Without `merge_requests`, t3rig's part ends at Done. The changes are uncommitted in the card's
+worktree, and committing, merging and cleaning up are up to people. If something is wrong, comment and
+move the card from Done to Ready. That starts the workflow again in the same worktree.
 
-If something is wrong, comment and move the card from Done to Ready. That starts the workflow again in
-the same worktree.
+With it, as in this repository, the card waits in **Approve** at its merge request, which says what
+the operator asked for in their own words, what's different for them, the proof and what wasn't
+checked. GitLab's pipeline is the independent check: the project can't merge until it has passed.
+{doc}`tasks` has the details.
+
+- **Yes:** merge it, or tell the lead to. At its next poll t3rig goes live, then moves the card to
+  Done, closes it and removes its worktree if nothing in it is uncommitted.
+- **No:** comment on the merge request, then move the card to Ready. The builder starts again with
+  those comments, updates the same merge request, and the review runs again. If no place is free, the
+  card waits in Ready.
+- **Meanwhile** t3rig keeps the merge request mergeable: if `main` moved on, there's a conflict or the
+  pipeline failed, the builder starts again once for that reason, when a place is free.
 
 :::{admonition} In this repository
-1. **The lead checks:** it reads the changes, runs the checks in {doc}`development` and tries the
-   result if it can.
-2. **It commits,** brings the branch up to date with `main`, pushes it and opens a merge request with
-   `Closes #<n>`.
-3. **The operator approves the merge,** each time. GitLab allows it only when the pipeline has passed.
-   Merging closes the issue, and the card leaves the board.
-4. **The lead removes the worktree.**
-5. **Someone updates the running t3rig.** No written instruction covers this. So far the lead has done
-   it each time, after the operator said yes to it along with the merge. t3rig runs from the main
-   checkout, which `AGENTS.md` tells threads not to change. Until someone pulls there and restarts
-   `t3rig run` (on the operator's machine, the systemd user service `t3rig`), it keeps working with
-   the old code and the old `tasks.yaml`. Only `AGENTS.md` and `skills` files are read again for each
-   step.
+Going live restarts the running t3rig on the new version, through the helper `t3rig.update`, in the
+main checkout (the systemd user service `t3rig`). If the new version doesn't start, or doesn't poll without an error within a minute,
+the previous one runs again, the lead is told, and the card waits in Needs answer. The change stays
+merged: undoing it is an ordinary card.
 :::
 
-A waiting `plan` card needs its child cards open and in Done. If one is merged with `Closes #<n>`
-while the plan still waits for others, the plan card goes to Needs answer.
+A waiting `plan` card needs its child cards in Done, or finished and closed by t3rig. One that was
+reopened and is back on the board counts by its column. If one is
+merged with `Closes #<n>` while the plan still waits for others, the plan card goes to Needs answer.
 
 ## 6. Where a person has to act
 
@@ -230,8 +248,8 @@ while the plan still waits for others, the plan card goes to Needs answer.
 | Approve a spec | Operator; the lead then moves the card | GitLab or the board page | It stays in Needs answer. Nothing is built |
 | Agree to a plan's child cards | Operator | GitLab: comment, then Ready | No child cards are created |
 | Answer a permission prompt | Operator | T3, in the card's thread | The card stands still, and with `max_parallel: 1` so do all others. The lead is told once |
-| Check a Done card, commit, open the merge request | Lead | Terminal and GitLab | The work stays uncommitted on this machine |
-| Approve the merge | Operator | T3 (to the lead) or GitLab | The merge request stays open |
-| Update the main checkout and restart t3rig | Not written down; so far the lead, after the operator's yes | Terminal | The old version keeps running |
+| Approve the merge | Operator; the lead merges when told to | GitLab, or T3 (to the lead) | The card waits in Approve, and t3rig keeps its merge request mergeable |
+| Say no to a merge request | Operator; the lead may move the card | GitLab: comment on the merge request, then move the card to Ready | It waits in Approve |
+| Answer a card whose going live didn't finish | Operator; lead if the answer is already known | Terminal, then GitLab: move it to Ready to try again | Nothing else goes live. Merging still works |
 | Renew the T3 sign-in, every 30 days | Operator | Terminal: `t3rig login` | No step can start or finish, though a conversation can go on. The board page and t3rig's own output say so, and after 10 minutes of failed polls the lead is told |
 | Keep `t3rig run` running | Operator | Terminal | Nothing moves, the pages are down, and no message is sent |

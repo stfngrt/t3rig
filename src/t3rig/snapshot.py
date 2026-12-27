@@ -4,6 +4,7 @@ from contextlib import suppress
 from typing import Any
 
 from t3rig.boards import card_ref
+from t3rig.project import APPROVE
 from t3rig.scheduler import Scheduler
 from t3rig.threads import TaskError
 
@@ -28,7 +29,8 @@ def snapshot(scheduler: Scheduler) -> dict[str, Any]:
             {"task": r["task"], "round": r["round"], "result": r["result"], "link": r["link"]}
             for r in records
         ]
-        talking = bool(run) and run["state"] == "blocked"  # Its agent waits for an answer.
+        # Its agent waits for an answer.
+        talking = bool(run) and run["state"] == "blocked" and "live" not in run
         finished = bool(records) and run is None and records[-1]["result"] == "done"
         working, upcoming = False, []
         if run:
@@ -67,6 +69,10 @@ def snapshot(scheduler: Scheduler) -> dict[str, Any]:
             if records and card.state == "blocked" and not finished and not talking
             else "",
             "unknown": run is None and card.state in {"running", "review"},
+            "merge_request": (run or {}).get("mr", {}).get("url")
+            if card.state == APPROVE
+            else None,
+            "going_live": bool(run) and "live" in run and card.state == APPROVE,
         }
         columns[card.state or ""].append(shown | {"need": need(shown, card.state)})
     return {
@@ -85,6 +91,10 @@ def need(card: dict[str, Any], state: str | None) -> str:
         return "Its agent asks you something: answer in its thread, or on the card"
     if card["to_approve"]:
         return "Its spec is ready: read it, then approve it"
+    if card["going_live"]:
+        return ""
+    if card["merge_request"]:
+        return "Its merge request waits for you: merge it to approve, or comment and move to Ready"
     if state == "blocked":
         return "Waiting for your answer"
     return "Not started by this t3rig: check it, then move it to Ready" if card["unknown"] else ""

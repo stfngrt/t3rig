@@ -27,6 +27,20 @@ the version is 0.x, a minor version can change behaviour.
 - **`AGENTS.md`** from the project's checkout is given to every thread.
 - **Finished threads are settled**, not archived, so they're in T3's Settled list. A thread that
   never got its task is still archived.
+- **From Ready to merged and running** ([ADR 0013](docs/adr/0013-the-merge-request-is-the-gate.md)):
+  with `merge_requests: true` (GitLab only), steps commit, push the card's branch and open its merge
+  request, and the card waits in a new column, Approve, which `setup` creates. Merging it is the yes;
+  moving the card back to Ready is a no, which starts the builder again with the merge request's new
+  comments. t3rig sends a waiting merge request back to the builder if the default branch moved on,
+  it has a conflict or its pipeline failed. After a merge, `go_live` runs the project's own command in
+  its main folder, one card at a time, and t3rig closes the card and removes its worktree.
+  `t3rig.update` restarts t3rig itself and brings back the previous version if the new one doesn't
+  poll.
+- **This repository's workflows:** `change` starts with `ready-check`, which asks what a builder would
+  otherwise guess, and `build` is for approved specs. Specs start with `## Summary`. The builder runs
+  every check in `docs/development.md` itself; t3rig runs none. `review` also looks for docs the change
+  makes untrue, loosened checks, and the operator's own words.
+- **The lead hears why** a card is in Needs answer, in t3rig's own words.
 - On GitLab, cards are taken in board order, agents don't see internal notes, and replies can't run
   quick actions.
 - **Removed:** OpenRig-compatible rigs and seats, with `validate`, `up`, `ps`, `send`, `log`, `stop`,

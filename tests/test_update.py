@@ -1,0 +1,125 @@
+"""The helper that updates t3rig itself keeps a new version only if it polls."""
+
+import subprocess
+from datetime import UTC, datetime, timedelta
+
+from t3rig.state import save_state
+from t3rig.update import decide, polled, result_file, status
+
+
+class Stand:
+    """Stand-ins for the restart, the poll, bringing back a version and the lead."""
+
+    def __init__(self, polls_after: float | None):
+        self.moment = datetime(2026, 12, 27, 9, tzinfo=UTC)
+        self.polls_after = polls_after  # Seconds after a restart, or never.
+        self.done: list[str] = []
+        self.restarted = None
+
+    def clock(self):
+        return self.moment
+
+    def sleep(self, seconds):
+        self.moment += timedelta(seconds=seconds)
+
+    def restart(self):
+        self.done.append("restart")
+        self.restarted = self.moment
+
+    def polled_since(self, moment):
+        if self.polls_after is None or self.done.count("restart") > 1:
+            return False
+        return self.moment >= self.restarted + timedelta(seconds=self.polls_after)
+
+    def decide(self):
+        return decide(
+            self.restart,
+            self.polled_since,
+            lambda: self.done.append("restore"),
+            lambda text: self.done.append(f"tell: {text}"),
+            self.clock,
+            self.sleep,
+        )
+
+
+def test_a_new_version_that_polls_is_kept():
+    stand = Stand(polls_after=20)
+    assert stand.decide() == "kept"
+    assert stand.done == ["restart"]
+
+
+def test_a_new_version_that_doesnt_poll_within_a_minute_is_brought_back():
+    stand = Stand(polls_after=None)
+    assert stand.decide() == "restored"
+    assert stand.done[:3] == ["restart", "restore", "restart"]
+    assert stand.done[3].startswith("tell: t3rig: its new version didn't poll")
+
+
+def test_a_poll_that_comes_too_late_doesnt_count():
+    stand = Stand(polls_after=90)
+    assert stand.decide() == "restored"
+
+
+def test_a_restart_that_fails_brings_the_previous_version_back():
+    stand = Stand(polls_after=None)
+    works = stand.restart
+
+    def restart():
+        if "restore" not in stand.done:
+            raise subprocess.CalledProcessError(1, "systemctl")
+        works()
+
+    stand.restart = restart
+    assert stand.decide() == "restored"
+    assert stand.done[:2] == ["restore", "restart"]
+    assert stand.done[2].startswith("tell: t3rig: its new version couldn't be started")
+
+
+def test_the_lead_hears_when_the_previous_version_doesnt_come_back_either():
+    stand = Stand(polls_after=None)
+
+    def restart():
+        raise subprocess.CalledProcessError(1, "systemctl")
+
+    stand.restart = restart
+    assert stand.decide() == "failed"
+    assert "t3rig may not be running" in stand.done[-1]
+
+
+def test_only_a_poll_after_the_restart_counts(tmp_path):
+    state = tmp_path / "runs.json"
+    restart = datetime(2026, 12, 27, 9, tzinfo=UTC)
+    save_state(
+        state.with_suffix(".poll.json"), {"at": (restart - timedelta(seconds=1)).isoformat()}
+    )
+    assert not polled(state)(restart)
+    save_state(
+        state.with_suffix(".poll.json"), {"at": (restart + timedelta(seconds=1)).isoformat()}
+    )
+    assert polled(state)(restart)
+
+
+def test_the_check_says_what_the_helper_decided(tmp_path):
+    state = tmp_path / "runs.json"
+    assert not status(state, "1", "abc", sleep=lambda _: None)  # Nothing decided in time.
+    save_state(result_file(state), {"card": "1", "after": "abc", "result": "kept"})
+    assert status(state, "1", "abc", sleep=lambda _: None)
+    assert not status(state, "1", "def", sleep=lambda _: None)  # Another version's.
+    save_state(result_file(state), {"card": "1", "after": "abc", "result": "restored"})
+    assert not status(state, "1", "abc", sleep=lambda _: None)
+
+
+def test_each_poll_says_when_it_worked(tmp_path):
+    from dataclasses import replace
+
+    from test_scheduler import EXAMPLE, FakeBoard
+
+    from t3rig.project import load_project
+    from t3rig.scheduler import Scheduler
+    from t3rig.threads import MemoryT3
+
+    project = replace(load_project(EXAMPLE), cwd=tmp_path, parallel=1, worktrees=False)
+    runner = Scheduler(project, FakeBoard(), MemoryT3(provider="codex"), tmp_path / "runs.json")
+    runner.clock = lambda: datetime(2026, 12, 27, 9, 30, tzinfo=UTC)
+    runner.tick()
+    assert polled(runner.path)(datetime(2026, 12, 27, 9, 29, tzinfo=UTC))

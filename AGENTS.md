@@ -14,5 +14,7 @@ applies to all of them.
   questions (`talks`) ends a turn with them instead, and carries on when they're answered.
 - **Read first:** `docs/glossary.md` for the words to use, the decisions in `docs/adr/` that touch
   your work, and `docs/development.md` for the checks to run.
-- **Never** merge, publish, or move a card to Ready, unless you're the lead
-  (`docs/agents/lead.md`) and it says you may. Never put a private address or token in anything posted.
+- **Never** merge, approve, publish, close a card, or move a card to Ready, unless you're the lead
+  (`docs/agents/lead.md`) and it says you may. A card's step may commit, push the card's own branch
+  `issue-<n>` and open or update its merge request, when its instructions say so. Never push anywhere
+  else. Never put a private address or token in anything posted.

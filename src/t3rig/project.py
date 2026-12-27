@@ -18,6 +18,8 @@ STATES = {
     "blocked": "needs-answer",
     "done": "done",
 }
+APPROVE = "approve"  # The column a finished card waits in at its merge request: see `review`.
+APPROVE_LABEL = "approve"
 
 TASK_KEYS = {
     "provider",
@@ -58,6 +60,14 @@ class Workflow:
 
 
 @dataclass(frozen=True)
+class GoLive:
+    """What brings a merged change into use, in the project's main folder."""
+
+    run: str  # The command that goes live.
+    check: str | None = None  # Says whether it worked, also when t3rig can't tell.
+
+
+@dataclass(frozen=True)
 class Project:
     cwd: Path
     tracker: BoardConfig
@@ -66,6 +76,13 @@ class Project:
     default: str | None
     parallel: int
     worktrees: bool
+    merge_requests: bool = False  # Finished work waits at its merge request, in Approve.
+    go_live: GoLive | None = None  # Run after a merge. Without it, the merge is the end.
+
+    def builder(self, flow: Workflow) -> int:
+        """The step that builds: the one the workflow's last check returns to, or the first."""
+        checks = [self.tasks[s].returns_to for s in flow.steps if self.tasks[s].returns_to]
+        return flow.steps.index(checks[-1]) if checks and checks[-1] in flow.steps else 0
 
     @property
     def selectors(self) -> list[str]:
@@ -109,6 +126,12 @@ def positive(value: Any, where: str) -> int:
     return value
 
 
+def with_approve(states: dict[str, str], label: str | None) -> dict[str, str]:
+    """The states with the approve column before Done, or without it."""
+    rest = {k: v for k, v in states.items() if k not in {APPROVE, "done"}}
+    return rest | ({APPROVE: label} if label else {}) | {"done": states["done"]}
+
+
 def board_config(raw: Any) -> BoardConfig:
     data = mapping(raw, "tracker", {"kind", "repo", "states", "project_id", "host"})
     kind = string(data.get("kind"), "tracker.kind")
@@ -127,8 +150,9 @@ def board_config(raw: Any) -> BoardConfig:
     host = string(data["host"], "tracker.host") if "host" in data else None
     states = STATES.copy()
     if "states" in data:
-        for key, value in mapping(data["states"], "states", set(STATES)).items():
+        for key, value in mapping(data["states"], "states", {*STATES, APPROVE}).items():
             states[key] = string(value, key)
+    states = with_approve(states, states.get(APPROVE))
     if len(set(x.casefold() for x in states.values())) != len(states) or any(
         "," in v or v.startswith(("task::", "workflow::")) for v in states.values()
     ):
@@ -144,7 +168,17 @@ def load_project(path: Path) -> Project:
     data = mapping(
         raw,
         "project",
-        {"cwd", "tracker", "tasks", "workflows", "default_workflow", "max_parallel", "worktrees"},
+        {
+            "cwd",
+            "tracker",
+            "tasks",
+            "workflows",
+            "default_workflow",
+            "max_parallel",
+            "worktrees",
+            "merge_requests",
+            "go_live",
+        },
     )
     cwd = (path.parent / string(data.get("cwd", "."), "cwd")).resolve()
     if not cwd.is_dir():
@@ -217,6 +251,29 @@ def load_project(path: Path) -> Project:
     parallel = positive(data.get("max_parallel", 1), "max_parallel")
     if not isinstance(worktrees, bool) or (not worktrees and parallel > 1):
         raise TaskError("worktrees must be boolean and enabled for parallel execution")
+    tracker = board_config(data.get("tracker"))
+    merge_requests = data.get("merge_requests", False)
+    if not isinstance(merge_requests, bool):
+        raise TaskError("merge_requests must be true or false")
+    if merge_requests and tracker.kind != "gitlab":
+        raise TaskError("merge_requests works only with GitLab")
+    if merge_requests and not worktrees:
+        raise TaskError("merge_requests needs worktrees, for each card's branch")
+    if not merge_requests:
+        if APPROVE in tracker.states:
+            raise TaskError("states.approve is the column for merge requests: set merge_requests")
+    elif APPROVE not in tracker.states:
+        states = with_approve(tracker.states, APPROVE_LABEL)
+        if len({x.casefold() for x in states.values()}) != len(states):
+            raise TaskError("states must be distinct names: name the approve column")
+        tracker = BoardConfig(tracker.kind, tracker.repo, states, tracker.project_id, tracker.host)
+    go_live = None
+    if "go_live" in data:
+        live = mapping(data["go_live"], "go_live", {"run", "check"})
+        if not merge_requests:
+            raise TaskError("go_live runs after a merge, so it needs merge_requests")
+        check = string(live["check"], "go_live.check") if "check" in live else None
+        go_live = GoLive(string(live.get("run"), "go_live.run"), check)
     return Project(
-        cwd, board_config(data.get("tracker")), tasks, workflows, default, parallel, worktrees
+        cwd, tracker, tasks, workflows, default, parallel, worktrees, merge_requests, go_live
     )

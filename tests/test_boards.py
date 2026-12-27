@@ -189,3 +189,30 @@ def test_update_sets_only_what_is_given(monkeypatch, kind):
     sent = " ".join(call.call_args.args[0])
     assert "spec" in sent and "label" not in sent
     assert ("\n\\/close" in sent) == (kind == "gitlab")
+
+
+def test_gitlab_merge_requests_and_closing(monkeypatch):
+    found = {
+        "iid": 7,
+        "web_url": "mr-url",
+        "state": "opened",
+        "sha": "abc",
+        "detailed_merge_status": "need_rebase",
+        "has_conflicts": False,
+        "head_pipeline": {"status": "failed"},
+    }
+    notes = [{"id": 3, "body": "rename it"}, {"id": 4, "body": "", "system": True}]
+    board, call = adapter(monkeypatch, "gitlab", [{"iid": 7}], found, notes, [], {})
+    request = board.merge_request("issue-5")
+    assert (request.iid, request.url, request.state, request.sha) == (
+        "7",
+        "mr-url",
+        "opened",
+        "abc",
+    )
+    assert request.behind and not request.conflict and request.pipeline == "failed"
+    assert "merge_requests?source_branch=issue-5&state=all" in call.call_args_list[0].args[0][2]
+    assert board.merge_request_notes("7") == [(3, "rename it")]
+    assert board.merge_request("issue-6") is None
+    board.close(Card("5", "", "", "", frozenset(), None))
+    assert call.call_args.args[0][-2:] == ["-f", "state_event=close"]

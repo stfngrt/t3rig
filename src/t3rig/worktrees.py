@@ -59,3 +59,38 @@ def new_worktree(cwd: Path, branch: str) -> dict[str, Any]:
     if not current:
         raise TaskError(f"{cwd} has no branch checked out to start {branch} from")
     return {"type": "worktree", "branch": branch, "baseRef": current, "startFromOrigin": False}
+
+
+def default_branch(cwd: Path) -> str | None:
+    """The remote's default branch, such as `main`, as `origin/HEAD` names it."""
+    remote = _git(cwd, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")
+    return remote.removeprefix("origin/") if remote else None
+
+
+def uncommitted(folder: Path) -> bool:
+    """Whether the folder has changes that aren't committed, untracked files included."""
+    status = _git(folder, "status", "--porcelain")
+    if status is None:
+        raise TaskError(f"can't read git status in {folder}")
+    return bool(status)
+
+
+def ahead(folder: Path) -> int:
+    """How many commits its branch has that the remote's default branch doesn't."""
+    base = default_branch(folder)
+    count = _git(folder, "rev-list", "--count", f"origin/{base}..HEAD") if base else None
+    if count is None:
+        raise TaskError(f"can't compare {folder} with the remote's default branch")
+    return int(count)
+
+
+def contains(folder: Path, sha: str) -> bool:
+    """Whether the commit `sha` has everything committed in the folder."""
+    return bool(sha) and _git(folder, "merge-base", "--is-ancestor", "HEAD", sha) is not None
+
+
+def remove_worktree(cwd: Path, branch: str) -> bool:
+    """Remove the branch's worktree, if it has one and nothing in it is uncommitted. git itself
+    refuses a worktree with changes or untracked files. Says whether none is left."""
+    worktree = find_worktree(cwd, branch)
+    return worktree is None or _git(cwd, "worktree", "remove", str(worktree)) is not None

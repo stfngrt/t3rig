@@ -7,18 +7,26 @@ tracker:
     running: In progress
     review: In review
     blocked: Needs answer
+    approve: Approve
     done: Done
 
 default_workflow: change
+merge_requests: true            # Finished work waits at its merge request, in Approve.
+go_live:                        # After a merge, in the main checkout: restart t3rig on the new version.
+  run: uv run python -m t3rig.update start --service t3rig
+  check: uv run python -m t3rig.update status
 
 workflows:
-  change:                       # Small or already specified work.
+  change:                       # Small or already specified work. Asks before building.
+    steps: [ready-check, implement, review]
+    max_review_rounds: 2
+  build:                        # An approved spec: challenge has checked it already.
     steps: [implement, review]
     max_review_rounds: 2
   spec:                         # A rough idea. Ends with a spec for a person to approve.
     steps: [spec, challenge]
     max_review_rounds: 2
-    then: change
+    then: build
   plan:                         # A goal too big for one card.
     steps: [plan]
 
@@ -46,7 +54,9 @@ tasks:
       writing the spec, agree with the operator how the result will be tested.
 
       Then write the spec, no longer than the work deserves, with these headings:
-      ## Intent: one sentence on what this is for.
+      ## Summary: at most five sentences, for the operator: what they get, what they don't,
+      and what was decided for them.
+      ## Intent: one sentence on what this is for, with the operator's own words quoted.
       ## What to build: the behaviour, as its user sees it. Not step-by-step orders.
       ## Settled decisions: each with its reason, and who made it if a person did.
       ## Done when: a checklist. Each item can be seen from outside, and says how to check it:
@@ -70,9 +80,29 @@ tasks:
 
       Check it against the code and the original request. Report only what would make a builder
       go wrong: something they'd have to guess, a claim the code contradicts, a "Done when" item
-      nobody could check, part of the request that was dropped, or work nobody asked for. Quote
-      the line, and say what's missing. Don't raise wording, style or nice-to-haves. If a careful
+      nobody could check, part of the request that was dropped, or work nobody asked for. Check
+      that it starts with ## Summary, at most five sentences, and that the summary matches the
+      rest. Quote the line, and say what's missing. Don't raise wording, style or nice-to-haves. If a careful
       builder would get it right, pass it.
+  ready-check:                  # Asks before building what only the operator can decide.
+    provider: claude-code
+    model: claude-opus-5-6
+    effort: medium
+    mode: auto
+    talks: true
+    instructions: |
+      You check this card before anyone builds it. Do not edit files. Check three things and
+      nothing about style:
+      1. Does it say why it exists, and what the operator asked for in their own words?
+      2. Would a builder have to guess something that changes the result?
+      3. Is anything in it untrue, compared with the code, the docs and earlier decisions
+         (docs/adr/)?
+      What the code or the docs answer, add to your reply yourself. What only the operator can
+      decide, ask, numbered, each with your recommended answer and its reason, worded so that
+      "yes" accepts it. Then end your turn and wait.
+      The builder can't see what was said in T3, so your final reply repeats every question
+      with the operator's answer, and adds what you found. If nothing needs asking, say so and
+      finish.
   implement:
     provider: claude-code
     model: claude-opus-5-6
@@ -83,7 +113,23 @@ tasks:
       change that fully solves the issue, test-first. Address any review findings in the
       comments. Don't reopen settled decisions. If the issue rests on something that isn't true,
       stop and say so with T3RIG BLOCKED rather than working around it.
-      Run the checks in docs/development.md. Don't commit: leave the changes in this worktree.
+      Run every check in docs/development.md. If one fails, fix it and run them all again,
+      until everything passes.
+      Then commit, push the branch issue-<n> (this worktree's) to origin, and open its merge
+      request into main with `glab mr create`, or update the one there is. Never use
+      "Closes #<n>": t3rig closes the card once the change is merged and live. Its description
+      has these headings, in this order:
+      ## What was asked: the operator's own words from the card, quoted.
+      ## What's different for you: two or three sentences, for the operator.
+      ## Proof: what shows it works. If a page changed, a screenshot or a short recording;
+      otherwise a command's real output, copied as it came. Upload pictures and recordings to
+      the merge request and commit none of them. glab 1.53 has no upload option: build a
+      multipart body by hand and send it with `glab api projects/stfngrt%2Ft3rig/uploads
+      -X POST -H "Content-Type: multipart/form-data; boundary=<b>" --input <body-file>`, then
+      put the `markdown` it returns in the description.
+      ## Not checked: what you couldn't check, plainly.
+      Wait for the merge request's pipeline (`glab ci status`), fix what fails and push
+      again, until it passes.
       Report each "Done when" item with what you ran and what it showed, and say plainly what
       you couldn't check.
   review:
@@ -93,11 +139,17 @@ tasks:
     mode: auto
     returns_to: implement
     instructions: |
-      Review this worktree's uncommitted changes, including untracked files, against the issue.
-      Do not edit files. Check every "Done when" item yourself, without relying on the
-      implementer's report. Report only real problems: bugs, missing tests, unmet items, or work
-      the issue didn't ask for, each with path:line and why it matters. After the first round,
-      check only the fixes and what they broke.
+      Review this branch against main (`git diff origin/main...`), and anything uncommitted,
+      against the issue, and the merge request's description and proof. Do not edit files,
+      commit or push. Check every "Done when" item yourself, without relying on the
+      implementer's report, and compare the result with the operator's own words in the card,
+      not only with "Done when". Search the docs for anything the change makes untrue. Report
+      tests or check settings that were removed or loosened without the card asking for it.
+      Report only real problems: bugs, missing tests, unmet items, untrue docs, or work the
+      issue didn't ask for, each with path:line and why it matters. The merge request must say,
+      in order: the operator's own words, what's different for them, the proof, and what wasn't
+      checked, and must not use "Closes #". Add your remarks to the merge request as comments
+      too (`glab mr note`). After the first round, check only the fixes and what they broke.
   plan:
     provider: claude-code
     model: claude-opus-5-6

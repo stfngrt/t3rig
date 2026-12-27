@@ -9,8 +9,9 @@ card
   One issue on the {term}`board`. _Avoid:_ ticket.
 
 state
-  Where a card is: ready, running, review, blocked or done. `tracker.states` names the column for
-  each. A card in no mapped column is left alone.
+  Where a card is: ready, running, review, blocked, approve or done. `tracker.states` names the
+  column for each. Approve exists only with `merge_requests`. A card in no mapped column is left
+  alone.
 
 task
   A kind of work in `tasks.yaml`, such as `implement`: which agent does it, with what instructions
@@ -48,6 +49,22 @@ attempt
 
 worktree
   The card's git worktree on the branch `issue-<id>`, shared by all its steps.
+
+builder
+  The step that builds a card's change: the one its workflow's last {term}`check` returns to. A no
+  at the merge request, or a merge request that can't be merged, starts it again.
+
+merge request
+  With `merge_requests: true`, where finished work waits for the operator, in Approve. Merging it is
+  the approval. _Avoid:_ pull request, for GitLab.
+
+main folder
+  The project's own checkout, where `tasks.yaml` is and `t3rig run` runs. Cards are built in
+  {term}`worktrees <worktree>` beside it.
+
+go live
+  After a merge, bring the {term}`main folder` up to date and run the project's `go_live` command
+  there. _Avoid:_ deploy.
 
 lead
   The T3 thread the operator talks to. It writes and checks cards; the steps do the work.

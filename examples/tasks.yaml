@@ -11,6 +11,10 @@ tracker:
 
 max_parallel: 2
 default_workflow: feature
+# merge_requests: true    # GitLab: finished work waits at its merge request, in a column "approve".
+# go_live:                # After a merge, in this folder, one card at a time:
+#   run: ./deploy.sh      #   brings the change into use,
+#   check: ./healthcheck  #   and says whether it worked.
 
 tasks:
   implement:
@@ -18,7 +22,9 @@ tasks:
     mode: auto-accept-edits
     instructions: |
       Implement the acceptance criteria. Address any previous review findings.
-      Run the project's checks. Leave changes in this worktree for review.
+      Run every check in the project's docs, and fix and repeat until they all pass.
+      Leave changes in this worktree for review. (With merge_requests: commit, push
+      this branch and open or update its merge request, without "Closes #".)
       Report the diff, test results and remaining risks.
   review:
     provider: codex

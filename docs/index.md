@@ -33,6 +33,7 @@ agents to manage, only {term}`tasks <task>`.
 :caption: Guide
 
 tasks
+workflow
 permissions
 ```
 

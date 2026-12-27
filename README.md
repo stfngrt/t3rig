@@ -25,6 +25,7 @@ GitHub issues work too. Other trackers plug in behind one small interface; Jira 
 ## Docs
 
 - [Work a board](docs/tasks.md): setup, `tasks.yaml`, and how steps end
+- [From idea to merged](docs/workflow.md): a card's whole path, and where a person has to act
 - [Permissions](docs/permissions.md)
 - [Glossary](docs/glossary.md) and [decisions](docs/adr/index.md)
 - [Development](docs/development.md): checks, the docs build and releasing

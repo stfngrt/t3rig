@@ -7,6 +7,7 @@ uv run t3rig --version
 uv run pytest
 uv run ruff check .
 uv run ruff format --check .
+uv run sphinx-build -W -b html docs docs/_build/html
 ```
 
 ## Building these docs
@@ -24,26 +25,28 @@ no manual updates. The site is deployed to GitLab Pages (<https://stfngrt.gitlab
 
 t3rig is published to PyPI as [`t3rig`](https://pypi.org/p/t3rig) by
 `.github/workflows/release.yml`, with [trusted
-publishing](https://docs.pypi.org/trusted-publishers/): no token is stored anywhere.
+publishing](https://docs.pypi.org/trusted-publishers/): no token is stored anywhere. That workflow
+runs only on GitHub, while the project lives on GitLab, so a release has to be pushed to GitHub too.
+Nothing does that by itself.
 
-1. In the release pull request, set `version` in `pyproject.toml` to the new `X.Y.Z`, and move the
+1. In the release merge request, set `version` in `pyproject.toml` to the new `X.Y.Z`, and move the
    "Unreleased" entries in `CHANGELOG.md` under a heading for that version.
 
    For the **first** release only, make `uv tool install t3rig` the install step in `README.md`, and
    drop "(not yet released)" from the version's heading in `CHANGELOG.md`.
-2. After it's merged, tag the merge commit and push the tag:
+2. After it's merged, tag the commit on `main` and push `main` and the tag to GitHub:
 
    ```sh
    git tag vX.Y.Z
-   git push origin vX.Y.Z
+   git push git@github.com:stfngrt/t3rig.git main vX.Y.Z
    ```
 
    The workflow runs the checks (ruff, pytest and the `-W` docs build), fails if the tag isn't `v`
    plus the version in `pyproject.toml`, builds with `uv build`, and publishes from the GitHub
    environment `pypi`.
 
-To try a build first, run the workflow by hand (**Actions → Release → Run workflow**). It runs the
-same checks and build, skips the tag check, and publishes to
+To try a build first, push it to GitHub and run the workflow by hand (**Actions → Release → Run
+workflow**). It runs the same checks and build, skips the tag check, and publishes to
 [TestPyPI](https://test.pypi.org/p/t3rig) from the environment `testpypi`. TestPyPI refuses a
 version it already has, so a second run of the same version fails; bump the version for each
 trial. Check it with:
@@ -74,6 +77,15 @@ trial version makes sure the TestPyPI build is the one tested.
 ## The board
 
 Work on t3rig goes through t3rig, on <https://gitlab.com/stfngrt/t3rig/-/boards>, with the
-`tasks.yaml` in this repository. Move an issue to Ready and run `t3rig run` in the main checkout. A
-person looks at the finished {term}`worktree`, commits it and opens the merge request. Tasks start
-from `origin`'s default branch, so keep `origin` pointed at the repository you merge to.
+`tasks.yaml` in this repository. {doc}`workflow` follows a card all the way.
+
+- **`t3rig run` runs in the main checkout.** Its tasks use `auto` mode, so sign in with
+  `t3rig login --access auto`.
+- **A {term}`lead` runs the work with the operator:** a T3 thread that writes the cards, checks what
+  comes back, commits it and opens the merge request. It follows
+  [docs/agents/lead.md](https://gitlab.com/stfngrt/t3rig/-/blob/main/docs/agents/lead.md). The operator
+  approves each spec and each merge.
+- **After a merge, pull in the main checkout and restart `t3rig run`.** Until then it works with the
+  old code and the old `tasks.yaml`.
+- **Tasks start from `origin`'s default branch,** so keep `origin` pointed at the repository you merge
+  to.

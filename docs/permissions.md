@@ -18,9 +18,11 @@ restricted. It can't be above the level you signed in with.
 
 Each thread starts idle, and gets its task only after T3 confirms the mode, provider, model and
 effort. If they don't match, t3rig archives the thread and blocks the card. When an agent asks for
-permission, answer in T3; the page marks the card as needing you.
+permission, answer in T3; the page marks the card as needing you. The {term}`lead` isn't told.
 
-The credential is in `~/.config/t3rig/credentials.json`, readable only by you, for 30 days.
+The credential is in `~/.config/t3rig/credentials.json`, readable only by you, for 30 days. After
+that t3rig can't start or finish steps: cards stay in their columns and the board page shows the error
+until you sign in again.
 
 ## Not a security boundary
 

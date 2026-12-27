@@ -53,7 +53,7 @@ def test_a_question_round_waits_on_the_card(talking):
         (posted,) = rounds(talking, "1. Blue?")
         assert talking.runs["1"]["link"] in posted
         assert board.rows["1"].state == "blocked"
-        assert t3.sent.count(LEAD) == 1 and not t3.archived
+        assert t3.sent.count(LEAD) == 1 and not t3.archived and not t3.settled
         talking.tick()
 
 
@@ -119,7 +119,7 @@ def test_done_after_two_rounds_writes_the_spec(talking):
     talking.tick()
     turn(talking, "## Intent\nDark blue\nT3RIG DONE")
     assert board.rows["1"].body.startswith("## Intent\nDark blue")
-    assert board.rows["1"].state == "review" and t3.archived
+    assert board.rows["1"].state == "review" and t3.settled and not t3.archived
     talking.tick()
     assert len(t3.launched) == 2 and "challenge" in t3.launched[-1]["title"]
     assert [r["task"] for r in talking.history.read()] == ["spec"]
@@ -157,7 +157,7 @@ def test_stopping_a_waiting_conversation(talking, state):
     else:
         to(talking, state)
     talking.tick()
-    assert not talking.runs and talking.t3.archived[0]["threadId"] == tid
+    assert not talking.runs and talking.t3.settled[0]["threadId"] == tid
 
 
 @pytest.mark.parametrize(("text", "status"), [("1. Blue?", "failed"), ("", "completed")])

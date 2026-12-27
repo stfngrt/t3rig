@@ -20,7 +20,7 @@ from t3rig.project import Project
 from t3rig.scheduler import Scheduler, launch, rules
 from t3rig.snapshot import needing, snapshot
 from t3rig.state import save_state
-from t3rig.threads import T3, TaskError, archive_quietly, is_busy
+from t3rig.threads import T3, TaskError, archive_quietly, is_busy, settle_quietly
 
 TASK = "paper"  # The task in tasks.yaml that writes it.
 BRANCH = "t3rig-paper"  # The worktree its threads run in, away from the project's own checkout.
@@ -244,6 +244,7 @@ def write_words(
         raise TaskError(f"add a task called {TASK} to tasks.yaml: it writes the paper")
     title = f"{project.tracker.repo} paper {facts['to'][:10]}"
     thread = launch(project, t3, BRANCH, title, task)["threadId"]
+    given = False
     try:
         records = json.dumps({k: facts[k] for k in ("from", "to", "cards", "changes")}, indent=1)
         pieces = [
@@ -254,6 +255,7 @@ def write_words(
             f"Records:\n{records}",
         ]
         t3.send(thread, "\n\n".join(filter(None, pieces)))
+        given = True
         deadline = time.monotonic() + TIMEOUT_SECONDS
         while True:
             detail = t3.show_thread(thread)
@@ -269,7 +271,7 @@ def write_words(
                 raise TaskError("the writer took too long")
             sleep(3)
     finally:
-        archive_quietly(t3, thread)
+        (settle_quietly if given else archive_quietly)(t3, thread)
 
 
 def publish(

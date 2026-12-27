@@ -213,6 +213,7 @@ class Scheduler:
         )
 
     def retire(self, run: dict) -> None:
+        """Settle the step's thread, once it has stopped. One archived before stays archived."""
         if tid := run.get("thread"):
             detail = self.t3.show_thread(tid, messages=0)["thread"]
             if is_busy(detail):
@@ -220,7 +221,7 @@ class Scheduler:
                 if is_busy(self.t3.show_thread(tid, messages=0)["thread"]):
                     raise T3Error(f"waiting for {tid} to stop")
             if not detail.get("archived"):
-                self.t3.archive(tid)
+                self.t3.settle(tid)
             for key in ("thread", "link", "started"):
                 run.pop(key, None)
             self.save()

@@ -101,7 +101,7 @@ def test_moving_a_running_card_stops_its_agent(server, client, to):
     assert "data-working" in server.fragment("board")
     assert move(client, "running", to).status_code == 200
     scheduler.tick()
-    assert [t["threadId"] for t in scheduler.t3.archived] == [thread]
+    assert [t["threadId"] for t in scheduler.t3.settled] == [thread]
     assert ("1" in scheduler.runs) == (to == "ready")  # Ready starts it afresh.
 
 

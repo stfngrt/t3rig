@@ -154,6 +154,11 @@ The last line of an agent's reply decides what happens. t3rig tells the agent wh
 
 Anything else, or a failed run, blocks the card, except for a task with `talks`.
 
+Once a step has ended, t3rig settles its thread, so it's in T3's Settled list. The same goes for a
+step that is stopped because its card was closed or moved, once its run has stopped, and for the
+paper's thread. A thread that never got its task, because T3 gave it the wrong settings or no
+worktree, is archived instead.
+
 Replies are posted on the card (up to 12,000 characters), so use a project where that's fine. On
 GitLab, internal notes aren't shown to agents, and lines in a reply that GitLab would run as [quick
 actions](https://docs.gitlab.com/user/project/quick_actions/) are escaped.
@@ -161,7 +166,7 @@ actions](https://docs.gitlab.com/user/project/quick_actions/) are escaped.
 ### Questions
 
 For a task with `talks: true`, a turn that completes without an ending line is a {term}`question
-round`. Its thread stays open. t3rig posts the questions on the card with the thread's link, moves
+round`. Its thread stays open, neither settled nor archived. t3rig posts the questions on the card with the thread's link, moves
 the card to Needs answer, and tells the lead. Answer either way:
 
 - **In T3,** by replying in the thread. While the agent works on it, the card is back in its column.

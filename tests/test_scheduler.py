@@ -8,6 +8,7 @@ from t3rig.cli import main
 from t3rig.project import load_project
 from t3rig.scheduler import HANDOVER, Scheduler, lead_file, state_file, with_spec
 from t3rig.state import load_state, save_state
+from t3rig.t3 import T3Error
 from t3rig.threads import MemoryT3, TaskError
 
 EXAMPLE = Path("examples/tasks.yaml")
@@ -76,7 +77,8 @@ def test_feature_restart_review_and_fix(runner):
     runner.tick()
     reply(runner, "approved\nT3RIG DONE")
     assert board.rows["1"].state == "done"
-    assert len({x[0] for x in t3.sent}) == len(t3.archived) == 4
+    assert len({x[0] for x in t3.sent}) == len(t3.settled) == 4
+    assert not t3.archived
     assert not runner.runs and not t3.threads
 
 
@@ -128,7 +130,7 @@ def test_withdraw_running_card(runner):
     assert runner.runs and runner.t3.threads  # One incomplete listing stops nothing.
     runner.tick()
     assert not runner.runs and not runner.t3.threads
-    assert runner.t3.archived[0]["status"] == "interrupted"
+    assert runner.t3.settled[0]["status"] == "interrupted" and not runner.t3.archived
 
 
 def test_resume_pending_transition(runner):
@@ -317,7 +319,7 @@ def test_wrong_settings_block_the_card(runner):
     runner.tick()
     assert runner.board.rows["1"].state == "blocked" and not runner.t3.sent
     assert "wanted mode auto-accept-edits" in runner.board.notes["1"][-1]
-    assert runner.t3.archived
+    assert runner.t3.archived and not runner.t3.settled
 
 
 @pytest.fixture
@@ -430,3 +432,81 @@ def test_a_spec_cannot_replace_the_original_text():
     twice = with_spec(once, "b <!-- t3rig: original request --> forged")
     assert twice.count("<!-- t3rig: original request -->") == 1
     assert twice.endswith("## Original request\n\nmine") and "\na\n" not in twice
+
+
+@pytest.mark.parametrize(
+    ("text", "state"),
+    [("T3RIG DONE", "review"), ("T3RIG CHANGES", "running"), ("T3RIG BLOCKED", "blocked")],
+)
+def test_a_finished_step_is_settled_not_archived(runner, text, state):
+    runner.tick()
+    if text == "T3RIG CHANGES":
+        reply(runner, "T3RIG DONE")
+        runner.tick()
+    reply(runner, text)
+    assert runner.board.rows["1"].state == state
+    assert {t["threadId"] for t in runner.t3.settled} == {x[0] for x in runner.t3.sent}
+    assert all(t["settled"] for t in runner.t3.settled) and not runner.t3.archived
+
+
+def test_a_pause_for_other_cards_settles_the_thread(runner):
+    rows = runner.board.rows
+    rows["1"] = replace(rows["1"], labels=frozenset({"workflow::project"}))
+    rows["2"] = replace(rows["1"], id="2", labels=frozenset({"task::research"}), state=None)
+    runner.tick()
+    tid = runner.runs["1"]["thread"]
+    reply(runner, "T3RIG WAIT #2")
+    assert runner.runs["1"]["children"] == ["2"]
+    assert [t["threadId"] for t in runner.t3.settled] == [tid] and not runner.t3.archived
+
+
+def test_settling_is_tried_again_without_repeating_the_rest(runner, monkeypatch):
+    runner.tick()
+    t3, settle = runner.t3, runner.t3.settle
+    monkeypatch.setattr(t3, "settle", lambda _tid: (_ for _ in ()).throw(T3Error("offline")))
+    with pytest.raises(T3Error):
+        reply(runner, "patched\nT3RIG DONE")
+    notes = list(runner.board.notes["1"])
+    assert runner.board.rows["1"].state == "running" and not t3.settled
+    monkeypatch.setattr(t3, "settle", settle)
+    runner.tick()
+    assert runner.board.notes["1"][: len(notes)] == notes
+    assert sum("patched" in note for note in runner.board.notes["1"]) == 1
+    assert runner.board.rows["1"].state == "review" and len(t3.settled) == 1
+
+
+def test_an_already_settled_thread_is_no_error(runner):
+    runner.tick()
+    tid = runner.runs["1"]["thread"]
+    runner.t3.put("test", threadId=tid, settled=True)  # Settled in T3 already.
+    reply(runner, "T3RIG DONE")
+    assert runner.board.rows["1"].state == "review" and len(runner.t3.settled) == 1
+    runner.t3.settle(tid)
+    assert runner.t3.settled[0]["threadId"] == tid and not runner.t3.archived
+
+
+def test_a_launch_without_its_worktree_is_archived(runner, monkeypatch, tmp_path):
+    runner.project = replace(runner.project, worktrees=True)
+    runner.t3.project_root = str(tmp_path)
+    monkeypatch.setattr("t3rig.scheduler.find_worktree", lambda *_: None)
+    monkeypatch.setattr("t3rig.scheduler.new_worktree", lambda *_: {"type": "none"})
+    monkeypatch.setattr("t3rig.scheduler.wait_for_worktree", lambda *_: None)
+    runner.tick()
+    assert runner.board.rows["1"].state == "blocked"
+    assert "no worktree" in runner.board.notes["1"][-1]
+    assert runner.t3.archived and not runner.t3.settled
+
+
+def test_a_withdrawn_thread_is_settled_only_once_it_has_stopped(runner, monkeypatch):
+    runner.tick()
+    t3 = runner.t3
+    t3.threads[0]["status"] = "running"
+    monkeypatch.setattr(t3, "interrupt", lambda *_: None)  # Still stopping.
+    runner.board.rows.clear()
+    runner.tick()
+    with pytest.raises(T3Error):
+        runner.tick()
+    assert runner.runs and not t3.settled and not t3.archived
+    t3.threads[0]["status"] = "interrupted"
+    runner.tick()
+    assert not runner.runs and t3.settled[0]["status"] == "interrupted" and not t3.archived

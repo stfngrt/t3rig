@@ -20,7 +20,8 @@ workflow
   The {term}`tasks <task>` a card goes through, in order.
 
 step
-  One {term}`task` of a card's {term}`workflow`, run in its own fresh T3 thread.
+  One {term}`task` of a card's {term}`workflow`, run in its own fresh T3 thread. Once the step
+  has ended, its thread is settled.
 
 check
   A task with `returns_to`: it can send the card back to an earlier step. Cards are in the review

@@ -22,6 +22,8 @@ the version is 0.x, a minor version can change behaviour.
   the card. This repository's `spec` step uses it ([ADR 0011](docs/adr/0011-the-description-is-the-spec.md)).
 - **`lead`** makes a T3 thread the project's lead. t3rig messages it when a card stops or is done.
 - **`AGENTS.md`** from the project's checkout is given to every thread.
+- **Finished threads are settled**, not archived, so they're in T3's Settled list. A thread that
+  never got its task is still archived.
 - On GitLab, cards are taken in board order, agents don't see internal notes, and replies can't run
   quick actions.
 - **Removed:** OpenRig-compatible rigs and seats, with `validate`, `up`, `ps`, `send`, `log`, `stop`,

@@ -12,6 +12,7 @@ from t3rig.page import BoardServer, create_app
 from t3rig.paper import BRANCH, editions, folder, gather, publish, read_edition, tree
 from t3rig.project import load_project
 from t3rig.scheduler import Scheduler
+from t3rig.t3 import T3Error
 from t3rig.threads import MemoryT3, TaskError
 
 NOW = datetime.now().astimezone().replace(hour=12)
@@ -123,7 +124,7 @@ def test_a_paper_leads_down_to_the_work(desk, client):
     path = write(
         desk, words(story(), story("Second"), briefs=[{"about": ["#1"], "text": "Queued"}])
     )
-    assert path.name == f"{TODAY}.json" and len(desk.t3.archived) == 1
+    assert path.name == f"{TODAY}.json" and len(desk.t3.settled) == 1 and not desk.t3.archived
     front = client.get("/").text
     assert "It &lt;b&gt;works" in front and f'href="/paper/{TODAY}/1"' in front
     assert "Queued" in front and "Stuck one" in front and "one\n" not in front
@@ -190,7 +191,7 @@ def test_a_bad_page_keeps_the_earlier_one(desk, reply):
     with pytest.raises(TaskError):
         write(desk, reply)
     assert read_edition(desk.path, TODAY) == json.loads(before)
-    assert len(desk.t3.archived) == 2
+    assert len(desk.t3.settled) == 2 and not desk.t3.archived
 
 
 def test_a_quiet_day_needs_no_agent(desk, client):
@@ -234,3 +235,15 @@ def test_the_paper_is_due_once_a_day(desk):
     assert not server.is_due(NOW)
     server.tried = date.today()
     assert not server.is_due(NOW)
+
+
+def test_a_writer_that_never_got_its_task_is_archived(desk, monkeypatch):
+    finished(desk, "9", 2)
+
+    def offline(*_):
+        raise T3Error("offline")
+
+    monkeypatch.setattr(desk.t3, "send", offline)
+    with pytest.raises(T3Error):
+        write(desk, words())
+    assert len(desk.t3.archived) == 1 and not desk.t3.settled

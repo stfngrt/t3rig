@@ -41,7 +41,13 @@ class T3(Protocol):
 
     def interrupt(self, thread_id: str, reason: str) -> None: ...
 
-    def archive(self, thread_id: str) -> None: ...
+    def archive(self, thread_id: str) -> None:
+        """Hide a thread that never got its task: there's nothing in it to read."""
+        ...
+
+    def settle(self, thread_id: str) -> None:
+        """Move a thread whose work is over to T3's Settled list. Settling it again is no error."""
+        ...
 
 
 class Tools(Protocol):
@@ -93,6 +99,9 @@ class T3Code:
     def archive(self, thread_id: str) -> None:
         self._call("t3_thread_organize", action="archive", threadId=thread_id)
 
+    def settle(self, thread_id: str) -> None:
+        self._call("t3_thread_organize", action="settle", threadId=thread_id)
+
 
 @dataclass
 class MemoryT3:
@@ -108,6 +117,7 @@ class MemoryT3:
     applied_mode: str | None = None  # Launch with this mode whatever was asked.
     threads: list[dict[str, Any]] = field(default_factory=list)  # Newest first.
     archived: list[dict[str, Any]] = field(default_factory=list)
+    settled: list[dict[str, Any]] = field(default_factory=list)
     messages: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
     sent: list[tuple[str, str]] = field(default_factory=list)
     launched: list[dict[str, Any]] = field(default_factory=list)
@@ -130,7 +140,7 @@ class MemoryT3:
         said.append({"role": role, "text": text, "runId": run_id})
 
     def _find(self, thread_id: str) -> dict[str, Any]:
-        for thread in [*self.threads, *self.archived]:
+        for thread in [*self.threads, *self.archived, *self.settled]:
             if thread["threadId"] == thread_id:
                 return thread
         raise T3Error(f"`thread show` exited 1: Thread {thread_id} is no longer available.")
@@ -176,6 +186,14 @@ class MemoryT3:
         thread = self._find(thread_id)
         self.threads.remove(thread)
         self.archived.insert(0, thread)
+        thread["archived"] = True
+
+    def settle(self, thread_id: str) -> None:
+        thread = self._find(thread_id)
+        if thread in self.threads:
+            self.threads.remove(thread)
+            self.settled.insert(0, thread)
+        thread["settled"] = True
 
 
 def is_busy(thread: dict[str, Any]) -> bool:
@@ -197,6 +215,11 @@ def project_id(t3: T3, directory: Path) -> str:
 def archive_quietly(t3: T3, thread_id: str) -> None:
     with suppress(T3Error):  # The caller is already reporting the failure that led here.
         t3.archive(thread_id)
+
+
+def settle_quietly(t3: T3, thread_id: str) -> None:
+    with suppress(T3Error):
+        t3.settle(thread_id)
 
 
 def launch_checked(

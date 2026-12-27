@@ -12,11 +12,12 @@ from t3rig.boards import ADAPTERS, TrackerError
 from t3rig.mcp import ACCESS_LEVELS, login
 from t3rig.page import HOST, serve
 from t3rig.paper import gather, publish
-from t3rig.project import load_project
-from t3rig.scheduler import Scheduler, lead_file, poll, preview, state_file
+from t3rig.project import Project, load_project
+from t3rig.scheduler import Scheduler, code_host, lead_file, poll, preview, state_file
 from t3rig.state import save_state, single_runner
 from t3rig.t3 import T3Error
 from t3rig.threads import T3Code, TaskError
+from t3rig.worktrees import origin
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -64,6 +65,18 @@ def _login(access: str) -> None:
     print("Revoke it with `t3 auth session revoke` (find it with `t3 auth session list`).")
 
 
+def wrong_origin(project: Project) -> str | None:
+    """What's wrong if the checkout's `origin`, which cards are built from and pushed to, isn't the
+    repository in `code`. Reads only the local git settings."""
+    if not project.code:
+        return None
+    wanted, found = project.code.address, origin(project.cwd)
+    host, _, repo = wanted.partition("/")
+    if found and found.casefold() == f"{host.partition(':')[0]}/{repo}".casefold():
+        return None
+    return f"`code` is {wanted}, but this checkout's `origin` is {found or 'not a known address'}"
+
+
 def _run(args: argparse.Namespace) -> None:
     if args.command == "login":
         _login(args.access)
@@ -72,6 +85,8 @@ def _run(args: argparse.Namespace) -> None:
     board = ADAPTERS[project.tracker.kind](project.tracker)
     if args.command == "check":
         print(f"Valid project for {project.tracker.kind} {project.tracker.repo}")
+        if warning := wrong_origin(project):
+            print(f"warning: {warning}", file=sys.stderr)
     elif args.command == "setup":
         for line in board.setup(project.selectors) or ["nothing; it was all there"]:
             print(f"Created {line}")
@@ -93,7 +108,7 @@ def _run(args: argparse.Namespace) -> None:
             raise TaskError("interval must be positive")
         path = state_file(project)
         with single_runner(path):
-            scheduler = Scheduler(project, board, T3Code(), path)
+            scheduler = Scheduler(project, board, T3Code(), path, code=code_host(project, board))
             if args.once:
                 scheduler.tick()
             elif args.no_page:

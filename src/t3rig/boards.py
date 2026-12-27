@@ -1,7 +1,7 @@
 """Issue boards behind one small interface. The tracker owns the board; t3rig reads and moves cards.
 
 To add a tracker, implement `Board` and register it in `ADAPTERS`. Nothing else knows which tracker
-is in use.
+is in use. The code and its merge requests can live on another host, behind `Merging`.
 """
 
 import json
@@ -23,6 +23,12 @@ STATE_COLORS = {
     "done": "#108548",
 }
 SELECTOR_COLOR = "#737278"
+CODE_HOSTS = ("github", "gitlab")  # The adapters that are `Merging` too.
+PLANNER = 15  # GitLab's access level from which a member's comments reach agents.
+# What GitHub's check runs and commit statuses end with. The rest, such as "cancelled", is neither.
+PASSED = {"success", "skipped", "neutral"}
+FAILED = {"failure", "timed_out", "startup_failure", "error"}
+HEARD = 500  # How many ids of comments on merge requests that aren't open any more are kept.
 
 
 class TrackerError(Exception):
@@ -65,7 +71,7 @@ def card_ref(card_id: str) -> str:
 class Comment:
     """A comment on a card, or on the open merge request from a card's branch."""
 
-    id: int
+    id: int | str  # Text on a GitHub pull request, which has several rows of ids.
     card: str  # The card's id.
     url: str
     body: str
@@ -88,7 +94,8 @@ class Board(Protocol):
         ...
 
     def comments(self, card_id: str) -> list[tuple[int, str]]:
-        """A card's comments, oldest first, with their ids."""
+        """A card's comments, oldest first, with their ids. Only from people with access to the
+        project, since agents are given them. Raise TrackerError if that can't be found out."""
         ...
 
     def own_comments(self, after: int | None) -> tuple[int, list[Comment]]:
@@ -111,6 +118,8 @@ class Board(Protocol):
         """Replace the card's description, or add and remove a label."""
         ...
 
+    def close(self, card: Card) -> None: ...
+
     def setup(self, selectors: list[str]) -> list[str]:
         """Create what's missing for these selector labels and the columns. Says what it made."""
         ...
@@ -126,21 +135,28 @@ class MergeRequest:
     sha: str  # Its newest commit.
     behind: bool = False  # The default branch moved on, so it can't be merged as it is.
     conflict: bool = False
-    pipeline: str | None = None  # Its newest pipeline's status, such as "running" or "failed".
+    # Its newest pipeline's status. t3rig acts on "failed" and "success"; any other is neither.
+    pipeline: str | None = None
 
 
 class Merging(Protocol):
-    """What a board that has merge requests can do as well. Only GitLab, for now."""
+    """The host of the code and its merge requests. It can be the board's or another one."""
 
     def merge_request(self, branch: str) -> MergeRequest | None:
-        """The newest merge request from this branch, in any state, or None."""
+        """The newest merge request from this branch of the repository itself, in any state, or
+        None. Never one from a fork: anyone can name a branch there."""
         ...
 
-    def merge_request_notes(self, iid: str) -> list[tuple[int, str]]:
-        """Its comments, oldest first, with their ids. Not GitLab's own system notes."""
+    def merge_request_notes(self, iid: str) -> list[tuple[int | str, str]]:
+        """Its comments, oldest first, with their ids. Only from people with access, as in
+        `Board.comments`, and not the host's own system notes. Whole numbers are one rising row
+        of ids; text can be in any order."""
         ...
 
-    def close(self, card: Card) -> None: ...
+    def own_remarks(self, after: Any) -> tuple[Any, list[Comment]]:
+        """As `Board.own_comments`, for the open merge requests from cards' branches only. The
+        place to go on from is this host's own, and can be written as JSON."""
+        ...
 
 
 @dataclass(frozen=True)
@@ -150,6 +166,11 @@ class BoardConfig:
     states: dict[str, str]
     project_id: str | None = None
     host: str | None = None
+
+    @property
+    def address(self) -> str:
+        """The repository with its host, such as `github.com/owner/app`."""
+        return f"{self.host or self.kind + '.com'}/{self.repo}"
 
 
 def run_json(command: list[str], *, json_output: bool = True) -> Any:
@@ -186,11 +207,24 @@ class Forge:
             self.account = run_json([*self.cli, "user"])["id"]
         return author == self.account
 
-    def pages(self, path: str) -> Iterator[dict[str, Any]]:
+    def trusted(self) -> set[int]:
+        """The ids of the accounts whose comments may reach agents. Asked each time, so that
+        someone who lost access is out at once."""
+        raise NotImplementedError
+
+    def from_trusted(self, rows: list[dict[str, Any]], who: str) -> list[dict[str, Any]]:
+        """The comments by people with access. `who` is the key with the author."""
+        trusted = self.trusted() if rows else set()
+        return [row for row in rows if (row.get(who) or {}).get("id") in trusted]
+
+    def pages(self, path: str, key: str | None = None) -> Iterator[dict[str, Any]]:
+        """The rows of a paged list, which some answers hold under a `key`."""
         sep = "&" if "?" in path else "?"
         page = 1
         while True:
             rows = run_json([*self.cli, f"{self.base}{path}{sep}per_page=100&page={page}"])
+            if key:
+                rows = rows.get(key) if isinstance(rows, dict) else None
             if not isinstance(rows, list):
                 raise TrackerError("expected an issue tracker list")
             yield from rows
@@ -248,23 +282,13 @@ class GitLab(Forge):
         return cards
 
     def merge_request(self, branch: str) -> MergeRequest | None:
-        rows = run_json(
-            [
-                *self.cli,
-                f"{self.base}/merge_requests?source_branch={quote(branch, safe='')}"
-                "&state=all&order_by=created_at&sort=desc&per_page=1",
-            ]
-        )
-        if not isinstance(rows, list):
-            raise TrackerError("expected a list of merge requests")
-        if not rows:
+        path = f"/merge_requests?source_branch={quote(branch, safe='')}&state=all"
+        rows = self.pages(f"{path}&order_by=created_at&sort=desc")
+        newest = next((row for row in rows if self.from_here(row)), None)
+        if newest is None:
             return None
-        row = run_json(
-            [
-                *self.cli,
-                f"{self.base}/merge_requests/{rows[0]['iid']}?with_merge_status_recheck=true",
-            ]
-        )
+        path = f"{self.base}/merge_requests/{newest['iid']}?with_merge_status_recheck=true"
+        row = run_json([*self.cli, path])
         status = row.get("detailed_merge_status") or ""
         return MergeRequest(
             str(row["iid"]),
@@ -276,12 +300,28 @@ class GitLab(Forge):
             pipeline=(row.get("head_pipeline") or {}).get("status"),
         )
 
-    def merge_request_notes(self, iid: str) -> list[tuple[int, str]]:
-        return [
-            (note["id"], note["body"])
-            for note in self.pages(f"/merge_requests/{iid}/notes?order_by=created_at&sort=asc")
+    def from_here(self, row: dict[str, Any]) -> bool:
+        """Whether a merge request comes from the project itself, not from a fork."""
+        return row.get("source_project_id") == row.get("target_project_id")
+
+    def trusted(self) -> set[int]:
+        return {
+            row["id"]
+            for row in self.pages("/members/all")  # Also those of its groups.
+            if row["access_level"] >= PLANNER and row.get("state", "active") == "active"
+        }
+
+    def notes(self, path: str) -> list[tuple[int, str]]:
+        # Internal notes stay out: the agent's reply is posted where everyone can read it.
+        rows = [
+            note
+            for note in self.pages(f"{path}/notes?order_by=created_at&sort=asc")
             if not (note.get("system") or note.get("internal") or note.get("confidential"))
         ]
+        return [(note["id"], note["body"]) for note in self.from_trusted(rows, "author")]
+
+    def merge_request_notes(self, iid: str) -> list[tuple[int | str, str]]:
+        return self.notes(f"/merge_requests/{iid}")
 
     def close(self, card: Card) -> None:
         run_json(
@@ -289,12 +329,7 @@ class GitLab(Forge):
         )
 
     def comments(self, card_id: str) -> list[tuple[int, str]]:
-        # Internal notes stay out: the agent's reply is posted where everyone can read it.
-        return [
-            (note["id"], note["body"])
-            for note in self.pages(f"/issues/{card_id}/notes?order_by=created_at&sort=asc")
-            if not (note.get("system") or note.get("internal") or note.get("confidential"))
-        ]
+        return self.notes(f"/issues/{card_id}")
 
     def own_comments(self, after: int | None) -> tuple[int, list[Comment]]:
         # One request covers every card and merge request. An event's id says when GitLab listed
@@ -317,7 +352,7 @@ class GitLab(Forge):
         requests = {
             row["iid"]: (row["source_branch"].removeprefix("issue-"), row["web_url"])
             for row in self.about(notes, "MergeRequest", "/merge_requests?state=opened&")
-            if row["source_branch"].startswith("issue-")
+            if row["source_branch"].startswith("issue-") and self.from_here(row)
         }
         found = []
         for note in reversed(notes):
@@ -326,6 +361,10 @@ class GitLab(Forge):
                 url = f"{place[1]}#note_{note['id']}"
                 found.append(Comment(note["id"], place[0], url, note["body"], merging))
         return newest, found
+
+    def own_remarks(self, after: Any) -> tuple[Any, list[Comment]]:
+        newest, found = self.own_comments(after)
+        return newest, [comment for comment in found if comment.merge_request]
 
     def about(self, notes: list[dict[str, Any]], kind: str, path: str) -> list[dict[str, Any]]:
         """The issues or merge requests these comments are on."""
@@ -375,8 +414,20 @@ def without_quick_actions(body: str) -> str:
     return re.sub(r"(?m)^/(?=[A-Za-z_]+(?:\s|$))", r"\\/", body.replace("\r", ""))
 
 
+def verdict(results: list[str | None]) -> str | None:
+    """One status for GitHub's checks on a commit, from what each ended with. None is a check
+    that hasn't finished."""
+    if any(result in FAILED for result in results):
+        return "failed"
+    if None in results:
+        return "running"
+    if results and all(result in PASSED for result in results):
+        return "success"
+    return "unclear" if results else None
+
+
 class GitHub(Forge):
-    """GitHub issues, with labels as the columns."""
+    """GitHub issues, with labels as the columns, and its pull requests as merge requests."""
 
     def __init__(self, config: BoardConfig):
         super().__init__(config, "gh", f"repos/{config.repo}")
@@ -393,7 +444,104 @@ class GitHub(Forge):
         return cards
 
     def comments(self, card_id: str) -> list[tuple[int, str]]:
-        return [(row["id"], row["body"]) for row in self.pages(f"/issues/{card_id}/comments")]
+        rows = list(self.pages(f"/issues/{card_id}/comments"))
+        return [(row["id"], row["body"] or "") for row in self.from_trusted(rows, "user")]
+
+    def trusted(self) -> set[int]:
+        return {
+            row["id"]
+            for row in self.pages("/collaborators")  # Also through teams and organisations.
+            if (row.get("permissions") or {}).get("push")
+        }
+
+    def from_here(self, row: dict[str, Any]) -> bool:
+        """Whether a pull request comes from the repository itself, not from a fork. A deleted
+        fork is empty."""
+        return (row["head"].get("repo") or {}).get("id") == row["base"]["repo"]["id"]
+
+    def merge_request(self, branch: str) -> MergeRequest | None:
+        owner = self.config.repo.partition("/")[0]
+        path = f"/pulls?head={owner}:{quote(branch, safe='')}&state=all&sort=created&direction=desc"
+        rows = (r for r in self.pages(path) if r["head"]["ref"] == branch and self.from_here(r))
+        newest = next(rows, None)
+        if newest is None:
+            return None
+        row = run_json([*self.cli, f"{self.base}/pulls/{newest['number']}"])
+        iid, url, sha = str(row["number"]), row["html_url"], row["head"]["sha"]
+        if row["state"] != "open":
+            return MergeRequest(iid, url, "merged" if row.get("merged_at") else "closed", sha)
+        return MergeRequest(
+            iid,
+            url,
+            "opened",
+            sha,
+            behind=self.behind(row),
+            conflict=row.get("mergeable") is False,  # Empty until GitHub has worked it out.
+            pipeline=self.checks(sha),
+        )
+
+    def behind(self, row: dict[str, Any]) -> bool:
+        """Whether a pull request can't be merged because the default branch moved on. GitHub
+        gives only one reason, so "blocked" and "draft" can hide this one."""
+        state = row.get("mergeable_state")
+        if state not in {"blocked", "draft"}:
+            return state == "behind"
+        default = quote(row["base"]["repo"]["default_branch"], safe="")
+        path = f"{self.base}/compare/{default}...{row['head']['sha']}"
+        return run_json([*self.cli, path])["behind_by"] > 0
+
+    def checks(self, sha: str) -> str | None:
+        """The verdict on a commit's check runs and its older kind, commit statuses."""
+        runs = self.pages(f"/commits/{sha}/check-runs", "check_runs")
+        results = [r["conclusion"] if r["status"] == "completed" else None for r in runs]
+        # Without any, the combined state says "pending", so only the list counts.
+        states = [row["state"] for row in self.pages(f"/commits/{sha}/status", "statuses")]
+        return verdict(results + [None if state == "pending" else state for state in states])
+
+    def remarks(self, iid: str) -> list[dict[str, Any]]:
+        """All comments on a pull request, oldest first. Its three kinds have ids of their own,
+        so `key` has the kind too. Those of a review that isn't submitted yet stay out."""
+        reviews = list(self.pages(f"/pulls/{iid}/reviews"))
+        drafts = {row["id"] for row in reviews if row["state"] == "PENDING"}
+        kinds = {
+            "conversation": list(self.pages(f"/issues/{iid}/comments")),
+            "inline": [
+                row
+                for row in self.pages(f"/pulls/{iid}/comments")
+                if row.get("pull_request_review_id") not in drafts
+            ],
+            "review": [row for row in reviews if row["id"] not in drafts],
+        }
+        rows = [
+            row | {"key": f"{kind}:{row['id']}", "at": row.get("submitted_at") or row["created_at"]}
+            for kind, found in kinds.items()
+            for row in found
+            if row.get("body")
+        ]
+        return sorted(rows, key=lambda row: row["at"])
+
+    def merge_request_notes(self, iid: str) -> list[tuple[int | str, str]]:
+        return [(row["key"], row["body"]) for row in self.from_trusted(self.remarks(iid), "user")]
+
+    def own_remarks(self, after: Any) -> tuple[Any, list[Comment]]:
+        # An inline comment may have got its id while its review was a draft, so a newer one can
+        # show up first. That's why the place to go on from is every id that was listed.
+        known, listed, found = after or [], [], []
+        for pull in list(self.pages("/pulls?state=open")):
+            branch = pull["head"]["ref"]
+            if not branch.startswith("issue-") or not self.from_here(pull):
+                continue
+            card_id = branch.removeprefix("issue-")
+            for row in self.remarks(str(pull["number"])):
+                if self.is_own((row.get("user") or {}).get("id")):
+                    listed.append(row["key"])
+                    comment = Comment(row["key"], card_id, row["html_url"], row["body"], True)
+                    if after is not None and row["key"] not in known:
+                        found.append(comment)
+        return [key for key in known if key not in listed][-HEARD:] + listed, found
+
+    def close(self, card: Card) -> None:
+        run_json([*self.cli, f"{self.base}/issues/{card.id}", "-X", "PATCH", "-f", "state=closed"])
 
     def own_comments(self, after: int | None) -> tuple[int, list[Comment]]:
         newest, found = after or 0, []

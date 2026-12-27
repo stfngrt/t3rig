@@ -30,13 +30,30 @@ they still arrive.
 ## Not a security boundary
 
 - Modes make an agent ask before acting. They don't isolate it: an agent that may run shell commands
-  could use your `t3` or `glab` login.
+  could use your `t3`, `glab` or `gh` login.
 - "Do not edit files" in a check's instructions is guidance, not a read-only filesystem.
 - With `merge_requests`, the prompt lets steps commit, push the card's branch and open its merge
   request, and forbids merging, approving, closing the card and pushing anywhere else. That's
-  guidance too: they use your `git` and `glab` logins, which can do all of it. Protect the default
-  branch in GitLab, and require a passed pipeline to merge.
+  guidance too: they use your `git`, `glab` and `gh` logins, which can do all of it. Protect the default
+  branch where the code is, in GitLab or GitHub, and require a passed pipeline to merge.
 - `go_live` commands run in the project's main folder under your account, without a sandbox, after
   every merge. Whoever can merge decides what they run.
-- Anyone who can move a card to Ready can start agent work, and anyone who can comment on a card can
-  put text in front of its agent. On a public project, check a card's comments before approving it.
+- Anyone who can move a card to Ready can start agent work.
+- Anyone who can open an issue writes its description, which agents do get. On a public project, read a
+  stranger's card before approving it.
+
+(who-reaches-agents)=
+## Whose comments reach agents
+
+Only comments from people with access to the project are given to agents, on cards and on merge requests.
+The rest are left out, also those from bots without access.
+
+| Host | Who has access |
+|---|---|
+| GitLab | Members of the project with at least the Planner role, also through a group |
+| GitHub | People who can write to the repository, also through a team or organisation |
+
+If the board and the code are on two hosts, each has its own list. t3rig asks for it each time it reads
+comments. If it can't be read, the poll fails and is tried again, and no agent gets a comment. GitHub
+shows the list only to accounts that can write to the repository, so t3rig's must. On GitLab, t3rig's
+account needs the Planner role or more as a member, or its own comments are left out too.

@@ -277,9 +277,6 @@ def test_a_waiting_plan_judges_a_reopened_child_by_its_column(rig):
 
 def test_check_refuses_merge_requests_on_other_trackers(tmp_path):
     path = tmp_path / "tasks.yaml"
-    path.write_text(TASKS.replace("kind: gitlab", "kind: github").replace("example/app", "a/b"))
-    with pytest.raises(TaskError, match="only with GitLab"):
-        load_project(path)
     path.write_text(TASKS.replace("merge_requests: true", "go_live: {run: deploy}"))
     with pytest.raises(TaskError):
         load_project(path)

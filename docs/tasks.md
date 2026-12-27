@@ -131,8 +131,8 @@ first and checks what comes back, and the rig builds. Cards and fresh threads do
 is the one lasting thread. Run `t3rig lead` inside that thread, and t3rig messages it when:
 
 - its work on a card stops in Needs answer, Approve or Done, and for each {term}`question round`;
-- you comment on a card or its open merge request, unless an agent building it or talking on it was
-  given the comment already;
+- you comment on a card or its open merge request, on whichever host each is, unless an agent building
+  it or talking on it was given the comment already;
 - a question round was answered in its thread in T3;
 - a card's merge request was closed without merging;
 - a card's thread waits for a person in T3, for a permission or an answer;
@@ -190,6 +190,10 @@ for cards that are worked at once, `wake_lead_minutes` is how often the {term}`l
 without it), `cwd` is the project folder (default: the file's folder), and `worktrees: false` works
 in the checkout itself, one card at a time.
 
+`code`, also at the top level, says where the code and its merge requests are if that's not where the
+board is. It takes `kind` (`github` or `gitlab`), `repo` and, for your own server, `host`. See
+[code on another host](#code-elsewhere).
+
 Each entry in `tasks` takes:
 
 | Key | |
@@ -205,8 +209,8 @@ Each entry in `tasks` takes:
 | `waits: true` | Lets it pause until other cards are done |
 | `talks: true` | A reply without an ending line is a {term}`question round`: see below |
 
-At the top level, `merge_requests: true` makes finished work wait at its merge request (GitLab only,
-and with worktrees), and `go_live` takes `run`, the command that brings a merged change into use, and
+At the top level, `merge_requests: true` makes finished work wait at its merge request (it needs
+worktrees), and `go_live` takes `run`, the command that brings a merged change into use, and
 `check`, one that says whether it worked. `go_live` needs `merge_requests`. See below.
 
 A workflow has `steps`, and `max_review_rounds` (default 2): how many times its checks may find
@@ -222,7 +226,10 @@ it's merged and live. The steps do the git work: tell them in their instructions
 repository's `implement` does, to commit, push the branch `issue-<n>`, open its merge request or
 update the one there is, and fix what fails in its pipeline. Their prompt then allows that, and still
 forbids merging, approving, closing the card and pushing anywhere else. Don't use `Closes #<n>`:
-t3rig closes the card itself, at the end.
+t3rig closes the card itself, at the end. On GitHub, the merge request is a pull request.
+
+Only a merge request from the repository's own branch counts. One from a fork is ignored, even if its
+branch has the same name.
 
 When the last step has passed, t3rig looks at the card's worktree and the newest merge request from
 its branch:
@@ -239,13 +246,15 @@ its branch:
 **Merging it is your yes,** also while the review still runs: it then goes live once the review has
 passed. t3rig has no page or button for it, on purpose: the merge request is the one place to
 approve. t3rig sees the merge at its next poll, goes live, then moves the card to
-Done and closes it. If a request to GitLab fails, it's tried again at the next poll. t3rig never
+Done and closes it. If a request to GitLab or GitHub fails, it's tried again at the next poll. t3rig never
 merges. If the merge request is closed without merging, the lead is told
 once, and the card stays in Approve.
 
 **A no goes back to the builder:** comment on the merge request and move the card from Approve to
 Ready. The {term}`builder`'s step starts again, without the steps before it and with a fresh set of
-rounds, and gets the merge request's comments made since it was last started. It gets those at every
+rounds, and gets the merge request's comments made since it was last started, if their author [has
+access](permissions.md#who-reaches-agents). On GitHub those are the conversation, inline comments and
+the texts of submitted reviews. It gets those at every
 start, also one that isn't your no, so none is lost. Its
 instructions say to update the same merge request and resolve the threads it dealt with. Then the
 checks run again, and the card is back in Approve.
@@ -256,6 +265,20 @@ Approve with a note on why. A pipeline that's still running is no reason. If the
 after the builder was started for it, or the same reason holds for the same commit after a fix, the
 card goes to Needs answer instead. A passed pipeline starts that count again. Another reason in
 between doesn't.
+
+What counts, on each host:
+
+| | GitLab | GitHub |
+|---|---|---|
+| The default branch moved on | Only if the project's merges must fast-forward | Only if it can stop the merge: GitHub says the branch is behind, or says "blocked" or "draft" and the default branch has commits the branch doesn't |
+| Conflict | GitLab reports one | GitHub reports one |
+| Failed | The newest pipeline failed | Any check on the newest commit failed or timed out |
+| Running | The newest pipeline hasn't ended | No check failed, and one hasn't ended |
+| Passed | The newest pipeline passed | There's at least one check, and all of them passed, were skipped or are neutral |
+
+Anything else is no reason to go back, and doesn't count as passed: a cancelled check, one that waits
+for a person, or an answer the host is still working out, such as whether there's a conflict. The card
+stays in Approve, and t3rig looks again at the next poll.
 
 **A card keeps its {term}`place`** from when its builder starts until it's merged and live, closed, or moved
 to Done or to no column. So Approve counts towards `max_parallel`, and so does Needs answer after a
@@ -268,6 +291,30 @@ starts again with such a workflow gives its place up.
 
 A card whose questions are answered while every place is taken finishes that step, and its builder waits
 in the running column, ahead of the cards in Ready. The board page says what it waits for.
+
+(code-elsewhere)=
+### Code on another host
+
+The board can stay on one host while the code, its merge requests and its pipeline are on another. Every
+combination of GitLab and GitHub works, and so do two repositories on one host:
+
+```yaml
+tracker:
+  kind: gitlab
+  repo: example/team/app
+code:
+  kind: github
+  repo: example/app
+merge_requests: true
+```
+
+Sign in to both `glab` and `gh`, with accounts that can read [who has
+access](permissions.md#who-reaches-agents). `origin` in the project's folder must be the repository in
+`code`, since cards are built from it and pushed to it. `t3rig check` warns if it isn't.
+
+For merge requests on GitHub, t3rig makes about eight requests per poll for each card in Approve, so
+around 1,000 an hour. GitHub allows an account 5,000. With several cards in Approve at once, set a longer
+`--interval`.
 
 ### Going live
 
@@ -283,7 +330,7 @@ Without `go_live`, the merge is the end.
 - **If going live fails,** the card goes to Needs answer, with the end of the command's output, and
   the lead is told. Nothing else goes live: later merged cards wait in Approve. Moving that card to
   Ready tries again with the newest version. Merging stays possible, because t3rig can't block
-  GitLab's button.
+  the merge button.
 - **If t3rig stops halfway,** it carries on at the same point and never runs the command twice by
   itself. Stopping t3rig also stops a go-live command that's running, and that doesn't count as a
   failure. If it was stopped while `go_live.run` ran, the next start runs the check command, or without
@@ -317,7 +364,8 @@ step that is stopped because its card was closed or moved, once its run has stop
 paper's thread. A thread that never got its task, because T3 gave it the wrong settings or no
 worktree, is archived instead.
 
-Replies are posted on the card (up to 12,000 characters), so use a project where that's fine. On
+Agents see only comments from people [with access](permissions.md#who-reaches-agents). Replies are
+posted on the card (up to 12,000 characters), so use a project where that's fine. On
 GitLab, internal notes aren't shown to agents, and lines in a reply that GitLab would run as [quick
 actions](https://docs.gitlab.com/user/project/quick_actions/) are escaped: `/label ~Ready` could
 otherwise approve work.
@@ -367,10 +415,13 @@ true, or t3rig can't go back after a failed update.
 
 ## Use GitHub instead
 
-Set `kind: github` and sign in with `gh`. Labels are the columns. To use a GitHub Projects board,
+Set `kind: github` under `tracker` and sign in with `gh`, with an account that can write to the
+repository. Labels are the columns. To use a GitHub Projects board,
 add its node ID as `project_id` (from `gh project view NUMBER --owner OWNER --format json`), and name
-its **Status** options in `states`; `setup` doesn't create those.
+its **Status** options in `states`; `setup` doesn't create those. With `merge_requests`, that includes
+one for `approve`. If only the code is on GitHub, see [code on another host](#code-elsewhere).
 
 ## Add another tracker
 
-Implement `Board` in `src/t3rig/boards.py` and register it in `ADAPTERS`.
+Implement `Board` in `src/t3rig/boards.py` and register it in `ADAPTERS`. Its `comments` must leave out
+those from people without access. Merge requests stay on GitLab or GitHub, named in `code`.

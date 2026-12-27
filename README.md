@@ -6,7 +6,8 @@ Your issue board, worked by agents in [T3 Code](https://t3.codes). Move a GitLab
 t3rig runs each step of its workflow (say, implement then review) in a fresh thread, posts the
 results on the issue and moves the card along. You define tasks, not agents.
 
-On GitLab, a project can let the agents open the merge requests too. They run its tests first, its
+A project can let the agents open the merge requests too, on GitLab or GitHub, also if its board is on
+the other one. They run its tests first, its
 pipeline checks again, and merging is your yes. Then t3rig runs the project's command to go live.
 
 A daily paper tells you in one short read what happened, what's stuck and what needs you.

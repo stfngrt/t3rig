@@ -9,10 +9,14 @@ tracker:
     blocked: Needs answer
     done: Done
 
+# code:                   # Where the code and its merge requests are, if not where the board is.
+#   kind: github          # Or gitlab. `host` names your own server.
+#   repo: example/app     # `origin` in this checkout must be the same repository.
+
 max_parallel: 2
 default_workflow: feature
 # wake_lead_minutes: 30   # Wake the thread that ran `t3rig lead`, while there are open cards.
-# merge_requests: true    # GitLab: finished work waits at its merge request, in a column "approve".
+# merge_requests: true    # Finished work waits at its merge request, in a column "approve".
 # go_live:                # After a merge, in this folder, one card at a time:
 #   run: ./deploy.sh      #   brings the change into use,
 #   check: ./healthcheck  #   and says whether it worked.

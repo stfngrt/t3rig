@@ -132,8 +132,8 @@ def read_edition(state: Path, day: str) -> dict[str, Any] | None:
 
 def commits(project: Project, since: datetime) -> list[dict[str, str]]:
     """What landed on the main branch, or on this checkout's branch if the remote's isn't known."""
-    config = project.tracker
-    base = f"https://{config.host or config.kind.split('-')[0] + '.com'}/{config.repo}"
+    config = project.code_host
+    base = f"https://{config.address}"
     path = "/-/commit/" if config.kind == "gitlab" else "/commit/"
     for ref in ("origin/HEAD", "origin/main", "HEAD"):
         log = subprocess.run(

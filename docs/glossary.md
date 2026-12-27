@@ -63,7 +63,9 @@ builder
 
 merge request
   With `merge_requests: true`, where finished work waits for the operator, in Approve. Merging it is
-  the approval. _Avoid:_ pull request, for GitLab.
+  the approval. t3rig's word for both hosts: on GitHub, it's a pull request. It's where the code is,
+  which `code` in `tasks.yaml` can put on another host than the {term}`board`. _Avoid:_ pull request,
+  except for GitHub's own.
 
 main folder
   The project's own checkout, where `tasks.yaml` is and `t3rig run` runs. Cards are built in

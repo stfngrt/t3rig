@@ -1,13 +1,14 @@
 """Load tasks.yaml: the tracker, the kinds of task, and the workflows that chain them."""
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import yaml
 
-from t3rig.boards import ADAPTERS, BoardConfig
+from t3rig.boards import ADAPTERS, CODE_HOSTS, BoardConfig
 from t3rig.mcp import ACCESS_LEVELS
 from t3rig.threads import PROVIDERS, TaskError
 
@@ -88,6 +89,17 @@ class Project:
     merge_requests: bool = False  # Finished work waits at its merge request, in Approve.
     go_live: GoLive | None = None  # Run after a merge. Without it, the merge is the end.
     wake_lead: int | None = None  # Minutes between the lead's wake-ups. Without it, none.
+    code: BoardConfig | None = None  # Where the code is, if `tasks.yaml` says. It has no states.
+
+    @property
+    def code_host(self) -> BoardConfig:
+        """The host and repository of the code and its merge requests."""
+        return self.code or self.tracker
+
+    @property
+    def apart(self) -> bool:
+        """Whether the code lives in another repository than the board, or on another host."""
+        return self.code_host.address.casefold() != self.tracker.address.casefold()
 
     def builder(self, flow: Workflow) -> int:
         """The step that builds: the one the workflow's last check returns to, or the first."""
@@ -153,22 +165,33 @@ def with_approve(states: dict[str, str], label: str | None) -> dict[str, str]:
     return rest | ({APPROVE: label} if label else {}) | {"done": states["done"]}
 
 
-def board_config(raw: Any) -> BoardConfig:
-    data = mapping(raw, "tracker", {"kind", "repo", "states", "project_id", "host"})
-    kind = string(data.get("kind"), "tracker.kind")
-    if kind not in ADAPTERS:
-        raise TaskError(f"unknown tracker {kind}, choose from {sorted(ADAPTERS)}")
-    repo = string(data.get("repo"), "tracker.repo")
-    if kind in {"github", "gitlab"} and (
+def repository(data: dict, where: str, kinds: Iterable[str]) -> tuple[str, str, str | None]:
+    """The `kind`, `repo` and `host` of the tracker or the code."""
+    kind = string(data.get("kind"), f"{where}.kind")
+    if kind not in kinds:
+        raise TaskError(f"unknown {where} {kind}, choose from {sorted(kinds)}")
+    repo = string(data.get("repo"), f"{where}.repo")
+    if kind in CODE_HOSTS and (
         not re.fullmatch(r"[\w.-]+(?:/[\w.-]+)+", repo)
         or (kind == "github" and repo.count("/") != 1)
         or set(repo.split("/")) & {".", ".."}
     ):
-        raise TaskError("expected tracker.repo like owner/repo")
+        raise TaskError(f"expected {where}.repo like owner/repo")
+    return kind, repo, string(data["host"], f"{where}.host") if "host" in data else None
+
+
+def code_config(raw: Any) -> BoardConfig:
+    data = mapping(raw, "code", {"kind", "repo", "host"})
+    kind, repo, host = repository(data, "code", CODE_HOSTS)
+    return BoardConfig(kind, repo, {}, host=host)
+
+
+def board_config(raw: Any) -> BoardConfig:
+    data = mapping(raw, "tracker", {"kind", "repo", "states", "project_id", "host"})
+    kind, repo, host = repository(data, "tracker", ADAPTERS)
     project = string(data["project_id"], "project_id") if "project_id" in data else None
     if project and kind != "github":
         raise TaskError("project_id selects a GitHub Project")
-    host = string(data["host"], "tracker.host") if "host" in data else None
     states = STATES.copy()
     if "states" in data:
         for key, value in mapping(data["states"], "states", {*STATES, APPROVE}).items():
@@ -192,6 +215,7 @@ def load_project(path: Path) -> Project:
         {
             "cwd",
             "tracker",
+            "code",
             "tasks",
             "workflows",
             "default_workflow",
@@ -277,8 +301,6 @@ def load_project(path: Path) -> Project:
     merge_requests = data.get("merge_requests", False)
     if not isinstance(merge_requests, bool):
         raise TaskError("merge_requests must be true or false")
-    if merge_requests and tracker.kind != "gitlab":
-        raise TaskError("merge_requests works only with GitLab")
     if merge_requests and not worktrees:
         raise TaskError("merge_requests needs worktrees, for each card's branch")
     if not merge_requests:
@@ -310,4 +332,5 @@ def load_project(path: Path) -> Project:
         merge_requests,
         go_live,
         wake_lead,
+        code_config(data["code"]) if "code" in data else None,
     )

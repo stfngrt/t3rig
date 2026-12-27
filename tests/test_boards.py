@@ -29,9 +29,13 @@ def test_gitlab_labels_notes_and_pagination(monkeypatch):
         "web_url": "url",
         "labels": ["rig-queue", "task::implement"],
     }
-    notes = [{"id": 1, "body": "question"}, {"id": 2, "body": "secret", "internal": True}]
+    notes = [
+        {"id": 1, "body": "question", "author": {"id": 1}},
+        {"id": 2, "body": "secret", "internal": True, "author": {"id": 1}},
+    ]
     system = [{"system": True, "body": ""}] * 100
     board, call = adapter(monkeypatch, "gitlab", [row], system, notes, {}, {})
+    board.trusted = lambda: {1}  # The request for it: see test_code_host.py.
     (card,) = board.cards()
     assert card.id == "5" and card.ref == "#5"
     assert card.state == "ready" and card.body == "body"
@@ -60,9 +64,9 @@ def test_github_labels_exclude_pr(monkeypatch):
         "html_url": "url",
         "labels": [{"name": "rig-queue"}],
     }
-    board, call = adapter(
-        monkeypatch, "github", [row, {"pull_request": {}}], [{"id": 8, "body": "test"}], {}, ""
-    )
+    comment = {"id": 8, "body": "test", "user": {"id": 1}}
+    board, call = adapter(monkeypatch, "github", [row, {"pull_request": {}}], [comment], {}, "")
+    board.trusted = lambda: {1}
     (card,) = board.cards()
     assert card.state == "ready" and not card.body
     assert board.comments("5") == [(8, "test")]
@@ -203,8 +207,12 @@ def test_gitlab_merge_requests_and_closing(monkeypatch):
         "has_conflicts": False,
         "head_pipeline": {"status": "failed"},
     }
-    notes = [{"id": 3, "body": "rename it"}, {"id": 4, "body": "", "system": True}]
+    notes = [
+        {"id": 3, "body": "rename it", "author": {"id": 1}},
+        {"id": 4, "body": "", "system": True},
+    ]
     board, call = adapter(monkeypatch, "gitlab", [{"iid": 7}], found, notes, [], {})
+    board.trusted = lambda: {1}
     request = board.merge_request("issue-5")
     assert (request.iid, request.url, request.state, request.sha) == (
         "7",

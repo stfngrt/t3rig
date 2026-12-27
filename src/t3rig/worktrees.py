@@ -61,6 +61,18 @@ def new_worktree(cwd: Path, branch: str) -> dict[str, Any]:
     return {"type": "worktree", "branch": branch, "baseRef": current, "startFromOrigin": False}
 
 
+def origin(cwd: Path) -> str | None:
+    """The host and repository `origin` points to, such as `github.com/owner/app`, from an SSH or
+    HTTPS address. Without a user, a token or a port, so it can be shown. None if there's none."""
+    url = _git(cwd, "remote", "get-url", "origin") or ""
+    match = re.fullmatch(r"\w+://(?:[^@/]*@)?([^:/]+)(?::\d+)?/(.+)", url) or re.fullmatch(
+        r"(?:[^@/:]+@)?([^:/]+):(?!//)(.+)", url
+    )
+    if not match:
+        return None
+    return f"{match[1]}/{match[2].strip('/').removesuffix('.git')}"
+
+
 def default_branch(cwd: Path) -> str | None:
     """The remote's default branch, such as `main`, as `origin/HEAD` names it."""
     remote = _git(cwd, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")

@@ -112,7 +112,7 @@ For each step, t3rig:
    step makes the worktree from `origin`'s default branch. Later steps and later
    {term}`attempts <attempt>` use it as it is, and t3rig never brings it up to date.
 3. **sends the task:** the project's `AGENTS.md`, the task's instructions, the card's description
-   and, for most tasks, its comments.
+   and, for most tasks, its comments from [people with access](permissions.md#who-reaches-agents).
 4. **acts on the last line** of the reply ([all of them](tasks.md#how-a-step-ends)), posts the reply
    on the card and ends the thread's work. A task with `talks` can first ask questions and carry
    on in the same thread.
@@ -184,7 +184,7 @@ A conversation that waits for an answer is the only case in Needs answer where t
 - an agent waits for permission or an answer in a card's thread. The message links to the thread.
 - a card has two column labels. The message names both columns.
 - t3rig finds a card in progress or in review that it has no record of
-- t3rig's polls have failed for 10 minutes, for example because it can't reach GitLab or T3, or its
+- t3rig's polls have failed for 10 minutes, for example because it can't reach GitLab, GitHub or T3, or its
   T3 sign-in has expired and a step has to start or finish. One more message follows when a poll
   works again. Messages go through the `t3` command, not that sign-in, so they still arrive.
 
@@ -275,12 +275,15 @@ the operator asked for in their own words, what's different for them, the proof 
 checked. In this repository it also lists the questions the lead answered. GitLab's pipeline is the
 independent check: the project can't merge until it has passed. {doc}`tasks` has the details.
 
+A project's code and merge requests can be on another host than its board: `code` in `tasks.yaml` says
+where. The way of a card is the same. Here, both are on GitLab.
+
 - **Yes:** merge it, or tell the lead to. At its next poll t3rig goes live, then moves the card to
   Done, closes it and removes its worktree if nothing in it is uncommitted.
-- **No:** comment on the merge request, then move the card to Ready. The builder starts again with
-  those comments, updates the same merge request, and the checks after it run again. The card still
+- **No:** comment on the merge request, then move the card to Ready on the board. The builder starts
+  again with those comments, updates the same merge request, and the checks after it run again. The card still
   has its place, so this never waits.
-- **Meanwhile** t3rig keeps the merge request mergeable: if `main` moved on, there's a conflict or the
+- **Meanwhile** t3rig keeps the merge request mergeable: if `main` moved on and that stops the merge, there's a conflict or the
   pipeline failed, the builder starts again once for that reason.
 
 :::{admonition} In this repository

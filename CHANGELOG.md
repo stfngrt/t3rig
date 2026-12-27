@@ -43,7 +43,7 @@ the version is 0.x, a minor version can change behaviour.
 - **Finished threads are settled**, not archived, so they're in T3's Settled list. A thread that
   never got its task is still archived.
 - **From Ready to merged and running:**
-  with `merge_requests: true` (GitLab only), steps commit, push the card's branch and open its merge
+  with `merge_requests: true`, steps commit, push the card's branch and open its merge
   request, and the card waits in a new column, Approve, which `setup` creates. Merging it is the yes;
   moving the card back to Ready is a no, which starts the builder again with the merge request's new
   comments. t3rig sends a waiting merge request back to the builder if the default branch moved on,
@@ -51,6 +51,14 @@ the version is 0.x, a minor version can change behaviour.
   its main folder, one card at a time, and t3rig closes the card and removes its worktree.
   `t3rig.update` restarts t3rig itself and brings back the previous version if the new one doesn't
   poll.
+- **The code can live on another host than the board:** `code` in `tasks.yaml` names it, and
+  `merge_requests` works with GitHub's pull requests too, in every combination with GitLab. `t3rig check`
+  warns if `origin` is another repository. Without `code`, everything is where the board is, as before.
+- **Only comments from people with access reach agents,** on cards and merge requests: on GitLab members
+  with at least the Planner role, on GitHub people who can write. If t3rig can't find out who that is,
+  the poll fails and is tried again. This also changes projects without `code`.
+- **Merge requests from forks are ignored,** also on GitLab and without `code`. Until now, one from a
+  branch with the same name was taken for the card's own.
 - **This repository's workflows:** `change` starts with `ready-check`, which asks what a builder would
   otherwise guess, and `build` is for approved specs. Specs start with `## Summary`. The builder runs
   every check in `docs/development.md` itself; t3rig runs none. `review` also looks for docs the change

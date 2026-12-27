@@ -37,13 +37,13 @@ Who does what, and how a planning thread hands its result to you, is in
 | Other work the operator asked for in this conversation | Write the card and move it to Ready: their request is the yes |
 | A plan the operator approved in a planning thread, which recorded that on its ticket and messaged you | Check their yes in that thread, then create its cards, move the approved ones to Ready, and tell the operator what you started |
 | Your own ideas, and follow-ups you find | Write the card, leave it in no column, and mention it |
-| A finished spec | Bring it to the operator. Move it to Ready only after they say yes to that spec |
+| A finished spec | If its summary says careful, first replace `workflow::build` with `workflow::careful`: the operator can approve on the board without you. Then bring it to them. Move it to Ready only after they say yes to that spec |
 | Any other merge into `main`, publishing, releasing | Only when the operator says so, each time |
 
 **Ready is the queue.** Every approved card goes there, and only those. When you move one there for the
 first time, comment with the operator's own yes, quoted. Cards are built in their order in that
 column, so keep it right (`relative_position` in GitLab, or drag them). A card that skips
-`ready-check`, such as an approved spec or a plan, goes there only once the cards it depends on are
+`ready-check` (`small`, `build`, `spec` or `plan`) goes there only once the cards it depends on are
 merged and live: t3rig doesn't read "Blocked by". Moving a card back to Ready with an answer needs no
 new yes.
 
@@ -76,8 +76,7 @@ change needs it, as `tasks.yaml` does. Tell the operator in a line what changed.
 ## Cards
 
 - One card, one useful result that can be checked by itself. Search the open cards first.
-- Small and clear: no label. It's checked for open questions, then built and reviewed. Unclear to someone who wasn't in the
-  conversation: `workflow::spec`. Too big: `workflow::plan`.
+- Pick its level, below, before you move it to Ready.
 - Write for a builder who knows only the card: what it's for, what to build, what's decided and by
   whom, how to check it, and what isn't included. Name files and functions, not line numbers.
 - Two cards that change the same files go one after the other. Say so on the later one.
@@ -85,6 +84,24 @@ change needs it, as `tasks.yaml` does. Tell the operator in a line what changed.
   `glab issue update <n> -R stfngrt/t3rig --label Ready --unlabel "<its column>"`. Leave out
   `--unlabel` if it's in no column. With two column labels, t3rig does nothing on the card until one is
   removed.
+
+### The level
+
+How unclear a card is decides its planning, and how risky it is decides its checking. The first match
+wins:
+
+1. Too big for one useful result: `workflow::plan`.
+2. A builder would have to invent what the operator wants, or there's an unknown to research:
+   `workflow::spec`.
+3. A mistake could lose work or data, stop all cards, merge or go live wrongly, or widen what agents
+   may do: `workflow::careful`.
+4. The card says exactly what should change, it stays in one area, one revert undoes it completely,
+   and a test or the pipeline would show if it broke. All four: `workflow::small`.
+5. Anything else, or in doubt: `workflow::change`, which is also what a card without a label gets.
+
+Set the label and say why in one line on the card, such as "Level: small, because…". The operator can
+always change the label. Work that is both unclear and risky gets a spec first, then `careful`: the
+spec's summary names the level for its build. "Simple changes" above stay without a card.
 
 ## When t3rig messages you
 
@@ -97,7 +114,9 @@ line. Don't repeat a question the operator hasn't answered yet.
 **A card needs an answer.** Read its comments. If the answer is in the code, the docs or what the
 operator already said, comment with it and move the card back to Ready. If it's the operator's to
 decide, ask them, with your recommendation. A card that stopped twice for the same reason needs a
-better card, not another try.
+better card, not another try. If its builder stopped because the work is bigger or riskier than its
+level, check that against "The level", change the label, add a new "Level:" line and move it back to
+Ready.
 
 **A card is in Approve.** Its builder committed, pushed `issue-<n>` and opened the merge request the
 message links to; its pipeline is the independent check. t3rig keeps it mergeable by itself.

@@ -64,16 +64,24 @@ moved it or whether they should have: anyone who can change the card's labels ca
 :::{admonition} In this repository
 | Label | Steps | For |
 |---|---|---|
-| none, or `workflow::change` | ready-check → implement → review | Small or clear work |
+| `workflow::small` | implement | An exact change in one area that's easy to undo, and that a test or the pipeline covers |
+| none, or `workflow::change` | ready-check → implement → review | Anything else that's clear, or in doubt |
+| `workflow::careful` | ready-check → implement → review → try-it | Work where a mistake could lose work or data, stop all cards, merge or go live wrongly, or widen what agents may do |
 | `workflow::build` | implement → review | An approved spec |
-| `workflow::spec` | spec → challenge, approval, then `workflow::build` | A rough idea |
+| `workflow::spec` | spec → challenge, approval, then `workflow::build` or `workflow::careful` | A rough idea, or an unknown to research |
 | `workflow::plan` | plan | A goal too big for one card |
 | `task::...` | That task alone, such as `task::research` | One-off work |
 
-Whoever writes the card picks the label, usually the lead. The lead may move work the operator asked
-for to Ready by itself. A finished {term}`spec` needs the operator's yes first. These are
-[the lead's instructions](https://gitlab.com/stfngrt/t3rig/-/blob/main/docs/agents/lead.md), and t3rig
-doesn't enforce them.
+The label is the card's {term}`level`. How unclear the work is decides its planning, and how risky
+it is decides its checking, an idea from OpenRig's `planning-dial.md` and `sdlc-conventions.md`. The
+lead picks it by a written rule and says why on the card. The operator can always change it. The
+steps never do: a builder that finds the work bigger or riskier than its level stops and says which
+one fits.
+
+The lead may move work the operator asked for to Ready by itself. A finished {term}`spec` needs the
+operator's yes first. These are [the lead's
+instructions](https://gitlab.com/stfngrt/t3rig/-/blob/main/docs/agents/lead.md), and t3rig doesn't
+enforce them.
 :::
 
 ## 3. The steps run
@@ -109,34 +117,43 @@ For each step, t3rig:
    on the card and ends the thread's work. A task with `talks` can first ask questions and carry
    on in the same thread.
 
-### `change` and `build`
+### `small`, `change`, `careful` and `build`
 
-1. **ready-check** (only in `change`) asks what a builder would otherwise guess, and whether to wait if
-   a card it comes after isn't live yet, in {term}`question rounds <question round>`. Its last reply
-   repeats the answers, and says whether the lead or the operator gave each.
+1. **ready-check** (only in `change` and `careful`) asks what a builder would otherwise guess, and
+   whether to wait if a card it comes after isn't live yet, in {term}`question rounds <question
+   round>`. Its last reply repeats the answers, and says whether the lead or the operator gave each.
 2. **implement** changes the code, runs every check in {doc}`development` and fixes what fails
    until they all pass. t3rig runs no checks itself. In this repository it then commits, pushes
-   `issue-<n>`, opens or updates the merge request, and fixes what fails in its pipeline.
-3. **review** reads the branch against `main` and the merge request's text and proof, and compares
-   them with the operator's own words and the docs. It adds its remarks to the merge request. If they
-   pass, the card moves on. If not, it goes back to implement for the next {term}`round`.
+   `issue-<n>`, opens or updates the merge request, and fixes what fails in its pipeline. It also
+   corrects docs the change makes untrue. A `small` card has only this step.
+3. **review** (not in `small`) reads the branch against `main` and the merge request's text and
+   proof, and compares them with the operator's own words and the docs. It adds its remarks to the
+   merge request. If they pass, the card moves on. If not, it goes back to implement for the next
+   {term}`round`.
+4. **try-it** (only in `careful`) uses the result as the operator would, instead of reading the code.
+   It works with a throwaway project, state, board and T3 on this machine, never the real ones, and
+   reports what it did, what it saw and what it couldn't try, also on the merge request. Problems go
+   back to implement, and then review runs again before try-it.
 
-With `max_review_rounds: 2`, that's at most two reviews. If the second still finds problems, the card
-goes to Needs answer.
+With `max_review_rounds: 2`, a card's second failed review sends it to Needs answer. `careful` has 3,
+which both its checks share: the third time either one finds problems, the card goes there.
 
 ### `spec`
 
 1. **spec** reads the card and the code, and asks for the decisions they don't settle, in
-   {term}`question rounds <question round>`. t3rig posts each round on the card with the thread's
-   link, and the card waits in Needs answer. The thread stays open, and the answers go to it. Its
-   instructions have it agree in a round how the result will be tested, so expect at least one. Then
-   its reply becomes the card's description, above the original text.
+   {term}`question rounds <question round>`. It researches unknowns outside the project first. t3rig
+   posts each round on the card with the thread's link, and the card waits in Needs answer. The
+   thread stays open, and the answers go to it. Its instructions have it agree in a round how the
+   result will be tested, so expect at least one. Then its reply becomes the card's description,
+   above the original text.
 2. **challenge** reads only that description, and sends it back if a builder would have to guess. That
    starts spec again in a new thread, which may ask again. It sees the comments, but not the
    answers given in T3, except for what the spec says of them. A second failed check ends in
    Needs answer.
 3. The card goes to **Needs answer** with its label changed to `workflow::build`. Moving it to Ready
-   approves the spec and starts implement, in the same worktree.
+   approves the spec and starts implement, in the same worktree. The spec's summary names the level
+   for the build. If that's careful, the lead changes the label to `workflow::careful` before it asks
+   the operator, and approving starts with ready-check instead.
 
 ### How a card stops
 
@@ -240,7 +257,7 @@ The `spec` and `ready-check` tasks have `talks`. What the lead does depends on w
   can object there.
 - **A comment from the operator,** without a 🤖 line, can answer a question or ask for changes on a merge
   request. It's never a yes to new work, a spec, a plan, a merge, publishing or what agents may do.
-- **A finished spec** goes to the operator for a yes.
+- **A finished spec** goes to the operator for a yes, with its label set for the build.
 - **Anything else in Needs answer** the lead answers itself if the code, the docs or the operator
   already did. Otherwise it asks the operator.
 - **Permission prompts** are always the operator's. Every task runs in `auto` mode, so they should be
@@ -261,8 +278,8 @@ independent check: the project can't merge until it has passed. {doc}`tasks` has
 - **Yes:** merge it, or tell the lead to. At its next poll t3rig goes live, then moves the card to
   Done, closes it and removes its worktree if nothing in it is uncommitted.
 - **No:** comment on the merge request, then move the card to Ready. The builder starts again with
-  those comments, updates the same merge request, and the review runs again. The card still has its
-  place, so this never waits.
+  those comments, updates the same merge request, and the checks after it run again. The card still
+  has its place, so this never waits.
 - **Meanwhile** t3rig keeps the merge request mergeable: if `main` moved on, there's a conflict or the
   pipeline failed, the builder starts again once for that reason.
 

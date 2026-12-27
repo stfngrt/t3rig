@@ -20,6 +20,11 @@ task
 workflow
   The {term}`tasks <task>` a card goes through, in order.
 
+level
+  How much planning and checking a card gets, by how unclear and how risky it is. In this repository
+  the {term}`lead` picks it and sets it as the card's `workflow::` label: small, change, careful, spec
+  or plan. _Avoid:_ size. Not the {term}`access level`.
+
 step
   One {term}`task` of a card's {term}`workflow`, run in its own fresh T3 thread. Once the step
   has ended, its thread is settled.
@@ -52,7 +57,8 @@ worktree
   The card's git worktree on the branch `issue-<id>`, shared by all its steps.
 
 builder
-  The step that builds a card's change: the one its workflow's last {term}`check` returns to. A no
+  The step that builds a card's change: the one its workflow's last {term}`check` returns to, or the
+  first step if there's no check. A no
   at the merge request, or a merge request that can't be merged, starts it again.
 
 merge request

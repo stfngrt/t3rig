@@ -726,15 +726,53 @@ def test_one_failing_card_counts_as_a_failing_poll(led):
     ]
 
 
+def test_a_careful_spec_is_tried_after_the_review(speccing):
+    """The lead swaps the label before the operator approves. Both checks share three rounds."""
+    board, t3 = speccing.board, speccing.t3
+    speccing.project = replace(speccing.project, merge_requests=False)
+
+    def step(name, text):
+        speccing.tick()
+        assert t3.sent[-1][1].startswith(f"Task {name} for #1 ")
+        reply(speccing, text)
+
+    step("spec", "## Summary\nLevel: careful\nT3RIG DONE")
+    step("challenge", "clear\nT3RIG DONE")
+    labels = board.rows["1"].labels - {"workflow::build"} | {"workflow::careful"}
+    board.rows["1"] = replace(board.rows["1"], state="ready", labels=labels)
+    step("ready-check", "clear\nT3RIG DONE")
+    step("implement", "built\nT3RIG DONE")
+    step("review", "a bug\nT3RIG CHANGES")
+    step("implement", "fixed\nT3RIG DONE")
+    step("review", "fine\nT3RIG DONE")
+    assert board.rows["1"].state == "review"
+    step("try-it", "the button does nothing\nT3RIG CHANGES")
+    step("implement", "fixed again\nT3RIG DONE")
+    assert "the button does nothing" in t3.sent[-1][1]
+    step("review", "fine\nT3RIG DONE")
+    step("try-it", "still nothing\nT3RIG CHANGES")
+    assert board.rows["1"].state == "blocked"
+    assert "Review limit reached" in board.notes["1"][-1]
+
+
 def test_this_repository_asks_before_building_and_skips_it_after_a_spec(monkeypatch, capsys):
     own = load_project(Path("tasks.yaml"))
     assert own.workflows["change"].steps == ("ready-check", "implement", "review")
     assert own.workflows["build"].steps == ("implement", "review")
     assert own.workflows["spec"].then == "build" and own.tasks["ready-check"].talks
+    assert own.default == "change" and own.workflows["careful"].max_review_rounds == 3
+    assert own.tasks["try-it"].returns_to == "implement"
+    # Where a card's place, and a no at its merge request, begin.
+    assert own.place_from("workflow::small") == 0 and own.place_from("workflow::careful") == 1
     board = FakeBoard()
-    board.rows["2"] = replace(board.rows["1"], id="2", labels=frozenset({"workflow::build"}))
+    for card, name in [("2", "build"), ("3", "small"), ("4", "careful")]:
+        labels = frozenset({f"workflow::{name}"})
+        board.rows[card] = replace(board.rows["1"], id=card, labels=labels)
     monkeypatch.setitem(ADAPTERS, "gitlab", lambda config: board)
     assert main(["preview"]) == 0
     out = capsys.readouterr().out
     assert "#1 [Ready] Title: workflow::change (ready-check → implement → review)" in out
     assert "#2 [Ready] Title: workflow::build (implement → review)" in out
+    assert "#3 [Ready] Title: workflow::small (implement)" in out
+    careful = "ready-check → implement → review → try-it"
+    assert f"#4 [Ready] Title: workflow::careful ({careful})" in out

@@ -55,6 +55,11 @@ the version is 0.x, a minor version can change behaviour.
   otherwise guess, and `build` is for approved specs. Specs start with `## Summary`. The builder runs
   every check in `docs/development.md` itself; t3rig runs none. `review` also looks for docs the change
   makes untrue, loosened checks, and the operator's own words.
+- **This repository's cards get a level** that fits how unclear and how risky they are. Two new
+  workflows: `small` only builds, and `careful` ends with `try-it`, an agent that uses the result
+  with a throwaway project after the review. The lead picks the level by the rule in
+  `docs/agents/lead.md` and says why on the card. A spec's summary names the level for its build,
+  and the builder stops if the work turns out bigger or riskier than its level.
 - **The lead hears why** a card is in Needs answer, in t3rig's own words.
 - On GitLab, cards are taken in board order, agents don't see internal notes, and replies can't run
   quick actions.

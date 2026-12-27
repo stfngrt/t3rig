@@ -70,13 +70,16 @@ Labels pick what happens to a card. Without one, it gets `default_workflow`.
 ## Spec first, then build
 
 An agent knows only what's on the card, so a rough idea needs a {term}`spec` before anyone builds
-it. This repository's [tasks.yaml](https://gitlab.com/stfngrt/t3rig/-/blob/main/tasks.yaml) has three
-sizes of work to copy from:
+it. Clear work differs too, in how much a mistake would cost. This repository's
+[tasks.yaml](https://gitlab.com/stfngrt/t3rig/-/blob/main/tasks.yaml) has five {term}`levels <level>` to
+copy from:
 
 | Label | For | Steps |
 |---|---|---|
-| none | Small or already clear work | ready-check → implement → review |
-| `workflow::spec` | A rough idea | spec → challenge, your approval, then `workflow::build`: implement → review |
+| `workflow::small` | An exact change that's easy to undo | implement |
+| none, or `workflow::change` | Other clear work | ready-check → implement → review |
+| `workflow::careful` | Clear work where a mistake would be costly | ready-check → implement → review → try-it |
+| `workflow::spec` | A rough idea, or an unknown to research | spec → challenge, your approval, then `workflow::build`: implement → review. Or `workflow::careful`, if the spec says so |
 | `workflow::plan` | A goal too big for one card | Splits it into child cards that you approve one by one |
 
 With `workflow::spec`:
@@ -94,25 +97,32 @@ With `workflow::spec`:
 3. **challenge** sees only the description, as a builder will, and sends the spec back if a builder
    would have to guess, or if the summary doesn't match the rest.
 4. The card waits in Needs answer with its label changed to `workflow::build`. Read the description
-   and move the card to Ready to approve it. For changes, say what in a comment and swap the label
-   back first.
+   and move the card to Ready to approve it. If its summary names the level careful, change the
+   label to `workflow::careful` first; a {term}`lead` does that before it asks you. For changes, say
+   what in a comment and swap the label back first.
 
 Later steps don't see the comments from before your approval. Everything they need is in the spec.
 
-Work without a spec starts with **ready-check**, a `talks` task. It checks only that the card says
+`change` and `careful` start with **ready-check**, a `talks` task. It checks only that the card says
 why it exists and what you asked for in your own words, that a builder wouldn't have to guess
 something that changes the result, that nothing in it is untrue, and that the cards it comes after
 are live. What the code or the docs answer, it adds itself. The rest it asks, with a recommended
 answer: the lead answers first, and you what the lead can't. Its last reply repeats the answers and
 who gave them, because the builder can't see what was said in T3. `workflow::build` skips it, since
-challenge has checked those cards already.
+challenge has checked those cards already, and so does `workflow::small`, whose cards say exactly what
+to change.
+
+`careful` ends with **try-it**, a second {term}`check`. It uses the result as you would, instead of
+reading the code, with a throwaway project and stand-ins for the board and T3, and sends problems
+back to implement.
 
 t3rig runs no tests and has no command steps, on purpose: a builder can fix what fails and try
-again. What to run is in the project's docs, here
-{doc}`development`, and **implement**'s instructions tell the builder to run all of it, and to fix
-and repeat until everything passes, before it hands over. **review** also
-searches the docs for anything the change makes untrue, reports tests or check settings that were
-removed or loosened without the card asking for it, and compares the result with your own words.
+again. What to run is in the project's docs, here {doc}`development`, and **implement**'s
+instructions tell the builder to run all of it, and to fix and repeat until everything passes,
+before it hands over. It also corrects docs the change makes untrue, since a small card has no
+review. **review** also searches the docs for anything the change makes untrue, reports tests or
+check settings that were removed or loosened without the card asking for it, and compares the result
+with your own words.
 
 ## A lead
 
@@ -199,9 +209,10 @@ At the top level, `merge_requests: true` makes finished work wait at its merge r
 and with worktrees), and `go_live` takes `run`, the command that brings a merged change into use, and
 `check`, one that says whether it worked. `go_live` needs `merge_requests`. See below.
 
-A workflow has `steps`, and `max_review_rounds` (default 2): how often its checks may be run before a
-card that still needs changes is blocked. With `then`, a finished card isn't Done: it waits for your
-approval, labelled for the workflow named there.
+A workflow has `steps`, and `max_review_rounds` (default 2): how many times its checks may find
+problems, all of them together. The last time, the card is blocked instead of sent back. With
+`then`, a finished card isn't Done: it waits for your approval, labelled for the workflow named
+there.
 
 (merge-requests)=
 ## Merge requests

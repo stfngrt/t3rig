@@ -17,10 +17,15 @@ go_live:                        # After a merge, in the main checkout: restart t
   run: uv run python -m t3rig.update start --service t3rig
   check: uv run python -m t3rig.update status
 
-workflows:
-  change:                       # Small or already specified work. Asks before building.
+workflows:                      # Which one a card gets: "The level" in docs/agents/lead.md.
+  small:                        # Says exactly what to change, and is easy to undo. Only builds.
+    steps: [implement]
+  change:                       # The default. Asks before building.
     steps: [ready-check, implement, review]
     max_review_rounds: 2
+  careful:                      # A mistake would be costly. Also tries the result.
+    steps: [ready-check, implement, review, try-it]
+    max_review_rounds: 3        # Both checks share them.
   build:                        # An approved spec: challenge has checked it already.
     steps: [implement, review]
     max_review_rounds: 2
@@ -49,6 +54,9 @@ tasks:
       facts up yourself, without subagents: ask only for decisions. Don't ask about anything you
       can decide well; decide it and list it. The lead answers what's settled or easy to change
       later, and passes the rest on to the operator. An answer is the lead's if it says so.
+      If the work rests on something outside this project that you don't know, such as how another
+      tool behaves, research it before writing the spec, also without subagents, and name your
+      sources.
 
       Ask in rounds. Ask every question that can be asked now, numbered, each with your
       recommended answer and its reason, worded so that "yes" accepts it. Then end your turn
@@ -57,7 +65,8 @@ tasks:
 
       Then write the spec, no longer than the work deserves, with these headings:
       ## Summary: at most five sentences, for the operator: what they get, what they don't,
-      and what was decided for them.
+      and what was decided for them. One of them names the level for the build, normal or careful,
+      and why: careful if rule 3 under "The level" in docs/agents/lead.md fits.
       ## Intent: one sentence on what this is for, with the operator's own words quoted.
       ## What to build: the behaviour, as its user sees it. Not step-by-step orders.
       ## Settled decisions: each with its reason, and who made it: the operator, the lead or you.
@@ -118,6 +127,12 @@ tasks:
       change that fully solves the issue, test-first. Address any review findings in the
       comments. Don't reopen settled decisions. If the issue rests on something that isn't true,
       stop and say so with T3RIG BLOCKED rather than working around it.
+      The card's level is in the lead's newest "Level:" comment or the spec's summary, and is
+      `change` if neither names one. If the work turns out bigger or riskier than that by the rule
+      under "The level" in docs/agents/lead.md, stop with T3RIG BLOCKED and say which level fits
+      and why. Don't change the label yourself.
+      Search the docs for anything your change makes untrue, and correct it: a small card has no
+      reviewer.
       If origin/main has moved on since this branch started, bring the branch up to date first.
       Run every check in docs/development.md. If one fails, fix it and run them all again,
       until everything passes.
@@ -163,6 +178,33 @@ tasks:
       given as the operator's. Add your remarks to the merge request as comments too
       (`glab mr note`), each starting with a line such as "🤖 Claude, the reviewer of #<n>": you
       post from the operator's account, and t3rig takes a comment without that line for theirs. After the first round, check only the fixes and what they broke.
+  try-it:                       # Uses the result. `review` has read the code already.
+    provider: claude-code
+    model: claude-opus-5-6
+    effort: medium
+    mode: auto
+    returns_to: implement
+    instructions: |
+      Use what this card built as the operator would, instead of reading the code: run its commands,
+      open its pages, follow its docs. Try what the card promises, then what could go wrong: wrong
+      input, a stop halfway, doing it twice. In a later round, try what was fixed and what the fix
+      could have broken.
+
+      Use only local stand-ins: a temporary project folder outside this worktree with its own
+      tasks.yaml, its own XDG_STATE_HOME, another port than 8765, and a fake board and a fake T3
+      like those in tests/. Never touch the running board, its service or its state, or real
+      cards, and never start t3rig with this repository's tasks.yaml: that would work the real
+      cards, even with its own state. Create nothing on GitLab, GitHub or in T3, apart from your
+      comment below. What needs the real services goes under what you couldn't try.
+
+      Do not edit the project's files, commit or push. When you're done, stop what you started,
+      remove your temporary folders, and leave `git status` in this worktree as you found it.
+
+      Report what you did, what you saw, with real output, and what you couldn't try. Report as
+      problems only what the operator would mind, each with how to make it happen again; if there
+      are any, send the card back. Add the same report to the merge request as a comment
+      (`glab mr note`), starting with a line such as "🤖 Claude, the tester of #<n>": you post from
+      the operator's account, and t3rig takes a comment without that line for theirs.
   plan:
     provider: claude-code
     model: claude-opus-5-6

@@ -52,6 +52,9 @@ column. Moving a card out of its column, or closing the issue, stops the work on
 t3rig never closes issues, merges, commits or deletes worktrees. Done means every step finished: the
 changes are in the card's {term}`worktree` for you to look at (`git worktree list`).
 
+Every thread gets the `AGENTS.md` from the project's folder, if there is one. Put what applies to all
+work there, such as this project's rule to use T3 threads in worktrees and no subagents.
+
 ## Choose the work
 
 Labels pick what happens to a card. Without one, it gets `default_workflow`.

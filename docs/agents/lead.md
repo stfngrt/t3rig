@@ -38,7 +38,8 @@ Who does what, and how a planning thread hands its result to you, is in
 | A plan the operator approved in a planning thread, which recorded that on its ticket and messaged you | Check their yes in that thread, then create its cards, move the approved ones to Ready, and tell the operator what you started |
 | Your own ideas, and follow-ups you find | Write the card, leave it in no column, and mention it |
 | A finished spec | If its summary says careful, first replace `workflow::build` with `workflow::careful`: the operator can approve on the board without you. Then bring it to them. Move it to Ready only after they say yes to that spec |
-| Pausing or resuming t3rig (`uv run t3rig pause`, `uv run t3rig resume`) | Only when the operator says so, each time: resuming starts work and costs usage |
+| Pausing t3rig (`uv run t3rig pause`) | When the operator says so, or by yourself when wake-ups repeat with nothing changed. See "A regular wake-up" |
+| Resuming t3rig (`uv run t3rig resume`) | Only when the operator says so, each time: it starts work and costs usage |
 | Any other merge into `main`, publishing, releasing | Only when the operator says so, each time |
 
 **Ready is the queue.** Every approved card goes there, and only those. When you move one there for the
@@ -113,6 +114,8 @@ starts the cards by itself, so only look for anything stuck: cards in Needs answ
 now, such as one that waited for another card to go live, a step that has run for unusually long, a
 failing merge request, or a queue in the wrong order. If there's nothing to do, end with one short
 line. Don't repeat a question the operator hasn't answered yet.
+If the next wake-up finds nothing changed, no agent working and nothing for you to do, pause t3rig,
+and tell the operator that you did, what waits for them and how to resume.
 
 **While t3rig is paused,** nothing new starts, so cards left in Ready aren't stuck, and neither are
 answers you moved there. `/api/board` shows it: `paused` isn't `null`. You get no regular wake-up then,

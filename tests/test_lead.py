@@ -235,12 +235,14 @@ def test_a_failed_wake_up_holds_nothing_up(woken, offline, gone):
         assert to_lead(woken) == [WAKE]
 
 
-def test_a_failed_wake_up_is_tried_again_while_nobody_works(woken, offline):
+@pytest.mark.parametrize("restart", [False, True])
+def test_a_failed_wake_up_is_tried_again_while_nobody_works(woken, offline, restart):
     reply(woken, "Which one?\nT3RIG BLOCKED")
     offline(woken, True)
     assert wakes_at(woken, 60) == []
     offline(woken, False)
-    woken = again(woken)
+    if restart:
+        woken = again(woken)
     assert wakes_at(woken, 24 * 60) == [5]
 
 

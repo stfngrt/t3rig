@@ -15,7 +15,7 @@ code:                           # Pull requests and checks. `origin` must be thi
 
 default_workflow: change
 merge_requests: true            # Finished work waits at its merge request, in Approve.
-wake_lead_minutes: 30           # While cards are open, so nothing stays stuck.
+wake_lead_minutes: 30           # While cards are open and something changed or an agent works.
 go_live:                        # After a merge, in the main checkout: restart t3rig on the new version.
   run: uv run python -m t3rig.update start --service t3rig
   check: uv run python -m t3rig.update status
@@ -31,7 +31,7 @@ workflows:                      # Which one a card gets: "The level" in docs/age
     steps: [ready-check, implement, review, try-it]
     check_once: [review, try-it]
     max_review_rounds: 3
-  build:                        # An approved spec: challenge has checked it already.
+  build:                        # Nothing left to ask: an approved spec, or the lead settled it.
     steps: [implement, review]
     check_once: [review]
     max_review_rounds: 2

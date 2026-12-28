@@ -22,8 +22,8 @@ workflow
 
 level
   How much planning and checking a card gets, by how unclear and how risky it is. In this repository
-  the {term}`lead` picks it and sets it as the card's `workflow::` label: small, change, careful, spec
-  or plan. _Avoid:_ size. Not the {term}`access level`.
+  the {term}`lead` picks it and sets it as the card's `workflow::` label: small, build, change,
+  careful, spec or plan. _Avoid:_ size. Not the {term}`access level`.
 
 step
   One {term}`task` of a card's {term}`workflow`, run in its own T3 thread. Once the step has ended, its

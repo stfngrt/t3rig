@@ -68,7 +68,7 @@ moved it or whether they should have: anyone who can change the card's labels ca
 | `workflow::small` | implement | An exact change in one area that's easy to undo, and that a test or the pipeline covers |
 | none, or `workflow::change` | ready-check → implement → review | Anything else that's clear, or in doubt |
 | `workflow::careful` | ready-check → implement → review → try-it | Work where a mistake could lose work or data, stop all cards, merge or go live wrongly, or widen what agents may do |
-| `workflow::build` | implement → review | An approved spec |
+| `workflow::build` | implement → review | An approved spec, or a card whose open questions the lead settled in its description, small enough for one agent in one go. Not if a mistake would be costly: that's `careful` |
 | `workflow::spec` | spec → challenge, approval, then `workflow::build` or `workflow::careful` | A rough idea, or an unknown to research |
 | `workflow::plan` | plan | A goal too big for one card |
 | `task::...` | That task alone, such as `task::research` | One-off work |
@@ -224,7 +224,9 @@ back is sent again.
 
 **The lead is woken** when it has heard nothing from t3rig for `wake_lead_minutes` and there's a card in
 any column but Done. A busy lead is woken once it's idle, and a long silence gives one wake-up. It then
-looks for anything stuck. While t3rig is paused, it isn't woken.
+looks for anything stuck. If nothing changes after that, it's woken again only while an agent is at work,
+after twice the time each time. {doc}`tasks` says what counts as a change. While t3rig is paused, it isn't
+woken.
 
 **The lead isn't told** when polls fail for less than 10 minutes, a person moves or closes a card, a
 card moves between its steps, or someone pauses or resumes t3rig.

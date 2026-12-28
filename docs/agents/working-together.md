@@ -28,7 +28,7 @@ flowchart TD
 | Lead | Creates cards, picks their level, moves approved ones to Ready, answers the steps' questions first and passes the rest on to the operator, checks results, merges when the operator says so. Makes simple changes the operator asked for in small pull requests that it merges itself, as `lead.md` describes | Write any other code, open other merge requests or go live |
 | Planning thread | Settles one topic with the operator and records it on its ticket | Create cards, move them to Ready, or change code |
 | Steps (builder, reviewer, tester) | Work on one card. The builder runs the tests, commits and opens the merge request; the reviewer checks it; on a careful card, the tester then uses the result | Approve or merge |
-| t3rig | Starts the steps for Ready cards in their order, wakes the lead regularly, and goes live after the merge | Decide what gets built |
+| t3rig | Starts the steps for Ready cards in their order, wakes the lead when something changed or an agent works for long, and goes live after the merge | Decide what gets built |
 
 ## Handing over from planning
 

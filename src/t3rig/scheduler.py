@@ -2,6 +2,7 @@
 on in its thread, and a check always gets a new one."""
 
 import hashlib
+import json
 import os
 import re
 import threading
@@ -278,6 +279,11 @@ def fingerprint(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+def condition(request: MergeRequest) -> list[Any]:
+    """What can change about a waiting merge request, as it's kept in the state file."""
+    return [request.state, request.sha, request.behind, request.conflict, request.pipeline]
+
+
 def digest(card: Card) -> str:
     """Tells whether a card's title or description changed."""
     return fingerprint(f"{card.title}\n{card.body.strip()}")
@@ -407,6 +413,9 @@ class Scheduler:
         self.heard_code: dict[str, Any] = dict(state.get("heard_code", {}))
         self.given_code: dict[str, None] = dict.fromkeys(state.get("given_code", []))
         self.spoke: str | None = state.get("spoke")  # When the lead was last sent something.
+        # The board as `fingerprint_board` gives it, and how often the lead was woken for it.
+        self.woken: dict[str, Any] = state.get("woken", {"board": None, "times": 0})
+        self.listed: set[str] = set()  # The cards of the last poll.
         self.clock: Callable[[], datetime] = lambda: datetime.now(UTC)
         self.stopping = threading.Event()  # Set once t3rig was told to stop, by the page server.
 
@@ -427,6 +436,7 @@ class Scheduler:
                 "heard_code": self.heard_code,
                 "given_code": list(self.given_code)[-GIVEN:],
                 "spoke": self.spoke,
+                "woken": self.woken,
             },
         )
 
@@ -670,17 +680,41 @@ class Scheduler:
                 self.given_code[i] = None
             self.mail.pop(f"comment:{i}", None)
 
+    def fingerprint_board(self) -> str:
+        """Tells whether something changed that the lead may have to look at: the cards with their
+        columns and order, their steps, and the merge requests as last seen."""
+        cards = [(c.id, c.state, c.conflict) for c in self.cards.values()]
+        step = ("attempt", "step", "round", "thread", "started", "asked")
+        runs = [
+            (i, [run.get(key) for key in step], run.get("mr", {}).get("was"))
+            for i, run in sorted(self.runs.items())
+        ]
+        return fingerprint(json.dumps([cards, runs]))
+
+    def look(self) -> None:
+        """Note whether the board changed since the last poll. Paging can skip a card, so a missing
+        one counts from the second poll on."""
+        skipped, self.listed = self.listed - self.cards.keys(), set(self.cards)
+        if not skipped and (board := self.fingerprint_board()) != self.woken["board"]:
+            self.woken = {"board": board, "times": 0}
+            self.save()
+
     def wake(self) -> None:
         """Wake the lead if it has heard nothing for the project's interval, there's open work and
-        it isn't busy. However long t3rig was away, that's one message."""
+        it isn't busy. However long t3rig was away, that's one message. While nothing changes, it's
+        woken again only if an agent is at work, which may hang, and after twice the time."""
         every, lead = self.project.wake_lead, self.lead()
-        if not every or not lead or self.paused():
+        if not every:
+            return
+        self.look()
+        times = self.woken["times"]
+        if not lead or self.paused() or (times and not set(self.working()) - self.asking):
             return
         moment = self.clock()
         if not self.spoke:
             self.spoke = moment.isoformat()
             self.save()
-        if moment - datetime.fromisoformat(self.spoke) < timedelta(minutes=every):
+        if moment - datetime.fromisoformat(self.spoke) < timedelta(minutes=every * 2**times):
             return
         if not any(c.conflict or c.state not in {None, "done"} for c in self.cards.values()):
             return
@@ -690,10 +724,12 @@ class Scheduler:
         except T3Error as error:
             self.out(f"Couldn't wake the lead: {error}")
             return
-        self.send_lead(
+        self.woken["times"] += 1  # Saved once the message is sent.
+        if not self.send_lead(
             "t3rig: a regular wake-up, because there's open work on the board. Check whether "
             "anything is stuck."
-        )
+        ):
+            self.woken["times"] = times
 
     def send_lead(self, text: str) -> bool:
         """Send the project's lead a message, if it has one, and say whether it was told. Only
@@ -1299,7 +1335,7 @@ class Scheduler:
             request = None  # Not merging, or live since an earlier time this card was worked.
         unchecked = self.not_checked(run)
         if request and not dirty and (not worktree or contains(worktree, request.sha)):
-            run["mr"] = {"iid": iid, "url": request.url}
+            run["mr"] = {"iid": iid, "url": request.url, "was": condition(request)}
             fixing = run.pop("fixing", None)
             if request.state == "merged":
                 self.queue(run)
@@ -1345,6 +1381,9 @@ class Scheduler:
                 return
             self.finish(card, run, "blocked", "t3rig: its merge request is gone.", "missing")
             return
+        if run["mr"].get("was") != condition(request):
+            run["mr"]["was"] = condition(request)
+            self.save()
         if run.pop("closed", None) and request.state != "closed":
             self.save()
         if request.state == "merged":

@@ -247,12 +247,14 @@ def prompt(
 
 
 def too_long(
-    card: Card, template: Template, text: str, comments: list[str], ready: str
+    card: Card, template: Template, text: str, added: dict[str, list[str]], ready: str
 ) -> TooLongError:
-    """Why this message for a step can't be sent, with what takes the most room first."""
-    sizes = {"the description": length(card.body), "the comments": sum(map(length, comments))}
+    """Why this message for a step can't be sent, with what takes the most room first. `added` has
+    the texts after the description, by what the operator knows them as."""
+    sizes = {"the description": length(card.body)}
+    sizes |= {name: sum(map(length, texts)) for name, texts in added.items()}
     sizes["the instructions, with AGENTS.md and skills"] = length(text) - sum(sizes.values())
-    parts = sorted(sizes.items(), key=lambda part: -part[1])
+    parts = sorted(((n, size) for n, size in sizes.items() if size), key=lambda part: -part[1])
     return TooLongError(
         f"the message for {template.name} is too long. T3 takes at most {MAX_MESSAGE:,} "
         f"characters, and it has {length(text):,}, even with older comments left out: "
@@ -729,20 +731,27 @@ class Scheduler:
         notes = open_comments(self.board.comments(card.id)) if template.comments else []
         split = newest(notes)
         older = [(self.board.comment_url(card, i), text) for i, text in notes[:split]]
-        comments = [text for _, text in notes[split:]]
+        latest = [text for _, text in notes[split:]]
+        results = []
         for child in run.get("completed_children", []):
             said = self.board.comments(child)
-            comments.append(
+            results.append(
                 f"Child {card_ref(child)} reached Done. Latest comment:\n"
                 + (said[-1][1] if said else "(none)")
             )
+        comments = latest + results
         if run.get("brief"):
             comments.append(run["brief"])
-        remarks, seen = [], {}
+        url, remarks, seen = "", [], {}
         ends_there = self.project.merge_requests and not flow.then
         if ends_there and building:
-            head, remarks, seen = self.remarks(card, run)
-            comments += head + [text for _, text in remarks]
+            url, remarks, seen = self.remarks(card, run)
+        if remarks:
+            comments.append(
+                f"The comments on the merge request {url} since the last build. Deal with "
+                "them, and resolve the threads you dealt with:"
+            )
+            comments += [text for _, text in remarks]
         title = f"{self.project.tracker.repo} {card.ref} {template.name} {uuid4().hex[:8]}"
         branch, started = card_branch(card.id), bool(run.get("folder"))
         can_return = template.returns_to in flow.steps[: run["step"]]
@@ -758,7 +767,12 @@ class Scheduler:
             fitted = fit(older, MAX_MESSAGE - length(written(comments)))
             text = written(fitted + comments)
             if length(text) > MAX_MESSAGE:
-                raise too_long(card, template, text, fitted + comments, ready)
+                added = {
+                    "the card's comments": fitted + latest,
+                    "the results of the cards it waited for": results,
+                    f"the comments on the merge request {url}": [text for _, text in remarks],
+                }
+                raise too_long(card, template, text, added, ready)
         except (TaskError, OSError, UnicodeError):
             archive_quietly(self.t3, thread["threadId"])
             raise
@@ -784,27 +798,23 @@ class Scheduler:
 
     def remarks(
         self, card: Card, run: dict
-    ) -> tuple[list[str], list[tuple[int | str, str]], dict[str, Any]]:
+    ) -> tuple[str, list[tuple[int | str, str]], dict[str, Any]]:
         """What was said on the card's merge request since its builder last started, for the
-        prompt: a line to put before it, the comments with their ids, and how the run then
+        prompt: the merge request's link, the comments with their ids, and how the run then
         remembers it: `seen` is the newest whole number, and `seen_code` has every other id, since
         those have no order."""
         request = self.code.merge_request(card_branch(card.id))
         if not request or self.closed.get(card.id) == self.named(request.iid):
-            return [], [], {}
+            return "", [], {}
         notes = [(self.named(i), body) for i, body in self.code.merge_request_notes(request.iid)]
         newest, seen = run.get("seen", 0), run.get("seen_code", [])
         new = [(i, body) for i, body in notes if (i > newest if type(i) is int else i not in seen)]
         if not new:
-            return [], [], {}
-        head = (
-            f"The comments on the merge request {request.url} since the last build. Deal with "
-            "them, and resolve the threads you dealt with:"
-        )
+            return "", [], {}
         numbers = [i for i, _ in new if isinstance(i, int)]
         others = [i for i, _ in notes if isinstance(i, str)]
         seen = {"seen": max(numbers)} if numbers else {}
-        return [head], new, seen | ({"seen_code": others} if others else {})
+        return request.url, new, seen | ({"seen_code": others} if others else {})
 
     def check(self, card: Card, run: dict, flow: Workflow) -> None:
         """Look at the step's thread, and act on its reply once it has finished."""

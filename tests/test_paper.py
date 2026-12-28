@@ -13,7 +13,7 @@ from t3rig.paper import BRANCH, editions, folder, gather, publish, read_edition,
 from t3rig.project import load_project
 from t3rig.scheduler import Scheduler
 from t3rig.t3 import T3Error
-from t3rig.threads import MemoryT3, TaskError
+from t3rig.threads import MAX_MESSAGE, MemoryT3, TaskError, length
 
 NOW = datetime.now().astimezone().replace(hour=12)
 TODAY = NOW.date().isoformat()
@@ -247,3 +247,66 @@ def test_a_writer_that_never_got_its_task_is_archived(desk, monkeypatch):
     with pytest.raises(T3Error):
         write(desk, words())
     assert len(desk.t3.archived) == 1 and not desk.t3.settled
+
+
+def records(desk):
+    """What the writer was sent, read back."""
+    return json.loads(desk.t3.sent[-1][1].partition("\nRecords:\n")[2])
+
+
+def test_a_busy_day_fits_one_message(desk, monkeypatch):
+    for card in range(100, 140):
+        for hours in (9, 6, 3):  # Umlauts and emoji grow in the records.
+            finished(desk, str(card), hours, f"{hours} hours ago " + "ü😀 " * 1000)
+    landed = [
+        {"id": f"c{n}", "url": "u", "landed": NOW.isoformat(), "title": f"Change {n}"}
+        | {"about": "why " * 200}
+        for n in range(60)
+    ]
+    monkeypatch.setattr("t3rig.paper.commits", lambda *_: landed)
+    path = write(desk, words(story(about=["#100"])))
+    text, sent = desk.t3.sent[-1][1], records(desk)
+    assert length(text) <= MAX_MESSAGE and "too long for one message" in text
+    cards = {card["id"]: card for card in sent["cards"]}
+    assert {f"#{n}" for n in range(100, 140)} | {"#1", "#2", "#3"} == cards.keys()
+    assert all(card["title"] and card["url"] for card in cards.values())
+    assert [change["title"] for change in sent["changes"]] == [f"Change {n}" for n in range(60)]
+    # Early steps go first: every card still has its last one.
+    assert all(cards[f"#{n}"]["steps"][-1]["said"].startswith("3 hours") for n in range(100, 140))
+    saved = json.loads(path.read_text())
+    assert len(saved["records"]["#100"]["steps"]) == 3
+    assert len(saved["records"]["#100"]["steps"][0]["said"]) == 1500
+    assert saved["figures"][1][0] == 120
+
+
+def test_the_longest_texts_are_shortened_first(desk):
+    finished(desk, "9", 2, "short")
+    for card in range(100, 180):
+        finished(desk, str(card), 2, "x" * 1500)
+    write(desk, words())
+    said = {
+        card["id"]: card["steps"][0]["said"] for card in records(desk)["cards"] if card["steps"]
+    }
+    assert said["#9"] == "short" and len(said) == 81
+    assert all(said[f"#{n}"].endswith("x [...]") for n in range(100, 180))
+
+
+def test_an_ordinary_day_is_sent_as_it_is(desk):
+    finished(desk, "9", 2, "x" * 1500)
+    facts = gather(desk, NOW)
+    expected = json.dumps({k: facts[k] for k in ("from", "to", "cards", "changes")}, indent=1)
+    write(desk, words())
+    text = desk.t3.sent[-1][1]
+    assert text.endswith(f"The paper is dated {facts['to']}.\n\nRecords:\n{expected}")
+
+
+def test_a_day_that_never_fits_keeps_the_earlier_paper(desk):
+    finished(desk, "9", 2)
+    before = write(desk, words()).read_text()
+    (desk.project.cwd / "AGENTS.md").write_text("x" * 110_000)
+    for card in range(100, 200):
+        finished(desk, str(card), 2)
+    with pytest.raises(TaskError, match="104 cards and 0 changes"):
+        write(desk, words())
+    assert (folder(desk.path) / f"{TODAY}.json").read_text() == before
+    assert len(desk.t3.launched) == 1

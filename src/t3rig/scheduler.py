@@ -29,11 +29,15 @@ from t3rig.project import APPROVE, LabelError, Project, Template, Workflow
 from t3rig.state import History, load_state, save_state
 from t3rig.t3 import T3Error
 from t3rig.threads import (
+    MAX_MESSAGE,
     T3,
     TaskError,
+    TooLongError,
     archive_quietly,
+    cut,
     is_busy,
     launch_checked,
+    length,
     wait_for_worktree,
 )
 from t3rig.worktrees import (
@@ -51,6 +55,14 @@ MAX_REPLY = 12000  # Characters of an agent's reply that go on the card.
 ORIGINAL = "<!-- t3rig: original request -->"  # In a description: what a person wrote is below.
 HANDOVER = "<!-- t3rig: approved work starts here -->"  # In a comment: older ones are settled.
 QUESTIONS = "<!-- t3rig: question round -->"  # In a comment: the answers are the ones after it.
+UNSENT = "t3rig: the answers on this card weren't sent"  # How that comment starts.
+KEPT = 1000  # Characters that stay of an older comment when a step's message is too long.
+LEFT_OUT = "[Left out by t3rig: "  # In place of an older comment, before its link.
+SHORTENED = (  # Before a card's comments, if any were.
+    "The card's comments are too long for one message, so t3rig shortened or left out older ones. "
+    "Each of those has its link. If you need the rest of one, read only that comment: others on "
+    "the card can be from people without access."
+)
 STOP_SECONDS = 1  # A stop signal can reach a go-live command this long before it reaches t3rig.
 TURNS = 20  # How many of a thread's messages are read to tell its earlier turns.
 GIVEN = 500  # How many ids of comments that agents were given are kept, the newest.
@@ -67,6 +79,7 @@ WHY = {  # Why a card is in Needs answer, as the lead is told. Only t3rig's own 
     "live": "going live didn't finish",
     "labels": "it has more than one workflow label",
     "label": "its workflow label is missing or unknown",
+    "long": "a text for its agent is too long for T3",
     "error": "something went wrong",
 }
 FIXES = {  # Why a waiting merge request goes back to the builder, and what it's told to do.
@@ -127,9 +140,41 @@ def open_comments(comments: list[tuple[int, str]]) -> list[tuple[int, str]]:
 
 
 def answers(comments: list[tuple[int, str]]) -> list[tuple[int, str]]:
-    """The comments since the last question round was posted."""
+    """The comments since the last question round was posted, without t3rig's own on answers that
+    were too long."""
     last = max((i for i, (_, text) in enumerate(comments) if QUESTIONS in text), default=-1)
-    return comments[last + 1 :]
+    return [(i, text) for i, text in comments[last + 1 :] if not text.startswith(UNSENT)]
+
+
+def newest(comments: list[tuple[int, str]]) -> int:
+    """Where the comments begin that a step always gets whole: at the last reply of a step, or at
+    the last comment if there's no such reply."""
+    replies = (i for i, (_, text) in enumerate(comments) if text.startswith("t3rig · "))
+    return max(replies, default=max(len(comments) - 1, 0))
+
+
+def fit(older: list[tuple[str, str]], room: int) -> list[str]:
+    """The texts of these comments, given with their links, in this many characters. If they're too
+    long, each is shortened, the oldest first, and then left out, the oldest first. The result can
+    still be too long: every link stays."""
+    texts = [text for _, text in older]
+
+    def over() -> int:
+        return sum(length(text) + 2 for text in texts) - room  # With the empty line between them.
+
+    if not texts or over() <= 0:
+        return texts
+    room -= length(SHORTENED) + 2
+    for i, (url, text) in enumerate(older):
+        mark = f"\n[Shortened by t3rig. The whole comment: {url}]"
+        keep = max(KEPT, length(text) - over() - length(mark))
+        if over() > 0 and keep + length(mark) < length(text):
+            texts[i] = cut(text, keep) + mark
+    for i, (url, _) in enumerate(older):
+        mark = f"{LEFT_OUT}{url}]"
+        if over() > 0 and length(texts[i]) > length(mark):
+            texts[i] = mark
+    return [SHORTENED, *texts]
 
 
 def unmarked(text: str) -> str:
@@ -199,6 +244,21 @@ def prompt(
         *comments,
     ]
     return "\n\n".join(pieces)
+
+
+def too_long(
+    card: Card, template: Template, text: str, comments: list[str], ready: str
+) -> TooLongError:
+    """Why this message for a step can't be sent, with what takes the most room first."""
+    sizes = {"the description": length(card.body), "the comments": sum(map(length, comments))}
+    sizes["the instructions, with AGENTS.md and skills"] = length(text) - sum(sizes.values())
+    parts = sorted(sizes.items(), key=lambda part: -part[1])
+    return TooLongError(
+        f"the message for {template.name} is too long. T3 takes at most {MAX_MESSAGE:,} "
+        f"characters, and it has {length(text):,}, even with older comments left out: "
+        + ", ".join(f"{name} {size:,}" for name, size in parts)
+        + f". Shorten {parts[0][0]}, then move this card to {ready}."
+    )
 
 
 def launch(
@@ -521,8 +581,8 @@ class Scheduler:
                     + comment.url
                 }
 
-    def give(self, comments: list[tuple[int | str, str]]) -> list[str]:
-        """The texts of these comments, for an agent. The lead needn't hear of them any more."""
+    def give(self, comments: list[tuple[int | str, str]]) -> None:
+        """An agent was sent these comments, so the lead needn't hear of them any more."""
         for i, text in comments:
             if by_person(text):
                 if isinstance(i, int):
@@ -530,7 +590,6 @@ class Scheduler:
                 else:
                     self.given_code[i] = None
                 self.mail.pop(f"comment:{i}", None)
-        return [text for _, text in comments]
 
     def wake(self) -> None:
         """Wake the lead if it has heard nothing for the project's interval, there's open work and
@@ -668,25 +727,41 @@ class Scheduler:
         template = self.project.tasks[flow.steps[run["step"]]]
         building = run["step"] == self.project.builder(flow)
         notes = open_comments(self.board.comments(card.id)) if template.comments else []
-        # The lead still hears of a comment that only a check has read.
-        given = self.give(notes) if building or template.talks else []
-        comments = given or [text for _, text in notes]
+        split = newest(notes)
+        older = [(self.board.comment_url(card, i), text) for i, text in notes[:split]]
+        comments = [text for _, text in notes[split:]]
         for child in run.get("completed_children", []):
-            notes = self.board.comments(child)
+            said = self.board.comments(child)
             comments.append(
                 f"Child {card_ref(child)} reached Done. Latest comment:\n"
-                + (notes[-1][1] if notes else "(none)")
+                + (said[-1][1] if said else "(none)")
             )
         if run.get("brief"):
             comments.append(run["brief"])
-        seen = {}
+        remarks, seen = [], {}
         ends_there = self.project.merge_requests and not flow.then
         if ends_there and building:
-            remarks, seen = self.remarks(card, run)
-            comments += remarks
+            head, remarks, seen = self.remarks(card, run)
+            comments += head + [text for _, text in remarks]
         title = f"{self.project.tracker.repo} {card.ref} {template.name} {uuid4().hex[:8]}"
         branch, started = card_branch(card.id), bool(run.get("folder"))
+        can_return = template.returns_to in flow.steps[: run["step"]]
+        pushes = branch if self.project.merge_requests else None
         thread = launch(self.project, self.t3, branch, title, template, started)
+
+        def written(texts: list[str]) -> str:
+            agents, folder = rules(self.project), thread["folder"]
+            return prompt(card, template, folder, texts, can_return, agents, pushes, self.where)
+
+        ready = self.project.tracker.states["ready"]
+        try:
+            fitted = fit(older, MAX_MESSAGE - length(written(comments)))
+            text = written(fitted + comments)
+            if length(text) > MAX_MESSAGE:
+                raise too_long(card, template, text, fitted + comments, ready)
+        except (TaskError, OSError, UnicodeError):
+            archive_quietly(self.t3, thread["threadId"])
+            raise
         run.update(
             thread=thread["threadId"],
             link=thread.get("link"),
@@ -696,39 +771,40 @@ class Scheduler:
         if run["step"] == self.project.place_from(run["choice"]):
             self.places[card.id] = False
         self.save()
-        can_return = template.returns_to in flow.steps[: run["step"]]
-        pushes = branch if self.project.merge_requests else None
-        agents = rules(self.project)
-        text = prompt(
-            card, template, thread["folder"], comments, can_return, agents, pushes, self.where
-        )
         self.t3.send(run["thread"], text)
-        if run.pop("brief", None) or seen:
-            run.update(seen)
-            self.save()
+        # The lead still hears of a comment that only a check has read, or that was left out.
+        if building or template.talks:
+            left_out = {url for url, _ in older if f"{LEFT_OUT}{url}]" in fitted}
+            self.give([n for n in notes if self.board.comment_url(card, n[0]) not in left_out])
+        self.give(remarks)
+        run.pop("brief", None)
+        run.update(seen)
+        self.save()
         self.out(f"{card.ref} {template.name} started {run['thread']}")
 
-    def remarks(self, card: Card, run: dict) -> tuple[list[str], dict[str, Any]]:
+    def remarks(
+        self, card: Card, run: dict
+    ) -> tuple[list[str], list[tuple[int | str, str]], dict[str, Any]]:
         """What was said on the card's merge request since its builder last started, for the
-        prompt, and how the run then remembers it: `seen` is the newest whole number, and
-        `seen_code` has every other id, since those have no order."""
+        prompt: a line to put before it, the comments with their ids, and how the run then
+        remembers it: `seen` is the newest whole number, and `seen_code` has every other id, since
+        those have no order."""
         request = self.code.merge_request(card_branch(card.id))
         if not request or self.closed.get(card.id) == self.named(request.iid):
-            return [], {}
+            return [], [], {}
         notes = [(self.named(i), body) for i, body in self.code.merge_request_notes(request.iid)]
         newest, seen = run.get("seen", 0), run.get("seen_code", [])
         new = [(i, body) for i, body in notes if (i > newest if type(i) is int else i not in seen)]
         if not new:
-            return [], {}
+            return [], [], {}
         head = (
             f"The comments on the merge request {request.url} since the last build. Deal with "
             "them, and resolve the threads you dealt with:"
         )
         numbers = [i for i, _ in new if isinstance(i, int)]
         others = [i for i, _ in notes if isinstance(i, str)]
-        return [head, *self.give(new)], (
-            ({"seen": max(numbers)} if numbers else {}) | ({"seen_code": others} if others else {})
-        )
+        seen = {"seen": max(numbers)} if numbers else {}
+        return [head], new, seen | ({"seen_code": others} if others else {})
 
     def check(self, card: Card, run: dict, flow: Workflow) -> None:
         """Look at the step's thread, and act on its reply once it has finished."""
@@ -767,7 +843,8 @@ class Scheduler:
             if card.state == "ready":
                 if self.paused():
                     return
-                self.answer(card, run, flow, is_busy(thread), turn)
+                if not self.answer(card, run, flow, is_busy(thread), turn):
+                    return
             elif is_busy(thread):
                 self.carry_on(card, run, flow)  # Answered in T3.
                 return
@@ -810,15 +887,21 @@ class Scheduler:
 
     def answer(
         self, card: Card, run: dict, flow: Workflow, busy: bool, turn: str | None = None
-    ) -> None:
+    ) -> bool:
         """The card was moved to Ready: pass its new comments on to the conversation. Only a turn
         that begins after that can answer them, so replies from earlier ones no longer count.
         Without any, the agent goes with its recommended answers, unless it was given an answer in
-        T3: it's working on that, or its last `turn` is newer than the questions."""
-        given = self.give(answers(self.board.comments(card.id)))
+        T3: it's working on that, or its last `turn` is newer than the questions. False if the
+        comments are too long to send: then the card waits again, with the conversation open."""
+        given = answers(self.board.comments(card.id))
         if given:
+            text = "\n\n".join(["The answers, from the card:", *(text for _, text in given)])
+            if length(text) > MAX_MESSAGE:
+                self.refuse_answers(card, run, length(text))
+                return False
             before = self.turns(run["thread"])
-            self.t3.send(run["thread"], "The answers, from the card:\n\n" + "\n\n".join(given))
+            self.t3.send(run["thread"], text)
+            self.give(given)
             run["before"] = before  # Saved with the card's move.
         elif not busy and turn == run.get("asked"):
             self.t3.send(
@@ -826,6 +909,19 @@ class Scheduler:
                 "The card was moved to Ready without a comment: go with your recommended answers.",
             )
         self.carry_on(card, run, flow)
+        return True
+
+    def refuse_answers(self, card: Card, run: dict, size: int) -> None:
+        """Back to Needs answer, still at the same question round."""
+        ready = self.project.tracker.states["ready"]
+        summary = (
+            f"{UNSENT}: together, the comments since the questions have {size:,} characters, and "
+            f"T3 takes at most {MAX_MESSAGE:,} in one message. Shorten or delete some and move "
+            f"this card to {ready}, or answer in {run.get('link') or run['thread']}."
+        )
+        run.update(target="blocked", summary=summary, talking=True, why="long")
+        self.save()
+        self.publish(card, run)
 
     def ask(self, card: Card, run: dict, text: str, turn: str | None) -> None:
         """Post a round of questions on the card, and wait for the operator's answer."""

@@ -198,6 +198,12 @@ def rules(project: Project) -> str:
     return f"This project's AGENTS.md:\n{text}"
 
 
+def standing(template: Template, agents: str) -> str:
+    """What a step is told whatever the card: AGENTS.md, its instructions and its skills."""
+    skills = (f"Skill {path}:\n{path.read_text()}" for path in template.skills)
+    return "\n\n".join([*([agents] if agents else []), template.instructions, *skills])
+
+
 def closing(template: Template, can_return: bool, branch: str | None, where: str) -> str:
     """What the agent may do, where its reply goes and how it ends. See `prompt`."""
     endings = ["T3RIG DONE (task fulfilled)", "T3RIG BLOCKED (explain what is needed)"]
@@ -247,13 +253,20 @@ def news(
     changed: bool,
     branch: str | None = None,
     where: str = "",
+    told: str = "",
 ) -> str:
     """The message for a thread that has worked on the card before: only what's new. `changed` says
-    the card's description is."""
+    the card's description is. `told` is what `standing` gives, if that changed."""
     whole = " Write the whole spec again, not only what changed." if template.writes_spec else ""
+    same = (
+        "Your instructions and rules have changed. These replace the ones you got before"
+        if told
+        else "Your task and its rules are still the same"
+    )
     pieces = [
-        f"{reopening(card, template)} in {folder}. You worked on this before, in this thread. Your "
-        f"task and its rules are still the same. What's new since then is below.{whole}",
+        f"{reopening(card, template)} in {folder}. You worked on this before, in this thread. "
+        f"{same}. What's new since then is below.{whole}",
+        *([told] if told else []),
         closing(template, False, branch, where),
         *([f"The card's description now:\n{card.title}\n{card.body}"] if changed else []),
         *comments,
@@ -261,9 +274,13 @@ def news(
     return "\n\n".join(pieces)
 
 
+def fingerprint(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
 def digest(card: Card) -> str:
     """Tells whether a card's title or description changed."""
-    return hashlib.sha256(f"{card.title}\n{card.body.strip()}".encode()).hexdigest()
+    return fingerprint(f"{card.title}\n{card.body.strip()}")
 
 
 def prompt(
@@ -272,18 +289,16 @@ def prompt(
     folder: Path,
     comments: list[str],
     can_return: bool,
-    agents: str = "",
+    told: str,
     branch: str | None = None,
     where: str = "",
 ) -> str:
     """The task's prompt. With `branch`, the project's work waits at merge requests, so the agent
     may commit and push that branch and open its merge request, and nothing more. `where` names
-    the merge request's host if it isn't the board's."""
+    the merge request's host if it isn't the board's. `told` is what `standing` gives."""
     pieces = [
         f"Task {template.name} for {card.ref} in {folder}.",
-        *([agents] if agents else []),
-        template.instructions,
-        *(f"Skill {path}:\n{path.read_text()}" for path in template.skills),
+        told,
         closing(template, can_return, branch, where),
         f"{card.url}\n{card.title}\n{card.body}",
         *comments,
@@ -794,7 +809,8 @@ class Scheduler:
             return None, "isn't in t3rig's records"
         if self.project.worktrees:
             tree = find_worktree(self.project.cwd, card_branch(card.id))
-            if not tree or not tree.exists():
+            # `lost`: it's there, but made again by a start that then failed.
+            if last.get("lost") or not tree or not tree.exists():
                 return None, NO_WORKTREE
             if task_folder(self.project.cwd, tree).resolve() != Path(last["folder"]).resolve():
                 return None, "was in another worktree"
@@ -873,6 +889,7 @@ class Scheduler:
             return
         key = str(run["step"])
         last, reason = self.last_thread(card, run, template)
+        told = standing(template, rules(self.project))
         building = run["step"] == self.project.builder(flow)
         notes = open_comments(self.board.comments(card.id)) if template.comments else []
         read = max((i for i, _ in notes), default=0)
@@ -897,6 +914,11 @@ class Scheduler:
         comments = latest + results
         if run.get("brief"):
             comments.append(run["brief"])
+        if reason == NO_WORKTREE:
+            comments.append(
+                "The worktree was gone, so t3rig made it again from the card's branch. What wasn't "
+                "committed in it is lost."
+            )
         url, remarks, seen = "", [], {}
         ends_there = self.project.merge_requests and not flow.then
         if ends_there and building:
@@ -904,7 +926,8 @@ class Scheduler:
         if remarks:
             comments.append(
                 f"The comments on the merge request {url} since the last build. Deal with "
-                "them, and resolve the threads you dealt with:"
+                "them, and resolve the threads you dealt with. The builder's own answers can be "
+                "among them, and need nothing more:"
             )
             comments += [text for _, text in remarks]
         branch = card_branch(card.id)
@@ -913,8 +936,12 @@ class Scheduler:
             thread = {"threadId": last["thread"], "link": last["link"], "folder": last["folder"]}
         else:
             if reason == NO_WORKTREE:
-                tree = Path(run["threads"][key]["worktree"])
-                restore_worktree(self.project.cwd, tree, branch)
+                tree = find_worktree(self.project.cwd, branch)
+                if not tree or not tree.exists():
+                    run["threads"][key]["lost"] = True  # Until the new thread takes its place.
+                    self.save()
+                    tree = Path(run["threads"][key]["worktree"])
+                    restore_worktree(self.project.cwd, tree, branch)
             title = f"{self.project.tracker.repo} {card.ref} {template.name} {uuid4().hex[:8]}"
             thread = launch(self.project, self.t3, branch, title, template, bool(run.get("folder")))
 
@@ -922,10 +949,10 @@ class Scheduler:
             folder = Path(thread["folder"])
             if last:
                 changed = last["about"] != digest(card)
-                return news(card, template, folder, texts, changed, pushes, self.where)
+                new = told if last["told"] != fingerprint(told) else ""
+                return news(card, template, folder, texts, changed, pushes, self.where, new)
             can_return = template.returns_to in flow.steps[: run["step"]]
-            agents = rules(self.project)
-            return prompt(card, template, folder, texts, can_return, agents, pushes, self.where)
+            return prompt(card, template, folder, texts, can_return, told, pushes, self.where)
 
         ready = self.project.tracker.states["ready"]
         try:
@@ -962,6 +989,7 @@ class Scheduler:
             kept = {name: about[name] for name in ("thread", "link", "folder")}
             kept |= {name: getattr(template, name) for name in SETTINGS}
             kept |= {"worktree": str(tree or thread["folder"]), "about": digest(card)}
+            kept["told"] = fingerprint(told)
             got = last["got"] if last else []
             kept |= {"read": read, "got": got}
             if last:

@@ -87,8 +87,8 @@ the version is 0.x, a minor version can change behaviour.
   message say so if something wasn't checked again. After a no, they run once more. This repository uses
   it for `review` and `try-it`.
 - **The same builder does the fixes:** a card that goes back to a step goes on in that step's thread, with
-  only what's new. Checks always get a new thread. If the old one can't be used, a new one starts and
-  the card says why.
+  only what's new, changed instructions included. Checks always get a new thread. If the old one can't be used,
+  a new one starts and the card says why.
 - **This repository's reviewer comments on the code lines** of the pull request. The builder answers each
   comment and resolves it.
 - **The lead hears why** a card is in Needs answer, in t3rig's own words.

@@ -121,6 +121,18 @@ def test_its_findings_leave_the_other_checks_their_rounds(rig):  # noqa: F811
         assert states(r) == {"1": state}
 
 
+def test_checks_share_their_rounds(rig):  # noqa: F811
+    """`max_review_rounds` counts the findings of all checks together."""
+    r = once(rig, steps=("ready-check", "implement", "review", "try-it"), rounds=2)
+    r = reviewed(r)
+    reply(r, "Fixed.\nT3RIG DONE")
+    reply(r, "Fine now.\nT3RIG DONE")
+    r.tick()
+    assert "try-it" in r.t3.launched[-1]["title"]
+    reply(r, "The button does nothing.\nT3RIG CHANGES")
+    assert states(r) == {"1": "blocked"} and "Review limit reached" in r.board.notes["1"][-1]
+
+
 def test_the_next_check_still_runs_after_the_fix(careful):
     r = reviewed(careful)
     reply(r, "Fixed.\nT3RIG DONE")
@@ -251,6 +263,47 @@ def test_a_check_never_goes_on_in_its_old_thread(rig):  # noqa: F811
     r.tick()
     threads = [tid for tid, text in to_agents(r) if text.startswith("Task review")]
     assert len(set(threads)) == 2
+
+
+def rules_file(r):
+    (r.main / "AGENTS.md").write_text("New rules of the house.")
+
+
+def instructions(r):
+    changed(instructions="Build it with care.")(r)
+
+
+@pytest.mark.parametrize(
+    ("change", "new"),
+    [(rules_file, "New rules of the house."), (instructions, "Build it with care.")],
+)
+def test_changed_instructions_reach_the_thread_once(one, change, new):
+    (one.main / "AGENTS.md").write_text("Rules of the house.")
+    r = reviewed(one)
+    tid = builder(r)
+    change(r)
+    r.tick()
+    thread, text = to_agents(r)[-1]
+    assert thread == tid and text.startswith("Back to implement") and new in text
+    assert "have changed" in text and "still the same" not in text
+    push_fix(r)
+    reply(r, "Fixed.\nT3RIG DONE")
+    r.board.requests["issue-1"] = replace(r.board.requests["issue-1"], conflict=True)
+    r.tick()
+    thread, text = to_agents(r)[-1]
+    assert thread == tid and new not in text and "still the same" in text
+
+
+def test_the_builder_hears_that_its_own_answers_can_be_among_the_comments(one):
+    """They can't be told apart safely: all agents post from one account."""
+    r = reviewed(one)
+    r.board.mr_notes["1"] = [
+        (11, "🤖 Claude, the reviewer of card 1\n\nIt breaks."),
+        (12, "🤖 Claude, the builder of card 1\n\nFixed."),
+    ]
+    r.tick()
+    text = to_agents(r)[-1][1]
+    assert "It breaks." in text and "The builder's own answers can be among them" in text
 
 
 def test_a_changed_description_is_new(one):
@@ -456,6 +509,32 @@ def test_a_thread_that_cant_go_on_is_replaced_and_the_card_says_why(one, change,
         + r.runs["1"]["link"]
     ]
     assert states(r) == {"1": "running"} and builder(r) == thread
+
+
+def test_a_lost_worktree_is_still_named_after_a_failed_launch(one, monkeypatch):
+    """By then t3rig has made it again, so it no longer looks lost."""
+    r = reviewed(one)
+    old = builder(r)
+    no_worktree(r)
+
+    def offline(*_, **__):
+        raise T3Error("offline")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(r.t3, "launch", offline)
+        with pytest.raises(T3Error):
+            r.tick()
+    assert (r.main.parent / "wt-1").exists()
+    r = replace_scheduler(r)
+    r.tick()
+    thread, text = to_agents(r)[-1]
+    assert thread != old and "What wasn't committed in it is lost" in text
+    assert sum("lost its worktree" in n for n in r.board.notes["1"]) == 1
+    push_fix(r)
+    reply(r, "Fixed.\nT3RIG DONE")
+    r.board.requests["issue-1"] = replace(r.board.requests["issue-1"], conflict=True)
+    r.tick()
+    assert to_agents(r)[-1][0] == thread and "is lost" not in to_agents(r)[-1][1]
 
 
 def test_another_provider_gets_a_new_thread(one):

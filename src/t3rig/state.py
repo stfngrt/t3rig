@@ -50,8 +50,10 @@ class History:
                 record = json.loads(line)
             except ValueError:
                 continue  # A crash mid-write leaves a partial line.
-            # A crash before the state is saved records the same step again.
-            records[record.get("thread") or index] = record
+            # A crash before the state is saved records the same step again. A thread that its card
+            # came back to has a record for each time.
+            keys = ("thread", "started", "attempt", "round")
+            records[tuple(map(record.get, keys)) if record.get("thread") else index] = record
         return list(records.values())
 
 

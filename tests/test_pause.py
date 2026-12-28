@@ -82,8 +82,11 @@ def test_a_step_finishes_and_the_next_one_waits(runner, ending, column, followin
     assert note(runner, "1") == "Goes on after resume"
     go_on(runner)
     runner.tick()
-    assert len(runner.t3.launched) == count + 1
-    assert started(runner)[-1] == (following or "implement")
+    if following:
+        assert len(runner.t3.launched) == count + 1 and started(runner)[-1] == following
+    else:  # Back in the builder's own thread.
+        assert len(runner.t3.launched) == count
+        assert to_agents(runner)[-1][1].startswith("Back to implement")
 
 
 def test_a_card_whose_child_cards_are_done_waits_without_a_place(runner):  # noqa: F811
@@ -143,7 +146,7 @@ def test_a_no_at_a_merge_request(rig):  # noqa: F811
     assert states(rig) == {"1": "ready"} and note(rig, "1") == "Goes on after resume"
     go_on(rig)
     text = to_agents(rig)[-1][1]
-    assert started(rig)[-1] == "implement" and "Rename it" in text and "said no" in text
+    assert text.startswith("Back to implement") and "Rename it" in text and "said no" in text
 
 
 @pytest.mark.parametrize("problem", [{"behind": True}, {"conflict": True}, {"pipeline": "failed"}])
@@ -155,7 +158,8 @@ def test_a_merge_request_that_cant_be_merged(rig, problem):  # noqa: F811
     nothing_starts(rig)
     assert states(rig) == {"1": "approve"}
     go_on(rig)
-    assert started(rig)[-1] == "implement" and states(rig) == {"1": "running"}
+    assert to_agents(rig)[-1][1].startswith("Back to implement")
+    assert states(rig) == {"1": "running"}
 
 
 def test_a_merge_request_that_is_fine_again_stays(rig):  # noqa: F811

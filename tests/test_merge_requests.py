@@ -296,7 +296,7 @@ def test_a_no_goes_back_to_the_builder_with_the_new_comments_only(rig):
     assert rig.board.rows["1"].state == "running"
     assert run["steps"][run["step"]] == "implement" and run["round"] == 1
     prompt = rig.t3.sent[-1][1]
-    assert prompt.startswith("Task implement")
+    assert prompt.startswith("Back to implement")
     assert "Rename the flag" in prompt and "And add a test" in prompt
     assert "An earlier remark" not in prompt
     assert "resolve the threads you dealt with" in prompt
@@ -317,6 +317,7 @@ def test_a_no_goes_back_to_the_builder_with_the_new_comments_only(rig):
 @pytest.mark.parametrize("said_no", [True, False])
 def test_a_builder_that_cant_start_again_is_tried_once_per_poll(rig, monkeypatch, said_no):
     build(rig)
+    rig.t3.archive(rig.runs["1"]["threads"]["1"]["thread"])  # So it needs a new one.
     tries = []
 
     def launch(**arguments):
@@ -388,7 +389,7 @@ def test_comments_reach_the_builder_after_a_review_with_changes_too(rig):
     reply(rig, "Wrong.\nT3RIG CHANGES")
     rig.tick()
     prompt = [text for thread, text in rig.t3.sent if thread != "lead"][-1]
-    assert prompt.startswith("Task implement") and "Said during the review" in prompt
+    assert prompt.startswith("Back to implement") and "Said during the review" in prompt
 
 
 # Part 6: waiting merge requests stay up to date.
@@ -413,7 +414,7 @@ def test_a_merge_request_that_cant_be_merged_starts_the_builder_once(rig, fields
             rig.t3.put("t", threadId=rig.runs["1"]["thread"], status="running")
     started = [text for thread, text in rig.t3.sent[before:] if thread != "lead"]
     assert len(started) == 1 and said in started[0]
-    assert started[0].startswith("Task implement")
+    assert started[0].startswith("Back to implement")
     assert rig.board.rows["1"].state == "running"
 
 

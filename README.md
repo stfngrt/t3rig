@@ -3,8 +3,9 @@
 # t3rig
 
 Your issue board, worked by agents in [T3 Code](https://t3.codes). Move a GitLab issue to Ready, and
-t3rig runs each step of its workflow (say, implement then review) in a fresh thread, posts the
-results on the issue and moves the card along. You define tasks, not agents.
+t3rig runs each step of its workflow (say, implement then review) in a thread of its own, posts the
+results on the issue and moves the card along. What a review finds goes back to the thread that built
+it. You define tasks, not agents.
 
 A project can let the agents open the merge requests too, on GitLab or GitHub, also if its board is on
 the other one. They run its tests first, its

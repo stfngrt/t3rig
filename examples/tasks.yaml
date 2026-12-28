@@ -53,5 +53,6 @@ workflows:
   feature:
     steps: [implement, review]
     max_review_rounds: 2
+    # check_once: [review]    # Its findings are fixed, and not looked at again.
   project:
     steps: [plan]

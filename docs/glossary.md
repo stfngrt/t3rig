@@ -26,12 +26,14 @@ level
   or plan. _Avoid:_ size. Not the {term}`access level`.
 
 step
-  One {term}`task` of a card's {term}`workflow`, run in its own fresh T3 thread. Once the step
-  has ended, its thread is settled.
+  One {term}`task` of a card's {term}`workflow`, run in its own T3 thread. Once the step has ended, its
+  thread is settled. If the card comes back to the step, it goes on in that thread, except for a
+  {term}`check`: that always gets a fresh one.
 
 check
   A task with `returns_to`: it can send the card back to an earlier step. Cards are in the review
-  state while a check runs.
+  state while a check runs. One in the workflow's `check_once` doesn't look again after its findings
+  are fixed.
 
 spec
   A card's description once it's complete enough to build from without knowing anything else: intent,
@@ -58,8 +60,8 @@ worktree
 
 builder
   The step that builds a card's change: the one its workflow's last {term}`check` returns to, or the
-  first step if there's no check. A no
-  at the merge request, or a merge request that can't be merged, starts it again.
+  first step if there's no check. A no at the merge request, or a merge request that can't be merged,
+  sends the card back to it, in the same thread.
 
 merge request
   With `merge_requests: true`, where finished work waits for the operator, in Approve. Merging it is
@@ -77,7 +79,7 @@ go live
 
 lead
   The T3 thread the operator talks to, and the project's one lasting thread. It writes and checks
-  cards and answers the steps' questions first; cards and their fresh threads do the work.
+  cards and answers the steps' questions first; cards and their threads do the work.
 
 place
   One of the `max_parallel` cards that may be worked at once. With `merge_requests`, a card keeps its

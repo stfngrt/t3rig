@@ -1,6 +1,6 @@
 # How the agents work together
 
-Cards and fresh threads do the work. The lead is the one lasting thread.
+Cards and their threads do the work: one for each step. The lead is the one lasting thread.
 This is how information travels. The thick arrow is how the lead hears what needs it.
 
 ```mermaid

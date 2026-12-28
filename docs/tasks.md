@@ -1,7 +1,7 @@
 # Work a board
 
 t3rig works an issue {term}`board`. You move a {term}`card` to Ready; t3rig runs each {term}`step`
-of its {term}`workflow` in a fresh T3 thread, posts the results on the card, and moves it along.
+of its {term}`workflow` in a T3 thread of its own, posts the results on the card, and moves it along.
 
 ## Set up a project
 
@@ -112,6 +112,10 @@ who gave them, because the builder can't see what was said in T3. `workflow::bui
 challenge has checked those cards already, and so does `workflow::small`, whose cards say exactly what
 to change.
 
+Each check runs only once here (`check_once`): **review** in `change`, `careful` and `build`, and
+**try-it** in `careful`. What it finds, the builder fixes, and the lead compares the fixes with the
+findings.
+
 `careful` ends with **try-it**, a second {term}`check`. It uses the result as you would, instead of
 reading the code, with a throwaway project and stand-ins for the board and T3, and sends problems
 back to implement.
@@ -127,7 +131,7 @@ with your own words.
 ## A lead
 
 One T3 thread can lead the work: you talk to it, it writes the cards, answers the agents' questions
-first and checks what comes back, and the rig builds. Cards and fresh threads do the work, and the lead
+first and checks what comes back, and the rig builds. Cards and their threads do the work, and the lead
 is the one lasting thread. Run `t3rig lead` inside that thread, and t3rig messages it when:
 
 - its work on a card stops in Needs answer, Approve or Done, and for each {term}`question round`;
@@ -147,7 +151,8 @@ back, and one that holds before a lead registers is sent then. A message about N
 which it is: questions to answer, a spec to approve, the agent is blocked, the round limit was
 reached, it has more than one workflow label or an unknown one, the merge request is missing or
 incomplete, a waiting merge request still can't be merged after a fix, going live didn't finish, a
-text for its agent is too long for T3, or something went wrong. One about Approve links to the merge request. The messages hold only t3rig's
+text for its agent is too long for T3, or something went wrong. One about Approve
+links to the merge request, and says if there are fixes that weren't [checked again](#check-once). The messages hold only t3rig's
 own words, with the card's reference and links: no text from a card, a comment, an agent or an
 error.
 
@@ -222,9 +227,47 @@ worktrees), and `go_live` takes `run`, the command that brings a merged change i
 `check`, one that says whether it worked. `go_live` needs `merge_requests`. See below.
 
 A workflow has `steps`, and `max_review_rounds` (default 2): how many times its checks may find
-problems, all of them together. The last time, the card is blocked instead of sent back. With
-`then`, a finished card isn't Done: it waits for your approval, labelled for the workflow named
-there.
+problems, all of them together. The last time, the card is blocked instead of sent back. Checks in
+[`check_once`](#check-once) don't count. With `then`, a finished card isn't Done: it waits for your
+approval, labelled for the workflow named there.
+
+(check-once)=
+### Checks that run once
+
+By default, every check runs again after its findings are fixed. `check_once` lists those that don't:
+
+```yaml
+workflows:
+  careful:
+    steps: [implement, review, try-it]
+    check_once: [review, try-it]
+```
+
+When such a check sends the card back, the builder fixes the findings, and the card goes on past every
+check in the list that has run: here to try-it after a review, and to the end after try-it. The same goes
+for a fix because the [merge request](#merge-requests) can't be merged. After your no there, each of them
+runs once again, since the work is new.
+
+If the builder changed something after such a check ran, the card's comment in Approve or Done names the
+check, and the message to the lead says so too. That stays until the check has run again. Tell your
+builder in its instructions to answer each finding in its report.
+
+(same-thread)=
+### Back in the same thread
+
+A card that goes back to a step, because of a check's findings, a no, or a merge request that can't be
+merged, goes on in the thread that did it before. That thread knows the code, so it gets only what's
+new: the reason, the comments since then, the merge request's new comments, and the description if that
+was changed. A check always gets a new thread, so that nobody checks their own work or with an earlier
+opinion.
+
+If the old thread can't be used, the step starts in a new one with everything, and t3rig says so and why
+on the card. That's when it was archived or deleted, its worktree is gone, its last run failed, it waits
+for a person, or the task now has another provider, model, effort or mode. A worktree that's gone is made
+again from the card's branch, without what wasn't committed in it.
+
+A card that stopped in Needs answer starts a new {term}`attempt` when it's moved to Ready, with new
+threads.
 
 (merge-requests)=
 ## Merge requests
@@ -259,8 +302,8 @@ merges. If the merge request is closed without merging, the lead is told
 once, and the card stays in Approve.
 
 **A no goes back to the builder:** comment on the merge request and move the card from Approve to
-Ready. The {term}`builder`'s step starts again, without the steps before it and with a fresh set of
-rounds, and gets the merge request's comments made since it was last started, if their author [has
+Ready. The {term}`builder` [goes on in its thread](#same-thread), without the steps before it and with a
+fresh set of rounds, and gets the merge request's comments made since it was last started, if their author [has
 access](permissions.md#who-reaches-agents). On GitHub those are the conversation, inline comments and
 the texts of submitted reviews. It gets those at every
 start, also one that isn't your no, so none is lost. Its
@@ -268,8 +311,9 @@ instructions say to update the same merge request and resolve the threads it dea
 checks run again, and the card is back in Approve.
 
 **Waiting merge requests are kept mergeable.** If the default branch moved on, there's a conflict or
-its pipeline failed, the builder starts again with that reason, once, and the card comes back to
-Approve with a note on why. A pipeline that's still running is no reason. If the pipeline fails again
+its pipeline failed, the card goes back to the builder with that reason, once, and comes back to
+Approve with a note on why. Checks in [`check_once`](#check-once) don't run again for that. A
+pipeline that's still running is no reason. If the pipeline fails again
 after the builder was started for it, or the same reason holds for the same commit after a fix, the
 card goes to Needs answer instead. A passed pipeline starts that count again. Another reason in
 between doesn't.
@@ -367,7 +411,8 @@ The last line of an agent's reply decides what happens. t3rig tells the agent wh
 
 Anything else, or a failed run, blocks the card, except for a task with `talks`.
 
-Once a step has ended, t3rig settles its thread, so it's in T3's Settled list. The same goes for a
+Once a step has ended, t3rig settles its thread, so it's in T3's Settled list. A message brings it back
+if the card [returns to that step](#same-thread). The same goes for a
 step that is stopped because its card was closed or moved, once its run has stopped, and for the
 paper's thread. A thread that never got its task, because T3 gave it the wrong settings or no
 worktree, is archived instead.
@@ -431,7 +476,7 @@ are still at work. t3rig keeps polling:
 | Cards in Ready | Stay there. That goes for new cards, answers and a no at a merge request |
 | A card that waited for other cards or for a {term}`place` | Waits |
 | An answer typed in the agent's T3 thread | The agent works on it, because t3rig can't prevent that. If the card is in Ready too, the reply waits |
-| A merge request that can't be merged | Stays in Approve. Its builder starts after resume, if that's still needed |
+| A merge request that can't be merged | Stays in Approve. It goes back to its builder after resume, if that's still needed |
 | A merge | Goes live as always, also for a card in Ready after a no. A failed go-live moved to Ready is tried again |
 | A card that's closed or moved away | Is dropped, and its agent is stopped |
 | Messages to the {term}`lead` | Are sent, except the regular wake-up |

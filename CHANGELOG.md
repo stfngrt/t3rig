@@ -5,7 +5,7 @@ the version is 0.x, a minor version can change behaviour.
 
 ## 0.1.0 (not yet released)
 
-- **The board is the interface:** t3rig works a GitLab or GitHub issue board, one fresh T3 thread per
+- **The board is the interface:** t3rig works a GitLab or GitHub issue board, one T3 thread per
   step of a card. Commands: `login`, `check`, `setup`, `preview` and `run`.
 - **`setup`** creates the GitLab board, its columns and labels.
 - **`run`** serves a live page of the board, with each card's steps and thread links. Finished steps
@@ -45,7 +45,7 @@ the version is 0.x, a minor version can change behaviour.
 - **From Ready to merged and running:**
   with `merge_requests: true`, steps commit, push the card's branch and open its merge
   request, and the card waits in a new column, Approve, which `setup` creates. Merging it is the yes;
-  moving the card back to Ready is a no, which starts the builder again with the merge request's new
+  moving the card back to Ready is a no, which sends it back to the builder with the merge request's new
   comments. t3rig sends a waiting merge request back to the builder if the default branch moved on,
   it has a conflict or its pipeline failed. After a merge, `go_live` runs the project's own command in
   its main folder, one card at a time, and t3rig closes the card and removes its worktree.
@@ -82,6 +82,15 @@ the version is 0.x, a minor version can change behaviour.
   busy day the paper's records are shortened to fit, with every card and change still in them. For a
   step, older comments are shortened or left out, with their links. If the rest is still too long, or
   the answers to a question round are, the card goes to Needs answer and says what's too long.
+- **A check can run only once:** `check_once` in a workflow lists checks that don't look again after their
+  findings are fixed, or after a fix because the merge request can't be merged. The card and the lead's
+  message say so if something wasn't checked again. After a no, they run once more. This repository uses
+  it for `review` and `try-it`.
+- **The same builder does the fixes:** a card that goes back to a step goes on in that step's thread, with
+  only what's new. Checks always get a new thread. If the old one can't be used, a new one starts and
+  the card says why.
+- **This repository's reviewer comments on the code lines** of the pull request. The builder answers each
+  comment and resolves it.
 - **The lead hears why** a card is in Needs answer, in t3rig's own words.
 - On GitLab, cards are taken in board order, agents don't see internal notes, and replies can't run
   quick actions.

@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from t3rig.boards import Card
 from t3rig.page import BoardServer, create_app
-from t3rig.paper import BRANCH, editions, folder, gather, publish, read_edition, tree
+from t3rig.paper import BRANCH, editions, gather, publish, read_edition, save_edition, tree
 from t3rig.project import load_project
 from t3rig.scheduler import Scheduler
 from t3rig.t3 import T3Error
@@ -121,10 +121,8 @@ def test_the_writer_works_in_its_own_worktree(desk, tmp_path):
 
 def test_a_paper_leads_down_to_the_work(desk, client):
     finished(desk, "9", 2, "I <i>did</i> it")
-    path = write(
-        desk, words(story(), story("Second"), briefs=[{"about": ["#1"], "text": "Queued"}])
-    )
-    assert path.name == f"{TODAY}.json" and len(desk.t3.settled) == 1 and not desk.t3.archived
+    day = write(desk, words(story(), story("Second"), briefs=[{"about": ["#1"], "text": "Queued"}]))
+    assert day == TODAY and len(desk.t3.settled) == 1 and not desk.t3.archived
     front = client.get("/").text
     assert "It &lt;b&gt;works" in front and f'href="/paper/{TODAY}/1"' in front
     assert "Queued" in front and "Stuck one" in front and "one\n" not in front
@@ -144,8 +142,8 @@ def test_only_real_papers_are_served(desk, client, path):
 def test_the_archive_lists_and_searches_every_paper(desk, client):
     finished(desk, "9", 2)
     write(desk, words(story("Newest")))
-    older = folder(desk.path) / "2025-01-02.json"
-    older.write_text(read_text(desk).replace("Newest", "Zürich opens"))
+    older = json.dumps(read_edition(desk.path, TODAY)).replace("Newest", "Zürich opens")
+    save_edition(desk.path, "2025-01-02", json.loads(older))
     page = client.get("/archive").text
     assert "Newest" in page and "Zürich opens" in page and "January 2025" in page
     found = client.get("/archive", params={"q": "zÜrich"}).text.partition("<main>")[2]
@@ -159,17 +157,13 @@ def test_the_side_list_groups_papers_by_age(desk):
     write(desk, words(story("A", kicker="Specs"), story("B"), story("C", kicker="Specs")))
     days = [(NOW - timedelta(days=n)).date().isoformat() for n in (0, 3, 9, 40)]
     for day in days[1:]:
-        (folder(desk.path) / f"{day}.json").write_text(read_text(desk))
+        save_edition(desk.path, day, read_edition(desk.path, TODAY))
     groups = tree(desk.path, None, NOW.date())
     shown = {name: [entry["day"] for entry in entries] for name, entries in groups.items()}
     assert shown == {"newest": [days[0]], "week": [days[1]], "last_week": [days[2]]}
     specs = groups["newest"][0]["topics"]["Specs"]
     assert [(item["headline"], item["place"]) for item in specs] == [("A", 1), ("C", 3)]
     assert days[3] in [entry["day"] for entry in tree(desk.path, days[3], NOW.date())["week"]]
-
-
-def read_text(desk):
-    return (folder(desk.path) / f"{TODAY}.json").read_text()
 
 
 @pytest.mark.parametrize(
@@ -187,11 +181,19 @@ def read_text(desk):
 )
 def test_a_bad_page_keeps_the_earlier_one(desk, reply):
     finished(desk, "9", 2)
-    before = write(desk, words()).read_text()
+    before = read_edition(desk.path, write(desk, words()))
     with pytest.raises(TaskError):
         write(desk, reply)
-    assert read_edition(desk.path, TODAY) == json.loads(before)
+    assert read_edition(desk.path, TODAY) == before
     assert len(desk.t3.settled) == 2 and not desk.t3.archived
+
+
+def test_a_paper_written_again_replaces_the_days(desk):
+    finished(desk, "9", 2)
+    write(desk, words(story("First")))
+    write(desk, words(story("Again")))
+    assert editions(desk.path) == [TODAY]
+    assert read_edition(desk.path, TODAY)["words"]["stories"][0]["headline"] == "Again"
 
 
 def test_a_quiet_day_needs_no_agent(desk, client):
@@ -264,7 +266,7 @@ def test_a_busy_day_fits_one_message(desk, monkeypatch):
         for n in range(60)
     ]
     monkeypatch.setattr("t3rig.paper.commits", lambda *_: landed)
-    path = write(desk, words(story(about=["#100"])))
+    day = write(desk, words(story(about=["#100"])))
     text, sent = desk.t3.sent[-1][1], records(desk)
     assert length(text) <= MAX_MESSAGE and "too long for one message" in text
     cards = {card["id"]: card for card in sent["cards"]}
@@ -273,7 +275,7 @@ def test_a_busy_day_fits_one_message(desk, monkeypatch):
     assert [change["title"] for change in sent["changes"]] == [f"Change {n}" for n in range(60)]
     # Early steps go first: every card still has its last one.
     assert all(cards[f"#{n}"]["steps"][-1]["said"].startswith("3 hours") for n in range(100, 140))
-    saved = json.loads(path.read_text())
+    saved = read_edition(desk.path, day)
     assert len(saved["records"]["#100"]["steps"]) == 3
     assert len(saved["records"]["#100"]["steps"][0]["said"]) == 1500
     assert saved["figures"][1][0] == 120
@@ -302,11 +304,11 @@ def test_an_ordinary_day_is_sent_as_it_is(desk):
 
 def test_a_day_that_never_fits_keeps_the_earlier_paper(desk):
     finished(desk, "9", 2)
-    before = write(desk, words()).read_text()
+    before = read_edition(desk.path, write(desk, words()))
     (desk.project.cwd / "AGENTS.md").write_text("x" * 110_000)
     for card in range(100, 200):
         finished(desk, str(card), 2)
     with pytest.raises(TaskError, match="104 cards and 0 changes"):
         write(desk, words())
-    assert (folder(desk.path) / f"{TODAY}.json").read_text() == before
+    assert read_edition(desk.path, TODAY) == before
     assert len(desk.t3.launched) == 1

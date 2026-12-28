@@ -195,7 +195,8 @@ with nothing to report gets a short one without an agent.
 
 t3rig gathers the records and counts the figures. The task named `paper` in `tasks.yaml` writes the
 words, in a T3 thread in its own worktree, `t3rig-paper`. It changes nothing on the board. Papers are
-kept next to the history, on the machine that wrote them.
+kept in the same database as the history, on the machine that wrote them. The command prints the
+paper's date.
 
 On a busy day the records don't fit into one T3 message. t3rig then shortens the longest texts for the
 writer, and after that leaves out the least useful ones, starting with cards' early steps. Every card
@@ -448,7 +449,7 @@ the card to Needs answer, and tells the lead. Answer either way:
 
 This repeats until the agent ends with a line from the table. A conversation waiting for an answer
 before the build doesn't count towards `max_parallel`, and an answered one carries on at once. The
-history gets one line when the step ends. A failed or empty turn still blocks the card, and so does
+history gets one entry when the step ends. A failed or empty turn still blocks the card, and so does
 `T3RIG BLOCKED`. Closing the card or moving it to another column stops it.
 
 (long-texts)=
@@ -521,13 +522,24 @@ board, pause or resume. `--no-page` leaves them out.
 
 ## On this machine
 
-`~/.local/state/t3rig` (or under `$XDG_STATE_HOME`) has a file of running work per project, and a
-`.history.jsonl` with one line per finished step: card, task, round, times, result, reply and thread
-link. If the running-work file is lost, cards in progress are left alone until you check them and
+`~/.local/state/t3rig` (or under `$XDG_STATE_HOME`) has a file of running work per project,
+`tasks-<key>.json`, and beside it a SQLite database, `tasks-<key>.db`, readable only by you:
+
+- `steps` has a row per finished step: card, task, round, times, result, reply and thread link. A
+  thread that its card came back to has a row for each time.
+- `papers` has a row per day, with the [paper](#the-daily-paper) as JSON.
+
+Before the database, these were in a `.history.jsonl` and a `.papers` folder. Each start of `t3rig run`
+or `t3rig paper` adds what the database is missing from them, and never changes or deletes them. So an
+older version still works after a failed update, though it shows only what's in those files, and what
+it writes there is picked up when the newer one runs again. If both have a paper for a day, the one
+written later stays.
+
+If the running-work file is lost, cards in progress are left alone until you check them and
 move them back to Ready. Each poll that handles its cards without an error writes its time to a `.poll.json`, and the
 update helper writes its decision to an `.update.json`. A `.pause.json` is there while t3rig is
 [paused](#pausing). One that can't be read counts as paused, so damage never starts work, and resuming
-removes it. t3rig ignores what it doesn't know in these
+removes it. t3rig ignores what it doesn't know in its JSON
 files, so an older version can read what a newer one wrote. New kinds of run must keep that
 true, or t3rig can't go back after a failed update.
 

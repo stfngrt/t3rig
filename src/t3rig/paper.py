@@ -21,7 +21,7 @@ from t3rig.boards import card_ref
 from t3rig.project import Project
 from t3rig.scheduler import Scheduler, launch, rules
 from t3rig.snapshot import needing, snapshot
-from t3rig.state import save_state
+from t3rig.state import SAVE_PAPER, database
 from t3rig.threads import (
     MAX_MESSAGE,
     T3,
@@ -78,13 +78,10 @@ The records were too long for one message. Every card and change is here, but lo
 shortened, which "[...]" at their end shows, and some texts and early steps may be left out."""
 
 
-def folder(state: Path) -> Path:
-    return state.with_suffix(".papers")
-
-
 def editions(state: Path) -> list[str]:
     """The dates there's a paper for, newest first."""
-    return sorted((path.stem for path in folder(state).glob("????-??-??.json")), reverse=True)
+    with database(state) as db:
+        return [day for (day,) in db.execute("SELECT day FROM papers ORDER BY day DESC")]
 
 
 def headlines(state: Path, days: list[str]) -> list[dict[str, Any]]:
@@ -139,10 +136,15 @@ def search(state: Path, text: str) -> list[str]:
 
 
 def read_edition(state: Path, day: str) -> dict[str, Any] | None:
-    # Matched against the folder's own list, so a made-up name can't reach another file.
-    return (
-        json.loads((folder(state) / f"{day}.json").read_text()) if day in editions(state) else None
-    )
+    with database(state) as db:
+        found = db.execute("SELECT paper FROM papers WHERE day = ?", (day,)).fetchone()
+    return json.loads(found[0]) if found else None
+
+
+def save_edition(state: Path, day: str, edition: dict[str, Any]) -> None:
+    """Keep the day's paper, in place of an earlier one."""
+    with database(state) as db:
+        db.execute(SAVE_PAPER, (day, json.dumps(edition)))
 
 
 def commits(project: Project, since: datetime) -> list[dict[str, str]]:
@@ -179,9 +181,8 @@ def gather(scheduler: Scheduler, end: datetime) -> dict[str, Any]:
             if thread.get("pendingRequestCount"):
                 scheduler.asking.add(card_id)
     steps: dict[str, list[dict]] = {}
-    for record in scheduler.history.read():
-        if datetime.fromisoformat(record["ended"]) >= start:
-            steps.setdefault(record["card"], []).append(record)
+    for record in scheduler.history.read(since=start):
+        steps.setdefault(record["card"], []).append(record)
 
     board = snapshot(scheduler)
     told: list[dict[str, Any]] = []
@@ -338,16 +339,17 @@ def publish(
     state: Path,
     facts: dict[str, Any],
     sleep: Callable[[float], None] = time.sleep,
-) -> Path:
-    """Write the paper, replacing the day's earlier one. A quiet day needs no agent."""
+) -> str:
+    """Write the paper, replacing the day's earlier one, and return its date. A quiet day needs no
+    agent."""
     words = None if facts["quiet"] else write_words(project, t3, facts, sleep)
     records = {record["id"]: record for record in facts["cards"] + facts["changes"]}
     for record in records.values():
         record.pop("about", None)  # The card's description: it was only for the writer.
-    path = folder(state) / f"{facts['to'][:10]}.json"
+    day = facts["to"][:10]
     edition = {k: facts[k] for k in ("from", "to", "figures", "needs")}
-    save_state(path, edition | {"words": words, "records": records})
-    return path
+    save_edition(state, day, edition | {"words": words, "records": records})
+    return day
 
 
 def view(edition: dict[str, Any], day: str, days: list[str], today: date) -> dict[str, Any]:

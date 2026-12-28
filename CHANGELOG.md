@@ -78,6 +78,10 @@ the version is 0.x, a minor version can change behaviour.
 - **Comments on a card win over an older reply:** if a question round is answered on the card and in T3,
   only the agent's reply to the comments counts. Without comments, its reply to the answer in T3 counts,
   and it's no longer told to go with its recommended answers.
+- **Long texts no longer stop a paper or a card.** T3 takes at most 120,000 characters in one message. On a
+  busy day the paper's records are shortened to fit, with every card and change still in them. For a
+  step, older comments are shortened or left out, with their links. If the rest is still too long, or
+  the answers to a question round are, the card goes to Needs answer and says what's too long.
 - **The lead hears why** a card is in Needs answer, in t3rig's own words.
 - On GitLab, cards are taken in board order, agents don't see internal notes, and replies can't run
   quick actions.

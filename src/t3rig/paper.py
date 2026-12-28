@@ -6,12 +6,14 @@ After OpenRig's Press (its `digests` skill): a paper every day, written only fro
 each level leads down to the next.
 """
 
+import copy
 import json
 import re
 import subprocess
 import time
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -20,7 +22,16 @@ from t3rig.project import Project
 from t3rig.scheduler import Scheduler, launch, rules
 from t3rig.snapshot import needing, snapshot
 from t3rig.state import save_state
-from t3rig.threads import T3, TaskError, archive_quietly, is_busy, settle_quietly
+from t3rig.threads import (
+    MAX_MESSAGE,
+    T3,
+    TaskError,
+    TooLongError,
+    archive_quietly,
+    is_busy,
+    length,
+    settle_quietly,
+)
 
 TASK = "paper"  # The task in tasks.yaml that writes it.
 BRANCH = "t3rig-paper"  # The worktree its threads run in, away from the project's own checkout.
@@ -61,6 +72,10 @@ Reply with one JSON object in a ```json block and nothing before it:
  "risk": {"about": ["id"], "text": "one sentence"} or null,
  "next": "one sentence" or null}
 Then end with this line on its own: T3RIG DONE"""
+
+SHORTENED = """\
+The records were too long for one message. Every card and change is here, but long texts were
+shortened, which "[...]" at their end shows, and some texts and early steps may be left out."""
 
 
 def folder(state: Path) -> Path:
@@ -236,35 +251,78 @@ def parse(text: str, known: set[str]) -> dict[str, Any]:
     return page
 
 
+def shorten(records: dict[str, Any], size: int) -> None:
+    """Cut every text in the records that's longer than this."""
+    texts = [(record, "about") for record in records["cards"] + records["changes"]]
+    texts += [(step, "said") for card in records["cards"] for step in card["steps"]]
+    for record, key in texts:
+        if len(record.get(key, "")) > size:
+            record[key] = record[key][:size] + " [...]"
+
+
+def least_useful(records: dict[str, Any]) -> list[Callable[[], Any]]:
+    """What to leave out of the records, one by one, until only titles, links and columns are left:
+    early steps, the oldest first, then descriptions, those of cards nobody worked on first, and
+    then each card's last step."""
+    cards, changes = records["cards"], records["changes"]
+    early = [(card["steps"], step) for card in cards for step in card["steps"][:-1]]
+    early.sort(key=lambda entry: entry[1]["ended"])
+    described = sorted(cards, key=lambda card: bool(card["steps"]))
+    return (
+        [partial(steps.remove, step) for steps, step in early]
+        + [partial(record.pop, "about", None) for record in described + changes]
+        + [card["steps"].clear for card in cards]
+        + [partial(card.pop, key, None) for card in cards for key in ("need", "waiting_for")]
+    )
+
+
+def message(project: Project, instructions: str, facts: dict[str, Any]) -> str:
+    """What the writer is sent. On a busy day its records are shortened to fit, the longest texts
+    first. `facts` stays whole, for the paper's own pages."""
+    records = {key: facts[key] for key in ("from", "to", "cards", "changes")}
+
+    def written(*notes: str) -> str:
+        pieces = [rules(project), instructions, BRIEF, f"The paper is dated {facts['to']}.", *notes]
+        pieces.append(f"Records:\n{json.dumps(records, indent=1)}")
+        return "\n\n".join(filter(None, pieces))
+
+    if length(text := written()) <= MAX_MESSAGE:
+        return text
+    records = copy.deepcopy(records)
+    cuts = [partial(shorten, records, size) for size in range(1400, 100, -100)]
+    for leave_out in cuts + least_useful(records):
+        leave_out()
+        if length(text := written(SHORTENED)) <= MAX_MESSAGE:
+            return text
+    raise TooLongError(
+        f"its records are too long. T3 takes at most {MAX_MESSAGE:,} characters in one message, "
+        f"and {len(records['cards'])} cards and {len(records['changes'])} changes need "
+        f"{length(text):,}, with only their titles, links and columns"
+    )
+
+
 def write_words(
     project: Project, t3: T3, facts: dict[str, Any], sleep: Callable[[float], None]
 ) -> dict[str, Any]:
     task = project.tasks.get(TASK)
     if task is None:
         raise TaskError(f"add a task called {TASK} to tasks.yaml: it writes the paper")
+    text = message(project, task.instructions, facts)
     title = f"{project.tracker.repo} paper {facts['to'][:10]}"
     thread = launch(project, t3, BRANCH, title, task)["threadId"]
     given = False
     try:
-        records = json.dumps({k: facts[k] for k in ("from", "to", "cards", "changes")}, indent=1)
-        pieces = [
-            rules(project),
-            task.instructions,
-            BRIEF,
-            f"The paper is dated {facts['to']}.",
-            f"Records:\n{records}",
-        ]
-        t3.send(thread, "\n\n".join(filter(None, pieces)))
+        t3.send(thread, text)
         given = True
         deadline = time.monotonic() + TIMEOUT_SECONDS
         while True:
             detail = t3.show_thread(thread)
-            message = (detail.get("messages") or [{}])[-1]
+            last = (detail.get("messages") or [{}])[-1]
             if detail["thread"].get("pendingRequestCount"):
                 raise TaskError("the writer asked for permission; it should only write")
-            if not is_busy(detail["thread"]) and message.get("role") == "assistant":
+            if not is_busy(detail["thread"]) and last.get("role") == "assistant":
                 known = {record["id"] for record in facts["cards"] + facts["changes"]}
-                return parse(message.get("text") or "", known)
+                return parse(last.get("text") or "", known)
             if detail["thread"].get("status") in {"failed", "interrupted", "cancelled"}:
                 raise TaskError(f"the writer's thread {detail['thread']['status']}")
             if time.monotonic() >= deadline:

@@ -146,8 +146,8 @@ about where a card is only the newest is sent. The last four are sent again if t
 back, and one that holds before a lead registers is sent then. A message about Needs answer says
 which it is: questions to answer, a spec to approve, the agent is blocked, the round limit was
 reached, it has more than one workflow label or an unknown one, the merge request is missing or
-incomplete, a waiting merge request still can't be merged after a fix, going live didn't finish, or
-something went wrong. One about Approve links to the merge request. The messages hold only t3rig's
+incomplete, a waiting merge request still can't be merged after a fix, going live didn't finish, a
+text for its agent is too long for T3, or something went wrong. One about Approve links to the merge request. The messages hold only t3rig's
 own words, with the card's reference and links: no text from a card, a comment, an agent or an
 error.
 
@@ -184,6 +184,12 @@ t3rig gathers the records and counts the figures. The task named `paper` in `tas
 words, in a T3 thread in its own worktree, `t3rig-paper`. It changes nothing on the board. Papers are
 kept next to the history, on the machine that wrote them.
 
+On a busy day the records don't fit into one T3 message. t3rig then shortens the longest texts for the
+writer, and after that leaves out the least useful ones, starting with cards' early steps. Every card
+and change stays in, so the figures and links are right, and the paper's own pages show the steps'
+texts as always. If not even the titles, links and columns fit, no paper is written: the page says why,
+and an earlier paper from that day stays.
+
 ## tasks.yaml
 
 `tracker` takes `kind`, `repo`, `states` and, for your own server,
@@ -201,7 +207,7 @@ Each entry in `tasks` takes:
 | Key | |
 |---|---|
 | `provider` | `claude-code` or `codex` |
-| `instructions` | What to do. The card's text and comments are added to it |
+| `instructions` | What to do. The card's text and comments are added to it, [shortened if they're too long](#long-texts) |
 | `mode` | What it may do without asking. See {doc}`permissions` |
 | `model`, `effort` | T3's defaults if left out. `effort` needs a `model` |
 | `skills` | Markdown files to include in the prompt |
@@ -388,6 +394,24 @@ This repeats until the agent ends with a line from the table. A conversation wai
 before the build doesn't count towards `max_parallel`, and an answered one carries on at once. The
 history gets one line when the step ends. A failed or empty turn still blocks the card, and so does
 `T3RIG BLOCKED`. Closing the card or moving it to another column stops it.
+
+(long-texts)=
+### When a card's text is too long
+
+T3 takes at most 120,000 characters in one message, and most emoji count as two. If a step's message
+would be longer, t3rig makes room in the card's older comments. It shortens them, the oldest first, and
+only if that isn't enough leaves some out, again the oldest first. The message links each of those
+comments and tells the agent to read only them if it needs the rest.
+
+Always whole are the instructions, the description, the last reply of a step on the card with every
+comment after it, and what t3rig adds for this step: new comments on the merge request, the results of
+cards it waited for and why it's built again. Before any step has replied, only the newest comment is
+sure to stay whole. If these don't fit, the card goes to Needs answer, and t3rig's comment says what
+takes the most room. Shorten that, then move the card to Ready.
+
+Answers from the card to a question round are never shortened. If they're too long, the card goes back
+to Needs answer, and its thread stays open. Shorten or delete some of the comments and move the card to
+Ready, or answer in T3.
 
 (pausing)=
 ## Pausing

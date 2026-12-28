@@ -30,6 +30,9 @@ class FakeBoard:
         first = 1000 * int.from_bytes(card_id.encode())
         return list(enumerate(self.notes.get(card_id, []), first))
 
+    def comment_url(self, card, comment_id):
+        return f"{card.url}#note_{comment_id}"
+
     def say(self, comment_id, card, body, merge_request=False):
         """A new comment from the account t3rig is signed in with."""
         self.said.append(Comment(comment_id, card, f"link{comment_id}", body, merge_request))

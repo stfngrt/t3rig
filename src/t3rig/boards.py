@@ -98,6 +98,10 @@ class Board(Protocol):
         project, since agents are given them. Raise TrackerError if that can't be found out."""
         ...
 
+    def comment_url(self, card: Card, comment_id: int) -> str:
+        """The link to one of a card's comments."""
+        ...
+
     def own_comments(self, after: int | None) -> tuple[int, list[Comment]]:
         """The comments made with the account t3rig is signed in with, oldest first, and where to
         go on next time: pass that as `after`. With None there are no comments, only the place."""
@@ -331,6 +335,9 @@ class GitLab(Forge):
     def comments(self, card_id: str) -> list[tuple[int, str]]:
         return self.notes(f"/issues/{card_id}")
 
+    def comment_url(self, card: Card, comment_id: int) -> str:
+        return f"{card.url}#note_{comment_id}"
+
     def own_comments(self, after: int | None) -> tuple[int, list[Comment]]:
         # One request covers every card and merge request. An event's id says when GitLab listed
         # it, so unlike the comment's own, a late one can't be passed over.
@@ -446,6 +453,9 @@ class GitHub(Forge):
     def comments(self, card_id: str) -> list[tuple[int, str]]:
         rows = list(self.pages(f"/issues/{card_id}/comments"))
         return [(row["id"], row["body"] or "") for row in self.from_trusted(rows, "user")]
+
+    def comment_url(self, card: Card, comment_id: int) -> str:
+        return f"{card.url}#issuecomment-{comment_id}"
 
     def trusted(self) -> set[int]:
         return {

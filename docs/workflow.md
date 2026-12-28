@@ -118,6 +118,7 @@ For each step, t3rig:
    {term}`attempts <attempt>` use it as it is, and t3rig never brings it up to date.
 3. **sends the task:** the project's `AGENTS.md`, the task's instructions, the card's description
    and, for most tasks, its comments from [people with access](permissions.md#who-reaches-agents).
+   If that's too long for one T3 message, [older comments are shortened](tasks.md#long-texts).
 4. **acts on the last line** of the reply ([all of them](tasks.md#how-a-step-ends)), posts the reply
    on the card and ends the thread's work. A task with `talks` can first ask questions and carry
    on in the same thread.
@@ -166,7 +167,7 @@ which both its checks share: the third time either one finds problems, the card 
 |---|---|
 | Done | The last step finished, without `merge_requests` or without changes; or the merge is live |
 | Approve | The last step finished, and all the work is in an open merge request |
-| Needs answer | An agent asks in a conversation or ended with `T3RIG BLOCKED`, a spec waits for approval, the review limit was reached, the merge request is missing or incomplete, a waiting merge request still can't be merged or its pipeline failed again after a fix, going live didn't finish, or something went wrong: a reply without a valid last line, a failed run, wrong labels or a missing worktree |
+| Needs answer | An agent asks in a conversation or ended with `T3RIG BLOCKED`, a spec waits for approval, the review limit was reached, the merge request is missing or incomplete, a waiting merge request still can't be merged or its pipeline failed again after a fix, going live didn't finish, [a text is too long](tasks.md#long-texts) for T3, or something went wrong: a reply without a valid last line, a failed run, wrong labels or a missing worktree |
 
 Needs answer looks the same in GitLab for all of these. The last comment says which it is. t3rig's
 pages tell questions in a conversation and specs to approve from the rest.

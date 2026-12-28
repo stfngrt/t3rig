@@ -17,10 +17,29 @@ from t3rig.t3 import T3Cli, T3Error
 BUSY_STATUSES = {"preparing", "queued", "starting", "running", "waiting"}
 PROVIDERS = {"claude-code": "claudeAgent", "codex": "codex"}
 EFFORT_OPTIONS = {"claude-code": "effort", "codex": "reasoningEffort"}
+# T3 refuses a longer `message` in `t3_thread_send`: "a length of at most 120000". It has no name
+# for this limit that t3rig could read.
+MAX_MESSAGE = 120_000
 
 
 class TaskError(Exception):
     """t3rig can't do what was asked."""
+
+
+class TooLongError(TaskError):
+    """A message is over `MAX_MESSAGE`. `why` is a key of the scheduler's `WHY`."""
+
+    why = "long"
+
+
+def length(text: str) -> int:
+    """How long T3 takes a text to be. It counts as JavaScript does, where most emoji are 2."""
+    return len(text.encode("utf-16-le", "replace")) // 2
+
+
+def cut(text: str, size: int) -> str:
+    """The start of a text, at most this long by `length`."""
+    return text.encode("utf-16-le", "replace")[: 2 * size].decode("utf-16-le", "ignore")
 
 
 class T3(Protocol):
@@ -153,6 +172,8 @@ class MemoryT3:
     def send(self, thread_id: str, message: str) -> None:
         if not any(t["threadId"] == thread_id for t in self.threads):
             raise T3Error(f"`thread send` exited 1: Thread {thread_id} is no longer available.")
+        if length(message) > MAX_MESSAGE:
+            raise T3Error(f'`thread send` exited 1: at most {MAX_MESSAGE} at ["message"]')
         self.sent.append((thread_id, message))
 
     def projects(self) -> list[dict[str, Any]]:

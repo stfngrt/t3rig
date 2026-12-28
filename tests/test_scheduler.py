@@ -268,9 +268,6 @@ def test_history_keeps_every_step(runner):
     assert (
         first["link"].startswith("http://t3/") and first["started"] and "patched" in first["text"]
     )
-    with open(runner.history.path, "a") as handle:
-        handle.write('{"half')
-    assert len(runner.history.read()) == 3
 
 
 def test_any_step_can_be_a_check_or_wait(runner):

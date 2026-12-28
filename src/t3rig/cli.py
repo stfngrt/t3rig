@@ -16,7 +16,7 @@ from t3rig.paper import gather, publish
 from t3rig.pause import pause, read_pause, resume, when
 from t3rig.project import Project, load_project
 from t3rig.scheduler import Scheduler, code_host, lead_file, poll, preview, state_file
-from t3rig.state import load_state, save_state, single_runner
+from t3rig.state import import_files, load_state, save_state, single_runner
 from t3rig.t3 import T3Error
 from t3rig.threads import T3Code, TaskError
 from t3rig.worktrees import origin
@@ -134,6 +134,7 @@ def _run(args: argparse.Namespace) -> None:
             print(f"{project.tracker.repo} isn't paused.")
     elif args.command == "paper":
         t3, path = T3Code(), state_file(project)
+        import_files(path)
         facts = gather(Scheduler(project, board, t3, path), datetime.now().astimezone())
         print(publish(project, t3, path, facts))
     else:
@@ -141,6 +142,7 @@ def _run(args: argparse.Namespace) -> None:
             raise TaskError("interval must be positive")
         path = state_file(project)
         with single_runner(path):
+            import_files(path)
             scheduler = Scheduler(project, board, T3Code(), path, code=code_host(project, board))
             if scheduler.paused():
                 print("t3rig is paused, so nothing new starts until `t3rig resume`.", flush=True)

@@ -390,7 +390,7 @@ class Scheduler:
         self.code: Merging = code or board  # Where the merge requests are: see `code_host`.
         state = load_state(path)
         self.runs: dict[str, dict] = state.get("runs", {})
-        self.history = History(path.with_suffix(".history.jsonl"))
+        self.history = History(path)
         self.cards: dict[str, Card] = {}  # As of the last poll, plus our own moves since.
         self.asking: set[str] = set(state.get("asking", []))  # Their thread waits for a person.
         # Conversations whose agent worked on an answer from T3 at the last poll. See `working`.

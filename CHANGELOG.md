@@ -9,13 +9,16 @@ the version is 0.x, a minor version can change behaviour.
   step of a card. Commands: `login`, `check`, `setup`, `preview` and `run`.
 - **`setup`** creates the GitLab board, its columns and labels.
 - **`run`** serves a live page of the board, with each card's steps and thread links. Finished steps
-  are kept in a history file.
+  are kept in a history.
 - **`returns_to` and `waits`** say what a task can do. Until now that depended on the names `review`,
   `implement` and `coordinate`, so add them to an existing `tasks.yaml`.
 - **Specs:** `writes_spec`, `comments` and `then` let a workflow turn a rough idea into a spec in the
   card's description, and wait for approval before building.
 - **A daily paper:** a front page on the last 24 hours, its stories and the work behind them, with an
   archive. Write it from the page, every day at a set time, or with `t3rig paper`.
+- **The history and the papers are in a SQLite database** beside the file of running work. What's in the
+  older `.history.jsonl` and `.papers` is added at each start, and those files stay as they are.
+  `t3rig paper` now prints the paper's date instead of a file.
 - **Work the board from t3rig's own page:** drag cards, choose workflows and approve specs.
 - **`talks`:** a step can ask the operator questions in rounds, in one thread, answered in T3 or on
   the card. This repository's `spec` step uses it.

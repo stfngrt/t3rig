@@ -1,11 +1,15 @@
-"""What t3rig keeps on this machine: running work, the history of finished steps, and a lock."""
+"""What t3rig keeps on this machine: running work in a JSON file, finished steps and papers in a
+database, and a lock."""
 
 import fcntl
 import json
 import os
+import sqlite3
 import tempfile
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections import Counter
+from collections.abc import Iterable, Iterator
+from contextlib import closing, contextmanager, suppress
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -28,33 +32,127 @@ def save_state(path: Path, state: dict[str, Any]) -> None:
     os.replace(handle.name, path)
 
 
-class History:
-    """One JSON line per finished step, oldest first. Only ever appended to."""
+# What the history keeps of a step: see `Scheduler.record`.
+STEP = (
+    *("card", "title", "url", "attempt", "workflow", "task", "round"),
+    *("started", "ended", "result", "text", "thread", "link"),
+)
+# `identity` is the same for two records of one step: see `identify`.
+SCHEMA = (
+    f"""CREATE TABLE IF NOT EXISTS steps (id INTEGER PRIMARY KEY, identity TEXT UNIQUE,
+    {", ".join(f"{name} {'INTEGER' if name == 'round' else 'TEXT'}" for name in STEP)})""",
+    "CREATE INDEX IF NOT EXISTS steps_by_card ON steps (card)",
+    "CREATE INDEX IF NOT EXISTS steps_by_end ON steps (julianday(ended))",
+    "CREATE TABLE IF NOT EXISTS papers (day TEXT PRIMARY KEY, paper TEXT NOT NULL)",
+)
+INSERT_STEP = f"""INSERT INTO steps (identity, {", ".join(STEP)})
+    VALUES (?{", ?" * len(STEP)}) ON CONFLICT (identity) DO """
+REPLACE_STEP = f"UPDATE SET {', '.join(f'{name} = excluded.{name}' for name in STEP)}"
+SAVE_PAPER = "INSERT OR REPLACE INTO papers (day, paper) VALUES (?, ?)"
 
-    def __init__(self, path: Path):
-        self.path = path
+
+@contextmanager
+def database(state: Path) -> Iterator[sqlite3.Connection]:
+    """The project's database, beside its state file. Each use has its own connection, so any thread
+    or process can read and write. What's written is kept only if the block ends without error."""
+    path = state.with_suffix(".db")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.exists():
+        path.touch(mode=0o600)  # SQLite would let others read it.
+    try:
+        connection = sqlite3.connect(path, timeout=30, isolation_level="IMMEDIATE")
+        with closing(connection) as db, db:
+            for statement in SCHEMA:
+                db.execute(statement)
+            yield db
+    except sqlite3.Error as error:
+        raise TaskError(f"can't use the database {path}: {error}") from error
+
+
+def identify(record: dict[str, Any]) -> str | None:
+    """What tells a step from others: a crash before the state is saved records the same one again.
+    A thread that its card came back to has a step for each time. None without a thread, as nothing
+    tells those steps apart."""
+    if not record.get("thread"):
+        return None
+    return json.dumps([record.get(key) for key in ("thread", "started", "attempt", "round")])
+
+
+def row(identity: str | None, record: dict[str, Any]) -> list[Any]:
+    # A reply can hold half an emoji, which SQLite can't store.
+    values = [record.get(name) for name in STEP]
+    return [identity] + [
+        value.encode(errors="replace").decode() if isinstance(value, str) else value
+        for value in values
+    ]
+
+
+class History:
+    """The finished steps, in the order they were recorded."""
+
+    def __init__(self, state: Path):
+        self.state = state
 
     def add(self, record: dict[str, Any]) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        with open(self.path, "a") as handle:
-            handle.write(json.dumps(record) + "\n")
+        with database(self.state) as db:
+            db.execute(INSERT_STEP + REPLACE_STEP, row(identify(record), record))
 
-    def read(self) -> list[dict[str, Any]]:
+    def read(
+        self, cards: Iterable[str] | None = None, since: datetime | None = None
+    ) -> list[dict[str, Any]]:
+        """Every step, or only those of these cards, or those that ended since then."""
+        wanted, values = ["1"], []
+        if cards is not None:
+            wanted.append("card IN (SELECT value FROM json_each(?))")
+            values.append(json.dumps(list(cards)))
+        if since is not None:
+            wanted.append("julianday(ended) >= julianday(?)")
+            values.append(since.isoformat())
+        query = f"SELECT {', '.join(STEP)} FROM steps WHERE {' AND '.join(wanted)} ORDER BY id"
+        with database(self.state) as db:
+            return [dict(zip(STEP, found, strict=True)) for found in db.execute(query, values)]
+
+
+def import_files(state: Path) -> None:
+    """Add what the database is missing from the files that t3rig used before it, and that an older
+    version still writes when an update fails. The files are never changed."""
+    steps: dict[str, dict[str, Any]] = {}
+    seen: Counter[str] = Counter()
+    history = state.with_suffix(".history.jsonl")
+    for line in history.read_bytes().splitlines() if history.exists() else []:
         try:
-            lines = self.path.read_text().splitlines()
-        except FileNotFoundError:
-            return []
-        records: dict[Any, dict[str, Any]] = {}
-        for index, line in enumerate(lines):
-            try:
-                record = json.loads(line)
-            except ValueError:
-                continue  # A crash mid-write leaves a partial line.
-            # A crash before the state is saved records the same step again. A thread that its card
-            # came back to has a record for each time.
-            keys = ("thread", "started", "attempt", "round")
-            records[tuple(map(record.get, keys)) if record.get("thread") else index] = record
-        return list(records.values())
+            record = json.loads(line)
+        except ValueError:
+            continue  # A crash mid-write leaves a partial line.
+        identity = identify(record)
+        if identity is None:  # Equal lines are steps of their own, so they're counted.
+            text = json.dumps(record)
+            seen[text] += 1
+            identity = json.dumps([text, seen[text]])
+        steps[identity] = record
+    papers: dict[str, dict[str, Any]] = {}
+    for path in state.with_suffix(".papers").glob("????-??-??.json"):
+        with suppress(
+            ValueError, KeyError, TypeError
+        ):  # A damaged one keeps nothing from starting.
+            paper = json.loads(path.read_text())
+            written(paper)
+            papers[path.stem] = paper
+    with database(state) as db:
+        db.execute(
+            "BEGIN IMMEDIATE"
+        )  # So no newer paper is written between the look and the write.
+        db.executemany(INSERT_STEP + "NOTHING", [row(i, record) for i, record in steps.items()])
+        kept = {
+            day: json.loads(paper) for day, paper in db.execute("SELECT day, paper FROM papers")
+        }
+        for day, paper in papers.items():
+            if day not in kept or written(paper) > written(kept[day]):
+                db.execute(SAVE_PAPER, (day, json.dumps(paper)))
+
+
+def written(paper: dict[str, Any]) -> datetime:
+    return datetime.fromisoformat(paper["to"])
 
 
 @contextmanager

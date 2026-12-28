@@ -79,7 +79,7 @@ def snapshot(scheduler: Scheduler) -> dict[str, Any]:
     """The board as plain data: every column's cards, each with the steps it has been through."""
     project = scheduler.project
     attempts: dict[str, list[dict]] = {}
-    for record in scheduler.history.read():
+    for record in scheduler.history.read(cards=scheduler.cards):
         steps = attempts.setdefault(record["card"], [])
         if steps and steps[-1]["attempt"] != record["attempt"]:
             steps.clear()  # Only the card's latest attempt.

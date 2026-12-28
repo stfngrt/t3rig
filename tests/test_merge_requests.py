@@ -806,12 +806,12 @@ def test_stopping_t3rig_isnt_a_failed_going_live(rig, how, which, end):
     build(rig)
     merge(rig)
     notes, told = list(rig.board.notes["1"]), to_lead(rig)
-    history = rig.history.path.read_text()
+    history = rig.history.read()
     began = time.monotonic()
     stopped_by(rig, how, sent)
     assert time.monotonic() - began < 10
     assert (rig.board.rows["1"].state, rig.board.notes["1"]) == ("approve", notes)
-    assert to_lead(rig) == told and rig.history.path.read_text() == history
+    assert to_lead(rig) == told and rig.history.read() == history
     checked = rig.main.parent / "checked"
     assert checked.exists() == (which == "check")  # No other command was started.
 

@@ -71,13 +71,14 @@ Labels pick what happens to a card. Without one, it gets `default_workflow`.
 
 An agent knows only what's on the card, so a rough idea needs a {term}`spec` before anyone builds
 it. Clear work differs too, in how much a mistake would cost. This repository's
-[tasks.yaml](https://github.com/stfngrt/t3rig/blob/main/tasks.yaml) has five {term}`levels <level>` to
+[tasks.yaml](https://github.com/stfngrt/t3rig/blob/main/tasks.yaml) has six {term}`levels <level>` to
 copy from:
 
 | Label | For | Steps |
 |---|---|---|
 | `workflow::small` | An exact change that's easy to undo | implement |
 | none, or `workflow::change` | Other clear work | ready-check → implement → review |
+| `workflow::build` | Clear work with nothing left to ask, small enough for one agent in one go, or an approved spec | implement → review |
 | `workflow::careful` | Clear work where a mistake would be costly | ready-check → implement → review → try-it |
 | `workflow::spec` | A rough idea, or an unknown to research | spec → challenge, your approval, then `workflow::build`: implement → review. Or `workflow::careful`, if the spec says so |
 | `workflow::plan` | A goal too big for one card | Splits it into child cards that you approve one by one |
@@ -109,8 +110,8 @@ something that changes the result, that nothing in it is untrue, and that the ca
 are live. What the code or the docs answer, it adds itself. The rest it asks, with a recommended
 answer: the lead answers first, and you what the lead can't. Its last reply repeats the answers and
 who gave them, because the builder can't see what was said in T3. `workflow::build` skips it, since
-challenge has checked those cards already, and so does `workflow::small`, whose cards say exactly what
-to change.
+challenge has checked the card or the lead has settled its questions already, and so does
+`workflow::small`, whose cards say exactly what to change.
 
 Each check runs only once here (`check_once`): **review** in `change`, `careful` and `build`, and
 **try-it** in `careful`. What it finds, the builder fixes, and the lead compares the fixes with the
@@ -166,6 +167,13 @@ nothing from t3rig for that long, as long as a card is in any column but Done. I
 busy lead, sends one message after a long silence, not several, and none while t3rig is
 [paused](#pausing).
 
+It wakes the lead once for the board as it is, and again only after something changed, also across a
+restart: a card is new, gone, or in another column or place in the order, a step started or ended, or a
+waiting merge request has a new commit, another result from its checks, or can or can't be merged now.
+While an agent is at work, which may hang, the lead is woken without a change too, but the time doubles
+each time: with 30 minutes, after 30, then 60, then 120. A change sets it back. An agent that waits for a
+person in T3 isn't at work.
+
 Running `t3rig lead` in another thread hands over. What a lead may do by itself is up to your
 instructions, not enforced by t3rig. This repository's are in
 [docs/agents/lead.md](https://github.com/stfngrt/t3rig/blob/main/docs/agents/lead.md).
@@ -199,8 +207,8 @@ and an earlier paper from that day stays.
 
 `tracker` takes `kind`, `repo`, `states` and, for your own server,
 `host`. At the top level, `max_parallel` (default 1) is how many {term}`places <place>` there are
-for cards that are worked at once, `wake_lead_minutes` is how often the {term}`lead` is woken (never
-without it), `cwd` is the project folder (default: the file's folder), and `worktrees: false` works
+for cards that are worked at once, `wake_lead_minutes` is how long the {term}`lead` hears nothing
+before it's woken (never without it), `cwd` is the project folder (default: the file's folder), and `worktrees: false` works
 in the checkout itself, one card at a time.
 
 `code`, also at the top level, says where the code and its merge requests are if that's not where the

@@ -10,8 +10,8 @@ and bring it to the operator. You don't write the code yourself.
 
 1. Work in your own worktree, like every thread (`AGENTS.md`).
 2. Run `uv run t3rig lead` there. From then on, t3rig messages this thread about everything under
-   "When t3rig messages you", and wakes it regularly while cards are open. It doesn't when a person
-   moves a card. A new lead does the same and takes over.
+   "When t3rig messages you", and wakes it while cards are open, as "A regular wake-up" says. It sends
+   no message of its own when a person moves a card. A new lead does the same and takes over.
 3. Read `docs/glossary.md`, `docs/tasks.md`, `tasks.yaml` and `docs/agents/issue-tracker.md`, then the
    open cards with their comments, the open merge requests, and `git worktree list`.
 4. Check that the rig runs (`curl -s http://127.0.0.1:8765/api/board`). If not, ask the operator.
@@ -38,7 +38,7 @@ Who does what, and how a planning thread hands its result to you, is in
 | A plan the operator approved in a planning thread, which recorded that on its ticket and messaged you | Check their yes in that thread, then create its cards, move the approved ones to Ready, and tell the operator what you started |
 | Your own ideas, and follow-ups you find | Write the card, leave it in no column, and mention it |
 | A finished spec | If its summary says careful, first replace `workflow::build` with `workflow::careful`: the operator can approve on the board without you. Then bring it to them. Move it to Ready only after they say yes to that spec |
-| Pausing t3rig (`uv run t3rig pause`) | When the operator says so, or by yourself when wake-ups repeat with nothing changed. See "A regular wake-up" |
+| Pausing t3rig (`uv run t3rig pause`) | When the operator says so, or by yourself when messages repeat with nothing changed. See "A regular wake-up" |
 | Resuming t3rig (`uv run t3rig resume`) | Only when the operator says so, each time: it starts work and costs usage |
 | Any other merge into `main`, publishing, releasing | Only when the operator says so, each time |
 
@@ -101,7 +101,12 @@ wins:
    may do: `workflow::careful`.
 4. The card says exactly what should change, it stays in one area, one revert undoes it completely,
    and a test or the pipeline would show if it broke. All four: `workflow::small`.
-5. Anything else, or in doubt: `workflow::change`, which is also what a card without a label gets.
+5. Its open questions are settled in its description, and it's small enough for one agent in one go:
+   `workflow::build`, which skips `ready-check`.
+6. Anything else, or in doubt: `workflow::change`, which is also what a card without a label gets.
+
+**Aim for `build`:** settle a card's open questions in its description before it goes to Ready, by the
+rule under "A card asks questions", and keep it small enough for one agent in one go.
 
 Set the label and say why in one line on the card, such as "Level: small, because…". The operator can
 always change the label. Work that is both unclear and risky gets a spec first, then `careful`: the
@@ -109,13 +114,16 @@ spec's summary names the level for its build. "Simple changes" above stay withou
 
 ## When t3rig messages you
 
-**A regular wake-up.** t3rig sends it when you've heard nothing for a while and cards are open. t3rig
-starts the cards by itself, so only look for anything stuck: cards in Needs answer that you can answer
+**A regular wake-up.** t3rig sends it when you've heard nothing for a while and cards are open: once
+for the board as it is, and again only after something changed. While an agent is at work, it also comes
+without a change, after twice the time each time, since the step may hang.
+
+t3rig starts the cards by itself, so only look for anything stuck: cards in Needs answer that you can answer
 now, such as one that waited for another card to go live, a step that has run for unusually long, a
 failing merge request, or a queue in the wrong order. If there's nothing to do, end with one short
 line. Don't repeat a question the operator hasn't answered yet.
-If the next wake-up finds nothing changed, no agent working and nothing for you to do, pause t3rig,
-and tell the operator that you did, what waits for them and how to resume.
+If you get the same message again and again with nothing changed and nothing for you to do, you may pause
+t3rig by yourself. Tell the operator that you did, what waits for them and how to resume.
 
 **While t3rig is paused,** nothing new starts, so cards left in Ready aren't stuck, and neither are
 answers you moved there. `/api/board` shows it: `paused` isn't `null`. You get no regular wake-up then,

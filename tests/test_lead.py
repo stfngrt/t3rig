@@ -60,14 +60,112 @@ def offline(monkeypatch):
     return switch
 
 
-def test_the_lead_is_woken_after_each_interval(woken):
-    later(woken, 29)
-    assert to_lead(woken) == []
-    later(woken, 1)
-    later(woken, 29)
-    assert to_lead(woken) == [WAKE]
-    later(woken, 1)
-    assert to_lead(woken) == [WAKE, WAKE]
+def wakes_at(runner, minutes, step=5):  # noqa: F811
+    """After how many minutes the lead is woken, with a poll every `step` minutes."""
+    found = []
+    for passed in range(step, minutes + step, step):
+        before = to_lead(runner).count(WAKE)
+        later(runner, step)
+        if to_lead(runner).count(WAKE) > before:
+            found.append(passed)
+    return found
+
+
+def test_an_agent_at_work_gives_wake_ups_with_a_doubling_gap(woken):
+    assert wakes_at(woken, 460) == [30, 90, 210, 450]
+
+
+def test_a_change_sets_the_gap_back(woken):
+    assert wakes_at(woken, 215) == [30, 90, 210]
+    rows = woken.board.rows
+    rows["2"] = replace(rows["1"], id="2", state=None)
+    woken = again(woken)
+    assert wakes_at(woken, 90) == [25, 85]
+
+
+def test_an_agent_that_waits_for_a_person_isnt_at_work(woken):
+    woken.t3.threads[0]["pendingRequestCount"] = 1
+    assert wakes_at(woken, 24 * 60) == [35]  # 30 after the message that it waits.
+    woken.t3.threads[0]["pendingRequestCount"] = 0
+    later(woken, 5)
+    assert to_lead(woken)[-1] == WAKE and to_lead(woken).count(WAKE) == 2
+
+
+def test_a_card_in_needs_answer_gives_one_wake_up(woken):
+    reply(woken, "Which one?\nT3RIG BLOCKED")
+    assert wakes_at(woken, 60) == [30]
+    assert wakes_at(woken, 24 * 60) == []
+    woken = again(woken)
+    assert wakes_at(woken, 24 * 60) == []
+
+
+@pytest.fixture
+def quiet(woken):
+    """Nobody works, and the lead has been woken for the board as it is."""
+    reply(woken, "Which one?\nT3RIG BLOCKED")
+    rows = woken.board.rows
+    rows["2"] = replace(rows["1"], id="2")
+    rows["3"] = replace(rows["1"], id="3", state=None)
+    assert wakes_at(woken, 120) == [30]
+    return woken
+
+
+def put(runner, *cards):  # noqa: F811
+    runner.board.rows.clear()
+    runner.board.rows.update({card.id: card for card in cards})
+
+
+@pytest.mark.parametrize("change", ["new", "gone", "column", "columns", "order"])
+def test_a_changed_board_allows_the_next_wake_up(quiet, change):
+    one, two, three = quiet.board.rows.values()
+    if change == "new":
+        put(quiet, one, two, three, replace(three, id="4"))
+    elif change == "gone":
+        put(quiet, one, two)
+    elif change == "column":
+        put(quiet, one, two, replace(three, state="done"))
+    elif change == "columns":
+        put(quiet, one, two, replace(three, conflict=("Ready", "Done")))
+    else:
+        put(quiet, two, one, three)
+    quiet.tick()
+    later(quiet, 30)
+    later(quiet, 30)
+    assert to_lead(quiet).count(WAKE) == 2
+
+
+def test_what_isnt_a_change_wakes_nobody(quiet):
+    one, two, three = quiet.board.rows.values()
+    put(quiet, one, three)  # Paging can skip a card once.
+    quiet.tick()
+    put(quiet, replace(one, title="Other", body="Other"), two, three)
+    assert wakes_at(quiet, 24 * 60) == []
+
+
+def test_a_change_that_was_undone_is_one_too(woken):
+    reply(woken, "Which one?\nT3RIG BLOCKED")
+    assert wakes_at(woken, 30) == [30]
+    row = woken.board.rows["1"]
+    put(woken, replace(row, state=None))
+    woken.tick()
+    put(woken, row)
+    assert wakes_at(woken, 24 * 60) == [30]
+
+
+def test_a_step_that_ends_and_the_next_one_sets_the_gap_back(woken):
+    flow = replace(woken.project.workflows["feature"], steps=("implement", "research"))
+    woken.project = replace(woken.project, workflows={"feature": flow})
+    woken.runs["1"]["steps"] = list(flow.steps)
+    assert wakes_at(woken, 90) == [30, 90]
+    first = woken.runs["1"]["thread"]
+    woken.t3.say(first, "patched\nT3RIG DONE")
+    woken.t3.put("t", threadId=first, status="completed")
+    woken.tick()
+    woken.tick()
+    assert woken.runs["1"]["thread"] != first
+    woken.t3.put("t", threadId=woken.runs["1"]["thread"], status="running")
+    assert woken.board.rows["1"].state == "running"  # In the same column.
+    assert wakes_at(woken, 90) == [30, 90]
 
 
 @pytest.mark.parametrize("without", ["setting", "lead", "work"])
@@ -135,6 +233,15 @@ def test_a_failed_wake_up_holds_nothing_up(woken, offline, gone):
         offline(woken, False)
         later(woken, 1)
         assert to_lead(woken) == [WAKE]
+
+
+def test_a_failed_wake_up_is_tried_again_while_nobody_works(woken, offline):
+    reply(woken, "Which one?\nT3RIG BLOCKED")
+    offline(woken, True)
+    assert wakes_at(woken, 60) == []
+    offline(woken, False)
+    woken = again(woken)
+    assert wakes_at(woken, 24 * 60) == [5]
 
 
 @pytest.mark.parametrize("wrong", ["0", "-5", "1.5", "often", "true", "[30]"])

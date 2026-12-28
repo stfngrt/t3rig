@@ -24,7 +24,9 @@ the version is 0.x, a minor version can change behaviour.
   and when its polls have failed for 10 minutes and once they work again. Each is sent once, also
   across a restart.
 - **The lead is woken regularly:** with `wake_lead_minutes` in `tasks.yaml`, t3rig messages it when it has
-  heard nothing for that long and cards are open. This repository sets 30.
+  heard nothing for that long and cards are open: once for the board as it is, and again only after a
+  card, a step or a waiting merge request changed. While an agent works, it's woken without a change too,
+  after twice the time each time. This repository sets 30.
 - **The lead hears of everything that needs it:** messages about Needs answer, Approve and Done are tried
   again until they arrive, also across a restart. It's also told of your new comments on cards and open
   merge requests, of questions answered in T3, and of cards with wrong workflow labels. Agents must sign
@@ -60,7 +62,8 @@ the version is 0.x, a minor version can change behaviour.
 - **Merge requests from forks are ignored,** also on GitLab and without `code`. Until now, one from a
   branch with the same name was taken for the card's own.
 - **This repository's workflows:** `change` starts with `ready-check`, which asks what a builder would
-  otherwise guess, and `build` is for approved specs. Specs start with `## Summary`. The builder runs
+  otherwise guess, and `build` is for approved specs and
+  cards whose questions the lead has settled. Specs start with `## Summary`. The builder runs
   every check in `docs/development.md` itself; t3rig runs none. `review` also looks for docs the change
   makes untrue, loosened checks, and the operator's own words.
 - **This repository's cards get a level** that fits how unclear and how risky they are. Two new

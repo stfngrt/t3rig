@@ -5,6 +5,7 @@ import signal
 import subprocess
 import time
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from test_scheduler import FakeBoard
@@ -12,6 +13,7 @@ from test_scheduler import FakeBoard
 from t3rig import live
 from t3rig.boards import MergeRequest, TrackerError
 from t3rig.page import HOST, serve
+from t3rig.pause import pause, resume
 from t3rig.project import GoLive, load_project
 from t3rig.scheduler import Scheduler, lead_file, poll, poll_file
 from t3rig.state import save_state
@@ -156,6 +158,54 @@ def test_a_card_with_an_open_merge_request_waits_in_approve(rig):
     assert to_lead(rig)[-1] == (
         "t3rig: card #1 is now in Approve, at its merge request https://gitlab.example/mr/1. url"
     )
+
+
+@pytest.fixture
+def waits(rig):
+    """A card in Approve, and a lead that has been woken for it."""
+    rig.project = replace(rig.project, wake_lead=30)
+    rig.moment = datetime(2026, 12, 27, 9, tzinfo=UTC)
+    rig.clock = lambda: rig.moment
+    build(rig)
+    assert wake_ups(rig, 24 * 60) == 1
+    return rig
+
+
+def wake_ups(rig, minutes):
+    """How often the lead is woken in this time, with a poll every 10 minutes."""
+    before = len(to_lead(rig))
+    for _ in range(0, minutes, 10):
+        rig.moment += timedelta(minutes=10)
+        rig.tick()
+    said = to_lead(rig)[before:]
+    assert all("regular wake-up" in text for text in said)
+    return len(said)
+
+
+def test_a_card_in_approve_wakes_the_lead_once_also_with_a_restart(waits):
+    fresh = replace_scheduler(waits)
+    fresh.moment = waits.moment
+    fresh.clock = lambda: fresh.moment
+    assert wake_ups(fresh, 24 * 60) == 0
+
+
+@pytest.mark.parametrize(
+    "change", [{"sha": "new"}, {"pipeline": "success"}, {"behind": True}, {"conflict": True}]
+)
+def test_a_changed_merge_request_allows_the_next_wake_up(waits, change):
+    if change.keys() & {"behind", "conflict"}:  # Without a pause, it would go to the builder.
+        pause(waits.path, "a test")
+    request, before = waits.board.requests["issue-1"], len(to_lead(waits))
+    waits.board.requests["issue-1"] = replace(request, **change)
+    waits.tick()
+    waits.board.down = {"merge_request"}  # A failed request is no change.
+    with pytest.raises(TrackerError):
+        waits.tick()
+    if change.keys() & {"behind", "conflict"}:
+        waits.board.requests["issue-1"] = request
+        resume(waits.path)
+    wake_ups(waits, 24 * 60)
+    assert len(to_lead(waits)) == before + 1
 
 
 @pytest.mark.parametrize(

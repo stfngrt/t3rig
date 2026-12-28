@@ -89,7 +89,7 @@ class Project:
     worktrees: bool
     merge_requests: bool = False  # Finished work waits at its merge request, in Approve.
     go_live: GoLive | None = None  # Run after a merge. Without it, the merge is the end.
-    wake_lead: int | None = None  # Minutes between the lead's wake-ups. Without it, none.
+    wake_lead: int | None = None  # Minutes without a message before the lead is woken.
     code: BoardConfig | None = None  # Where the code is, if `tasks.yaml` says. It has no states.
 
     @property

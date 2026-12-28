@@ -3,6 +3,7 @@
 from dataclasses import replace
 
 import pytest
+from test_merge_requests import build, reply, rig, worktree  # noqa: F401
 from test_scheduler import runner, speccing  # noqa: F401
 from test_talks import rounds, talking, thread, to, turn  # noqa: F401
 
@@ -73,7 +74,7 @@ def test_what_fits_is_sent_as_it_is(runner):  # noqa: F811
     assert runner.t3.sent[0][1].endswith("url\nTitle\nRequirements\n\n" + "\n\n".join(notes))
 
 
-@pytest.mark.parametrize("what", ["description", "comments"])
+@pytest.mark.parametrize("what", ["description", "card's comments"])
 def test_a_card_that_never_fits_says_why(runner, what):  # noqa: F811
     lead(runner)
     rows, long = runner.board.rows, "d" * MAX_MESSAGE
@@ -88,6 +89,32 @@ def test_a_card_that_never_fits_says_why(runner, what):  # noqa: F811
     assert f"Shorten the {what}, then move this card to" in said
     assert len(runner.t3.archived) == 1 and not runner.t3.settled  # It never got its task.
     assert runner.t3.sent == [("lead", WHY)] and not runner.given
+
+
+def test_long_comments_on_a_merge_request_are_named_as_such(rig):  # noqa: F811
+    build(rig)
+    rig.board.mr_notes["1"] = [(n, "x" * 11_000) for n in range(10, 22)]
+    rig.board.rows["1"] = replace(rig.board.rows["1"], state="ready")
+    rig.tick()
+    assert rig.board.rows["1"].state == "blocked"
+    said, where = rig.board.notes["1"][-1], "the comments on the merge request "
+    where += "https://gitlab.example/mr/1"
+    assert f"left out: {where} 132,000, " in said
+    assert f"Shorten {where}, then move this card to Ready." in said
+
+
+def test_long_results_of_child_cards_are_named_as_such(rig):  # noqa: F811
+    rows = rig.board.rows
+    rows["1"] = replace(rows["1"], labels=frozenset({"workflow::plan"}))
+    rows["2"] = replace(rows["1"], id="2", state="blocked")
+    worktree(rig)
+    rig.tick()
+    reply(rig, "T3RIG WAIT #2")
+    rig.board.notes["2"] = ["x" * MAX_MESSAGE]
+    rows["2"] = replace(rows["2"], state="done")
+    rig.tick()
+    assert rows["1"].state == "blocked"
+    assert "Shorten the results of the cards it waited for, then" in rig.board.notes["1"][-1]
 
 
 def test_answers_that_are_too_long_wait_with_the_conversation_open(talking):  # noqa: F811

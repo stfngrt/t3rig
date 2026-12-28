@@ -407,7 +407,8 @@ Always whole are the instructions, the description, the last reply of a step on 
 comment after it, and what t3rig adds for this step: new comments on the merge request, the results of
 cards it waited for and why it's built again. Before any step has replied, only the newest comment is
 sure to stay whole. If these don't fit, the card goes to Needs answer, and t3rig's comment says what
-takes the most room. Shorten that, then move the card to Ready.
+takes the most room, such as the description, the card's comments or those on its merge request.
+Shorten that, then move the card to Ready.
 
 Answers from the card to a question round are never shortened. If they're too long, the card goes back
 to Needs answer, and its thread stays open. Shorten or delete some of the comments and move the card to

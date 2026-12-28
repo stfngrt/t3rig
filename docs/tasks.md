@@ -263,8 +263,9 @@ opinion.
 
 If the old thread can't be used, the step starts in a new one with everything, and t3rig says so and why
 on the card. That's when it was archived or deleted, its worktree is gone, its last run failed, it waits
-for a person, or the task now has another provider, model, effort or mode. A worktree that's gone is made
-again from the card's branch, without what wasn't committed in it.
+for a person, the task now has another provider, model, effort or mode, or someone gave the thread itself
+another provider, model or mode in T3. A worktree that's gone is made again from the card's branch,
+without what wasn't committed in it.
 
 A card that stopped in Needs answer starts a new {term}`attempt` when it's moved to Ready, with new
 threads.

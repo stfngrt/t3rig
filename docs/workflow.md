@@ -14,7 +14,7 @@ A card that can't go on waits in **Needs answer**, which the overview doesn't sh
 agent's questions in T3 brings it back. So does moving it to Ready, after commenting
 if there's something to answer.
 
-Cards and fresh threads do the work. The {term}`lead` is the one lasting thread: it answers the agents'
+Cards and their threads do the work, one for each step. The {term}`lead` is the one lasting thread: it answers the agents'
 questions first and passes on to the operator only what it can't.
 
 The overview shows this repository, which has merge requests and going live switched on. Without
@@ -113,9 +113,11 @@ live.
 For each step, t3rig:
 
 1. **moves the card** to In progress, or to In review if the step is a {term}`check`.
-2. **starts a fresh T3 thread** in the card's {term}`worktree`, on the branch `issue-<id>`. The first
+2. **starts a T3 thread** in the card's {term}`worktree`, on the branch `issue-<id>`. The first
    step makes the worktree from `origin`'s default branch. Later steps and later
-   {term}`attempts <attempt>` use it as it is, and t3rig never brings it up to date.
+   {term}`attempts <attempt>` use it as it is, and t3rig never brings it up to date. If the card comes
+   back to a step, that step [goes on in its old thread](tasks.md#same-thread) and is sent only what's
+   new. Only a check gets a fresh thread each time.
 3. **sends the task:** the project's `AGENTS.md`, the task's instructions, the card's description
    and, for most tasks, its comments from [people with access](permissions.md#who-reaches-agents).
    If that's too long for one T3 message, [older comments are shortened](tasks.md#long-texts).
@@ -133,16 +135,18 @@ For each step, t3rig:
    `issue-<n>`, opens or updates the merge request, and fixes what fails in its pipeline. It also
    corrects docs the change makes untrue. A `small` card has only this step.
 3. **review** (not in `small`) reads the branch against `main` and the merge request's text and
-   proof, and compares them with the operator's own words and the docs. It adds its remarks to the
-   merge request. If they pass, the card moves on. If not, it goes back to implement for the next
-   {term}`round`.
+   proof, and compares them with the operator's own words and the docs. It posts its review on the
+   merge request, each problem on the line it's about. If they pass, the card moves on. If not, it goes
+   back to implement, in the same thread, which fixes each problem, answers it and resolves its comment.
+   The review doesn't run again after that.
 4. **try-it** (only in `careful`) uses the result as the operator would, instead of reading the code.
    It works with a throwaway project, state, board and T3 on this machine, never the real ones, and
    reports what it did, what it saw and what it couldn't try, also on the merge request. Problems go
-   back to implement, and then review runs again before try-it.
+   back to implement, and then the card goes on to Approve.
 
-With `max_review_rounds: 2`, a card's second failed review sends it to Needs answer. `careful` has 3,
-which both its checks share: the third time either one finds problems, the card goes there.
+Both run [only once](tasks.md#check-once). If the builder changed something after that, the card's
+comment and the message to the lead say so in Approve, and the lead compares the fixes with the findings
+before it asks for the merge. GitHub's checks still have to pass.
 
 ### `spec`
 
@@ -153,9 +157,8 @@ which both its checks share: the third time either one finds problems, the card 
    result will be tested, so expect at least one. Then its reply becomes the card's description,
    above the original text.
 2. **challenge** reads only that description, and sends it back if a builder would have to guess. That
-   starts spec again in a new thread, which may ask again. It sees the comments, but not the
-   answers given in T3, except for what the spec says of them. A second failed check ends in
-   Needs answer.
+   goes back to spec's own thread, which knows its answers and may ask again. A second failed check ends
+   in Needs answer.
 3. The card goes to **Needs answer** with its label changed to `workflow::build`. Moving it to Ready
    approves the spec and starts implement, in the same worktree. The spec's summary names the level
    for the build. If that's careful, the lead changes the label to `workflow::careful` before it asks
@@ -187,12 +190,15 @@ pages tell questions in a conversation and specs to approve from the rest.
 | 7 | The operator decides, and the merge request is merged. t3rig goes live, moves the card to Done and closes it | "card #18 is now in Done", with the card's link |
 
 Now the lead would answer first in step 3 and pass on only what it can't settle, and the merge request,
-on GitHub, would list its answers. A comment from the operator would also reach the lead, as below.
+on GitHub, would list its answers. There would be no second review in step 6: the card would go to Approve
+after the fix, and the message would add "with fixes that weren't checked again".
+A comment from the operator would also reach the lead, as below.
 
 **The lead is told**, in its T3 thread, when:
 
 - t3rig's work on a card stops in Needs answer, Approve or Done, and for each question round. One
-  about Approve links to the merge request. A card with two workflow labels or an unknown one, which
+  about Approve links to the merge request, and says if there are fixes that weren't checked again. A
+  card with two workflow labels or an unknown one, which
   t3rig moves to Needs answer, counts too.
 - the operator comments on a card or its open merge request, with a link to the comment. Agents post
   from the same account, so t3rig leaves out comments with a 🤖 line at the top or bottom, and its own.
@@ -288,11 +294,11 @@ its merge requests (pull requests) are on GitHub.
 
 - **Yes:** merge it, or tell the lead to. At its next poll t3rig goes live, then moves the card to
   Done, closes it and removes its worktree if nothing in it is uncommitted.
-- **No:** comment on the merge request, then move the card to Ready on the board. The builder starts
-  again with those comments, updates the same merge request, and the checks after it run again. The card still
+- **No:** comment on the merge request, then move the card to Ready on the board. The builder goes on in
+  its thread with those comments, updates the same merge request, and the checks after it run again. The card still
   has its place, so this never waits.
 - **Meanwhile** t3rig keeps the merge request mergeable: if `main` moved on and that stops the merge, there's a conflict or the
-  pipeline failed, the builder starts again once for that reason.
+  pipeline failed, the card goes back to the builder once for that reason. That fix isn't reviewed.
 
 :::{admonition} In this repository
 Going live restarts the running t3rig on the new version, through the helper `t3rig.update`, in the

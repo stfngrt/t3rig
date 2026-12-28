@@ -96,7 +96,10 @@ def test_feature_restart_review_and_fix(runner):
     runner.tick()
     reply(runner, "approved\nT3RIG DONE")
     assert board.rows["1"].state == "done"
-    assert len({x[0] for x in t3.sent}) == len(t3.settled) == 4
+    assert (
+        len(t3.sent) == 4
+    )  # The fix went to the builder's thread, the second review to a new one.
+    assert len({x[0] for x in t3.sent}) == len(t3.settled) == 3
     assert not t3.archived
     assert not runner.runs and not t3.threads
 
@@ -204,6 +207,9 @@ def test_config_and_isolation(tmp_path):
         ("waits: true", "waits: maybe"),
         ("returns_to: implement", "effort: high"),
         ("steps: [plan]", "steps: [plan]\n    then: project"),
+        ("steps: [plan]", "steps: [plan]\n    check_once: plan"),
+        ("steps: [plan]", "steps: [plan]\n    check_once: [plan]"),
+        ("steps: [plan]", "steps: [plan]\n    check_once: [review]"),
         ("steps: [plan]", "steps: [plan]\n    then: oops"),
     ]:
         path = tmp_path / "project.yaml"
@@ -373,7 +379,9 @@ def test_an_idea_becomes_an_approved_spec(speccing):
     assert "First try" in cold and "green please" not in cold
     reply(speccing, f"Which green? {HANDOVER}\nT3RIG CHANGES")
     speccing.tick()
-    assert "Which green?" in t3.sent[-1][1] and "green please" in t3.sent[-1][1]
+    back = t3.sent[-1][1]
+    assert back.startswith("Back to spec") and "Write the whole spec again" in back
+    assert "Which green?" in back and "green please" not in back and "First try" not in back
     reply(speccing, "The challenge is right.\n\n## Intent\nDark green\nT3RIG DONE")
     body = board.rows["1"].body
     assert body.startswith("## Intent\nDark green") and body.count("my idea") == 1
@@ -732,13 +740,13 @@ def test_one_failing_card_counts_as_a_failing_poll(led):
 
 
 def test_a_careful_spec_is_tried_after_the_review(speccing):
-    """The lead swaps the label before the operator approves. Both checks share three rounds."""
+    """The lead swaps the label before the operator approves. Each check runs once."""
     board, t3 = speccing.board, speccing.t3
     speccing.project = replace(speccing.project, merge_requests=False)
 
-    def step(name, text):
+    def step(name, text, how="Task"):
         speccing.tick()
-        assert t3.sent[-1][1].startswith(f"Task {name} for #1 ")
+        assert t3.sent[-1][1].startswith(f"{how} {name} for #1 ")
         reply(speccing, text)
 
     step("spec", "## Summary\nLevel: careful\nT3RIG DONE")
@@ -748,16 +756,13 @@ def test_a_careful_spec_is_tried_after_the_review(speccing):
     step("ready-check", "clear\nT3RIG DONE")
     step("implement", "built\nT3RIG DONE")
     step("review", "a bug\nT3RIG CHANGES")
-    step("implement", "fixed\nT3RIG DONE")
-    step("review", "fine\nT3RIG DONE")
+    step("implement", "fixed\nT3RIG DONE", "Back to")
     assert board.rows["1"].state == "review"
     step("try-it", "the button does nothing\nT3RIG CHANGES")
-    step("implement", "fixed again\nT3RIG DONE")
-    assert "the button does nothing" in t3.sent[-1][1]
-    step("review", "fine\nT3RIG DONE")
-    step("try-it", "still nothing\nT3RIG CHANGES")
-    assert board.rows["1"].state == "blocked"
-    assert "Review limit reached" in board.notes["1"][-1]
+    step("implement", "fixed again\nT3RIG DONE", "Back to")
+    assert "the button does nothing" in t3.sent[-1][1] and "a bug" not in t3.sent[-1][1]
+    assert board.rows["1"].state == "done"
+    assert "after review and try-it ran" in board.notes["1"][-1]
 
 
 def test_this_repository_asks_before_building_and_skips_it_after_a_spec(monkeypatch, capsys):
@@ -767,6 +772,8 @@ def test_this_repository_asks_before_building_and_skips_it_after_a_spec(monkeypa
     assert own.workflows["spec"].then == "build" and own.tasks["ready-check"].talks
     assert own.default == "change" and own.workflows["careful"].max_review_rounds == 3
     assert own.tasks["try-it"].returns_to == "implement"
+    once = {name: flow.check_once for name, flow in own.workflows.items() if flow.check_once}
+    assert once == {"change": ("review",), "careful": ("review", "try-it"), "build": ("review",)}
     # Where a card's place, and a no at its merge request, begin.
     assert own.place_from("workflow::small") == 0 and own.place_from("workflow::careful") == 1
     board = FakeBoard()

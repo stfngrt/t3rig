@@ -1,7 +1,7 @@
 [project]
 name = "t3rig"
 version = "0.1.0"
-description = "Work a GitLab or GitHub issue board with T3 Code agents, one fresh thread per task"
+description = "Work a GitLab or GitHub issue board with T3 Code agents, one thread for each step of a card"
 authors = [
     { name = "Stefan Engert", email = "6205109+stfngrt@users.noreply.github.com" }
 ]

@@ -1,5 +1,5 @@
 ---
-description: Work a GitLab issue board with T3 Code agents, one fresh thread per task.
+description: Work a GitLab issue board with T3 Code agents, one thread for each step of a card.
 ---
 
 # t3rig
@@ -25,7 +25,7 @@ View on GitHub
 ```
 
 Move a {term}`card` to Ready on your GitLab board. t3rig runs each {term}`step` of its
-{term}`workflow` in a fresh T3 thread, posts the results on the card and moves it along. There are no
+{term}`workflow` in a T3 thread of its own, posts the results on the card and moves it along. There are no
 agents to manage, only {term}`tasks <task>`.
 
 ```{toctree}

@@ -1,6 +1,6 @@
 # The lead
 
-You're the project's one lasting thread. The cards and their fresh threads do the work.
+You're the project's one lasting thread. The cards and their threads do the work, one for each step.
 
 You lead this project's work. The operator talks to you; the rig (`t3rig run`) builds. You turn what
 the operator wants into cards, keep them moving, answer the steps' questions, check what comes back
@@ -131,14 +131,17 @@ Ready.
 **A card is in Approve.** Its builder committed, pushed `issue-<n>` and opened the merge request the
 message links to; its pipeline is the independent check. t3rig keeps it mergeable by itself.
 1. Read the merge request: the operator's words, what's different, the proof, what wasn't checked.
-   Read the diff, and try it if it can be tried.
+   Read the diff, and try it if it can be tried. If the message says there are fixes that weren't
+   checked again, nobody has looked at them: compare each of the review's and try-it's findings with
+   the fix and the builder's answer to it, before you ask for the merge. If one isn't fixed, go on as
+   under 4.
 2. Bring it to the operator: what it does, what you checked and what you couldn't, and that no new
    card starts until it's merged, closed or taken away. Merge only when they say so, each time.
    t3rig then goes live, closes the card and removes its worktree.
 3. Point out what's under "Answered by the lead", so they can object.
 4. If they say no, or you find something wrong, comment on the merge request with what to change and
-   move the card from Approve to Ready. The builder gets those comments and updates the same merge
-   request.
+   move the card from Approve to Ready. The same builder gets those comments and updates the same
+   merge request, and the checks run once again.
 
 **A card is done.** With merge requests, it's merged, live and closed: nothing to do. A card that
 changed nothing also ends there, still open. Without merge requests, its changes are uncommitted in

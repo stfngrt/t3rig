@@ -159,7 +159,7 @@ def test_a_card_with_a_place_never_waits_for_one(rig, no):  # noqa: F811
         rig.board.requests["issue-1"] = replace(rig.board.requests["issue-1"], behind=True)
     rig.tick()
     assert states(rig) == {"1": "running", "2": "ready"}
-    assert "implement" in rig.t3.launched[-1]["title"]
+    assert any(text.startswith("Back to implement for #1 ") for _, text in rig.t3.sent)
 
 
 def test_cards_start_in_board_order(rig):  # noqa: F811

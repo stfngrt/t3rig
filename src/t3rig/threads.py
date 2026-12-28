@@ -127,8 +127,8 @@ class MemoryT3:
     """The in-memory adapter: threads, messages and what was sent, with no T3 running.
 
     Unlike real T3, a send doesn't start a run or change the thread's status. Tests that depend on
-    those set the thread with `put`. Each `say` is a turn of its own, with its own `runId`, unless
-    it's given one.
+    those set the thread with `put`. As in real T3, it brings a settled thread back. Each `say` is
+    a turn of its own, with its own `runId`, unless it's given one.
     """
 
     provider: str = "claudeAgent"
@@ -170,10 +170,15 @@ class MemoryT3:
         return {"thread": thread, "messages": latest}
 
     def send(self, thread_id: str, message: str) -> None:
-        if not any(t["threadId"] == thread_id for t in self.threads):
+        thread = self._find(thread_id)
+        if thread in self.archived:
             raise T3Error(f"`thread send` exited 1: Thread {thread_id} is no longer available.")
         if length(message) > MAX_MESSAGE:
             raise T3Error(f'`thread send` exited 1: at most {MAX_MESSAGE} at ["message"]')
+        if thread in self.settled:
+            self.settled.remove(thread)
+            self.threads.insert(0, thread)
+            thread["settled"] = False
         self.sent.append((thread_id, message))
 
     def projects(self) -> list[dict[str, Any]]:
@@ -205,7 +210,7 @@ class MemoryT3:
 
     def archive(self, thread_id: str) -> None:
         thread = self._find(thread_id)
-        self.threads.remove(thread)
+        (self.settled if thread in self.settled else self.threads).remove(thread)
         self.archived.insert(0, thread)
         thread["archived"] = True
 

@@ -368,6 +368,20 @@ def test_the_lead_hears_of_the_operators_comments_on_both_hosts_once(two, board,
     assert len(told) == 4 and not any(FOREIGN in text for text in told)
 
 
+def test_agents_comments_on_a_line_and_their_answers_arent_the_operators(two):
+    rig = two()  # noqa: F811
+    rig.tick()
+    wait_in_approve(rig)
+    line = {"kind": "inline", "path": "a.py", "line": 3}
+    found = rig.host.say("🤖 Claude, the reviewer of card 1\n\nThis breaks.", **line)
+    rig.host.say("🤖 Claude, the builder of card 1\n\nFixed.", in_reply_to_id=found["id"], **line)
+    rig.tick()
+    assert not [text for text in to_lead(rig) if "commented" in text]
+    rig.host.say("Why?", in_reply_to_id=found["id"], **line)  # The operator, in the same thread.
+    rig.tick()
+    assert len([text for text in to_lead(rig) if "commented" in text]) == 1
+
+
 def test_equal_ids_of_another_kind_or_host_hide_nothing(two):
     rig = two()  # noqa: F811
     rig.tick()

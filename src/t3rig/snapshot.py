@@ -104,7 +104,12 @@ def snapshot(scheduler: Scheduler) -> dict[str, Any]:
         working, upcoming = False, []
         if run:
             working = "thread" in run and "target" not in run
-            upcoming = run["steps"][run["step"] :]
+            over = run.get("checked", [])  # Checks that run once, and have.
+            upcoming = [
+                task
+                for i, task in enumerate(run["steps"])
+                if i >= run["step"] and (i == run["step"] or i not in over)
+            ]
         elif card.state in {None, "ready"} and not card.conflict:
             steps = []
             with suppress(TaskError):

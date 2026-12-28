@@ -67,6 +67,7 @@ class Workflow:
     steps: tuple[str, ...]
     max_review_rounds: int
     then: str | None = None  # The workflow that follows, once a person approves.
+    check_once: tuple[str, ...] = ()  # Checks that don't look again after their findings are fixed.
 
 
 @dataclass(frozen=True)
@@ -269,7 +270,7 @@ def load_project(path: Path) -> Project:
     workflows = {}
     definitions = mapping(data["workflows"], "workflows") if "workflows" in data else {}
     for name, value in definitions.items():
-        flow = mapping(value, name, {"steps", "max_review_rounds", "then"})
+        flow = mapping(value, name, {"steps", "max_review_rounds", "then", "check_once"})
         steps = flow.get("steps")
         if (
             not isinstance(steps, list)
@@ -277,10 +278,16 @@ def load_project(path: Path) -> Project:
             or any(not isinstance(s, str) or s not in tasks for s in steps)
         ):
             raise TaskError(f"{name}: steps must list known tasks")
+        once = flow.get("check_once", [])
+        if not isinstance(once, list) or any(
+            not isinstance(s, str) or s not in steps or not tasks[s].returns_to for s in once
+        ):
+            raise TaskError(f"{name}: check_once must list steps that have returns_to")
         workflows[name] = Workflow(
             tuple(steps),
             positive(flow.get("max_review_rounds", 2), "max_review_rounds"),
             string(flow["then"], "then") if "then" in flow else None,
+            tuple(once),
         )
     for name, flow in workflows.items():
         if flow.then and (flow.then not in workflows or flow.then == name):

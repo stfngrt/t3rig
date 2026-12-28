@@ -40,6 +40,14 @@ def find_worktree(cwd: Path, branch: str) -> Path | None:
     return None
 
 
+def restore_worktree(cwd: Path, path: Path, branch: str) -> None:
+    """Check the branch out again where its worktree was. What wasn't committed there is lost."""
+    listed = find_worktree(cwd, branch)
+    force = ["--force"] if listed and not listed.exists() else []  # git still lists a deleted one.
+    if _git(cwd, "worktree", "add", *force, str(path), branch) is None:
+        raise TaskError(f"worktree for {branch} was removed, and git can't make it again")
+
+
 def task_folder(cwd: Path, worktree: Path) -> Path:
     """Where the project folder `cwd` is in a worktree of its repository: the same subfolder."""
     top = _git(cwd, "rev-parse", "--show-toplevel")

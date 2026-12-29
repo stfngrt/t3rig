@@ -78,7 +78,7 @@ def words(*stories, **changes):
 @pytest.fixture
 def client(desk):
     # Without entering it, so the polling doesn't start.
-    return TestClient(create_app(BoardServer(desk, 60)), base_url="http://localhost")
+    return TestClient(create_app(BoardServer(desk, 60)), base_url="http://127.0.0.1")
 
 
 def test_the_facts_cover_a_day_and_change_nothing(desk):
@@ -213,16 +213,14 @@ def test_the_paper_is_written_from_the_page(desk):
     assert "division" in server.fragment("writing")
 
 
-def test_options_need_this_machine_and_the_header(desk, client):
+def test_options_need_the_header(desk, client):
     at = {"at": "07:30"}
     assert client.post("/api/paper/schedule", json=at).status_code == 403
     assert client.post("/api/paper").status_code == 403
     assert client.post("/api/paper/schedule", json={"at": "x"}, headers=CHANGE).status_code == 400
     assert client.post("/api/paper/schedule", json=at, headers=CHANGE).json() == at
     assert BoardServer(desk, 60).every == "07:30"
-    away = TestClient(create_app(BoardServer(desk, 60), "10.0.0.2"), base_url="http://10.0.0.2")
-    assert away.post("/api/paper", headers=CHANGE).status_code == 403
-    assert "data-schedule" in client.get("/").text and "data-schedule" not in away.get("/").text
+    assert "data-schedule" in client.get("/").text
 
 
 def test_the_paper_is_due_once_a_day(desk):

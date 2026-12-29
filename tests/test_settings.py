@@ -20,9 +20,9 @@ from t3rig.t3 import T3Error
 from t3rig.threads import TaskError
 
 
-def page(r, host="127.0.0.1", headers=CHANGE):
-    app = create_app(BoardServer(r, 30), host)
-    return TestClient(app, base_url=f"http://{host}", headers=headers)
+def page(r, headers=CHANGE):
+    app = create_app(BoardServer(r, 30))
+    return TestClient(app, base_url="http://127.0.0.1", headers=headers)
 
 
 def change(r, **changes):
@@ -288,19 +288,14 @@ def test_the_page_shows_each_setting_and_what_was_changed(rig):  # noqa: F811
     assert 'name="tasks.review.effort"' in shown and "instructions" not in shown
 
 
-def test_only_the_page_on_this_machine_can_change_settings(rig):  # noqa: F811
+def test_only_t3rigs_own_page_can_change_settings(rig):  # noqa: F811
     change(rig, max_parallel=2)
-    away, unmarked = page(rig, "10.0.0.2"), page(rig, headers={})
-    for client in (away, unmarked):
-        assert (
-            client.post("/api/settings", json={"changes": {"max_parallel": 3}}).status_code == 403
-        )
-        answer = client.post("/api/settings/back", json={"setting": "max_parallel"})
-        assert answer.status_code == 403
+    client = page(rig, headers={})
+    changes = {"changes": {"max_parallel": 3}}
+    assert client.post("/api/settings", json=changes).status_code == 403
+    answer = client.post("/api/settings/back", json={"setting": "max_parallel"})
+    assert answer.status_code == 403
     assert read_changes(rig.path) == {"max_parallel": 2}
-    shown = away.get("/settings").text.partition("<main>")[2]
-    assert "<b>2</b>" in shown and "In tasks.yaml: 1" in shown
-    assert "<input" not in shown and "<button" not in shown
 
 
 # A model or effort that T3 doesn't know.

@@ -52,10 +52,28 @@ they still arrive.
 - `go_live` commands run in the project's main folder under your account, without a sandbox, after
   every merge. Whoever can merge decides what they run.
 - Anyone who can move a card to Ready can start agent work.
-- t3rig's pages accept changes only from this machine, and not from other websites. That doesn't stop an
-  agent that may run shell commands: it could answer a card there as you, or renew the T3 sign-in.
+- t3rig's pages work only on this computer and on [paired devices](tasks.md#paired-devices), and other
+  websites can't use them. That doesn't stop an agent that may run shell commands: it could answer a card
+  there as you, renew the T3 sign-in, or pair a device.
+- A paired device can do all that the pages can, such as approving cards, which starts agents. Remove a lost one
+  on the page "Settings".
 - Anyone who can open an issue writes its description, which agents do get. On a public project, read a
   stranger's card before approving it.
+
+(network-address)=
+## The network address
+
+With `t3rig run --host`, [paired devices](tasks.md#paired-devices) can use t3rig's pages over the network. Without
+pairing, that address shows and changes nothing. It's meant for a home network, and doesn't protect against:
+
+- **Someone who can listen in on the network.** It's plain HTTP, not encrypted. They could read the pages and take
+  over a pairing, and with it approve cards and start agents. On any network you don't trust, or from elsewhere,
+  use a VPN or T3 instead. Never open the port to the internet.
+- **Other servers at the same address.** Browsers send a cookie to every port of an address. If the device opens
+  another server on this computer at the same address, that server gets the pairing too.
+- **Whoever holds the device.** There's no password. Remove a device you no longer have.
+- **Someone who uses up your codes.** Anyone on the network can enter wrong ones, and five end the code. They get
+  nothing by that, but you need a new one.
 
 (who-reaches-agents)=
 ## Whose comments reach agents

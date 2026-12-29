@@ -8,7 +8,7 @@ import pytest
 from playwright.sync_api import Error, expect, sync_playwright
 from test_tryout import go, press  # noqa: F401
 
-pytestmark = pytest.mark.browser  # Left out of a plain `pytest`: they take over half a minute.
+pytestmark = pytest.mark.browser  # Left out of a plain `pytest`: they take about a minute.
 INSTALL = "uv run playwright install --only-shell chromium"
 
 
@@ -38,6 +38,19 @@ def page(browser):
     yield page
     context.close()
     assert not broken  # No script may fail, whatever the test looked at.
+
+
+@pytest.fixture
+def phone(browser):
+    """A phone's browser: narrow, with a touch screen."""
+    context = browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True)
+    context.set_default_timeout(15_000)
+    page = context.new_page()
+    broken = []
+    page.on("pageerror", lambda error: broken.append(str(error)))
+    yield page
+    context.close()
+    assert not broken
 
 
 @pytest.fixture
@@ -181,3 +194,88 @@ def test_a_card_is_dragged_and_goes_back_if_that_fails(go, run, page):  # noqa: 
     card.drag_to(column("Done"), source_position=corner)
     expect(column("Done").locator(card)).to_be_visible()
     go("wait", "one", "1", "Done")
+
+
+# Paired devices. 127.0.0.2 stands for the network address: it needs pairing, as any other.
+
+
+@pytest.fixture
+def away(go):  # noqa: F811
+    """The address for paired devices of a t3rig whose card 1 asks a question."""
+    go("start", "one")
+    local = re.search(r"Pages: (\S+)/", go("t3rig", "one", "run", "--host", "127.0.0.2"))[1]
+    go("add", "one", "1", "--title", "Paint it")
+    go("wait", "one", "1", "ready-check")
+    go("end", "one", "1", "1. Which colour?", "--line", "")
+    go("wait", "one", "1", "Needs answer")
+    return local.replace("127.0.0.1", "127.0.0.2")
+
+
+def pair(go, page):  # noqa: F811
+    """Enter a new code on the page that shows the field for it."""
+    code = re.search(r"\w{5}-\w{5}", go("t3rig", "one", "pair"))[0]
+    page.get_by_label("Code").fill(code.lower())
+    page.get_by_role("button", name="Pair").click()
+
+
+def fits(page):
+    """Whether nothing makes the whole page scroll sideways."""
+    root = "document.scrollingElement"
+    return page.evaluate(f"{root}.scrollWidth <= {root}.clientWidth")
+
+
+def test_a_paired_phone_does_what_the_page_here_does(go, away, phone):  # noqa: F811
+    phone.goto(f"{away}/cards/1#comments")
+    expect(phone.get_by_text("Paint it")).to_have_count(0)
+    phone.get_by_label("Code").fill("WRONG-WRONG")
+    phone.get_by_role("button", name="Pair").tap()
+    expect(phone.get_by_text("That isn't the code")).to_be_visible()
+    assert fits(phone)
+    pair(go, phone)
+    expect(phone.get_by_role("heading", name="Paint it")).to_be_visible()  # What it asked for,
+    assert phone.url == f"{away}/cards/1#comments"  # and the code isn't in the address.
+    phone.get_by_label("Your answer").fill("Green")
+    phone.get_by_role("button", name="Send answer").tap()
+    expect(phone.locator("[data-sent]")).to_contain_text("Posted")
+    go("wait", "one", "1", "ready-check")
+
+    go("add", "one", "2", "--title", "A shed " + "with-a-long-name-" * 9, "--column", "none")
+    phone.goto(f"{away}/board")
+    phone.get_by_label("Move #2 to").select_option("Ready")
+    expect(phone.get_by_role("region", name="Ready", exact=True)).to_contain_text("A shed")
+    go("wait", "one", "2", "Ready")
+
+    phone.goto(f"{away}/settings")
+    phone.get_by_label("Cards worked on at once").fill("3")
+    phone.locator("form", has_text="Cards worked on").get_by_role("button", name="Save").tap()
+    expect(phone.get_by_text("Changed here.")).to_be_visible()
+    for path in ("/", "/board", "/needs", "/cards/1", "/settings", "/merge-requests", "/archive"):
+        phone.goto(f"{away}{path}")
+        assert fits(phone), path
+
+
+def test_a_link_from_another_website_opens_on_a_paired_device(go, away, page):  # noqa: F811
+    page.goto(away)
+    pair(go, page)
+    expect(page.get_by_role("link", name="Board")).to_be_visible()
+    page.route("http://elsewhere.example/", lambda route: route.fulfill(
+        content_type="text/html", body=f'<a href="{away}/cards/1#comments">The card</a>'
+    ))  # fmt: skip
+    answers = []
+    page.on("response", lambda r: answers.append(r.status) if "/cards/1" in r.url else None)
+    page.goto("http://elsewhere.example/")
+    page.get_by_role("link", name="The card").click()
+    expect(page.get_by_role("heading", name="Paint it")).to_be_visible()
+    assert answers[:2] == [401, 200]  # The first came without the cookie.
+    assert page.url == f"{away}/cards/1#comments"
+
+
+def test_a_removed_devices_open_page_asks_for_a_code(go, away, page, phone):  # noqa: F811
+    phone.goto(f"{away}/board")
+    pair(go, phone)
+    expect(phone.get_by_text("Paint it")).to_be_visible()
+    page.goto(away.replace("127.0.0.2", "127.0.0.1") + "/settings")
+    page.get_by_role("button", name="Remove").click()
+    expect(page.get_by_text("None yet.")).to_be_visible()
+    expect(phone.get_by_label("Code")).to_be_visible(timeout=5000)
+    expect(phone.get_by_text("Paint it")).to_have_count(0)

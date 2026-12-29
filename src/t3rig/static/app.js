@@ -1,4 +1,4 @@
-// Pausing, the settings, the side list and the paper's options. Changes carry a header that other websites can't send here.
+// Pausing, the settings, the paired devices, the side list and the paper's options. Changes carry a header that other websites can't send here.
 
 const post = (path, body = {}) =>
   fetch(path, {
@@ -81,6 +81,23 @@ document.addEventListener("submit", (event) => {
 document.addEventListener("click", (event) => {
   const button = event.target.closest("[data-back]");
   if (button) store("/api/settings/back", { setting: button.dataset.back }, button.form.querySelector("output"));
+});
+
+// Removing a paired device.
+document.addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-remove]");
+  if (!button) return;
+  button.disabled = true;
+  const response = await post("/api/devices/remove", { id: Number(button.dataset.remove) }).catch(() => null);
+  if (response?.ok) return location.reload();
+  button.closest("section").querySelector("output").textContent = `Not removed: ${await refusal(response)}`;
+  button.disabled = false;
+});
+
+// This device's own pairing has ended, and so has its stream: load the page again, which asks for a code.
+document.addEventListener("htmx:sseError", async () => {
+  const response = await fetch("/fragments/badge").catch(() => null);
+  if (response?.status === 401) location.reload();
 });
 
 // A new paper has been written: show it, unless an older one is being read.

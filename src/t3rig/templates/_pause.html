@@ -7,6 +7,6 @@
     {% for card in working %}{% if card.link %}<a href="{{ card.link }}">{{ card.ref }}</a>{% else %}{{ card.ref }}{% endif %}{{ ", " if not loop.last else "." }}{% endfor %}
     {% else %}No agent is working on a card.{% endif %}
   </p>
-  {% if editable %}<button type="button" data-post="/api/resume">Resume</button>{% endif %}
+  <button type="button" data-post="/api/resume">Resume</button>
 </div>
 {% endif %}

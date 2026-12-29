@@ -5,6 +5,6 @@
   <p>{% if sign_in.problem %}{{ sign_in.problem }}, so no step can start or finish.
     {%- elif sign_in.ended %}It ended {{ sign_in.ends|when }}. No step can start or finish until it's renewed.
     {%- else %}It ends {{ sign_in.ends|when }}. After that, no step can start or finish.{% endif %}</p>
-  {{ renewal(sign_in, editable) }}
+  {{ renewal(sign_in) }}
 </li></ul>
 {% endif %}

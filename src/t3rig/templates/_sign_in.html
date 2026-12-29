@@ -1,6 +1,5 @@
 {# How to renew the T3 sign-in: with a button that app.js sends, or else in a terminal. #}
-{% macro renewal(sign_in, editable) %}
-{% if editable and not sign_in.problem %}<button type="button" data-renew="{{ sign_in.key }}">Renew</button>
-{% elif sign_in.problem %}<p class="fact">Run <code>{{ login }}</code> in a terminal. The level is the highest <code>mode</code> your tasks use.</p>
-{% else %}<p class="fact">To renew it, run <code>t3rig login --access {{ sign_in.access }}</code> on the computer t3rig runs on.</p>{% endif %}
+{% macro renewal(sign_in) %}
+{% if not sign_in.problem %}<button type="button" data-renew="{{ sign_in.key }}">Renew</button>
+{% else %}<p class="fact">Run <code>{{ login }}</code> in a terminal. The level is the highest <code>mode</code> your tasks use.</p>{% endif %}
 {% endmacro %}

@@ -70,16 +70,10 @@ def test_an_out_of_date_page_changes_nothing(server, client):
     assert choose(client, "").status_code == 409
 
 
-def test_only_the_page_on_this_machine_changes_cards(server, client):
+def test_only_t3rigs_own_page_changes_cards(server, client):
     del client.headers["X-T3rig"]
     assert move(client, "ready", "done").status_code == choose(client, "").status_code == 403
-    client.headers["X-T3rig"] = "1"
-    assert "<select" in server.fragment("board") and 'draggable="true"' in server.fragment("board")
-    server.editable = False
-    assert move(client, "ready", "done").status_code == choose(client, "").status_code == 403
     assert server.scheduler.board.rows["1"].state == "ready"
-    html = server.fragment("board")
-    assert not any(x in html for x in ("<select", "<button", 'draggable="true"', "data-drop"))
 
 
 @pytest.mark.parametrize(

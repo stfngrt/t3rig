@@ -2,25 +2,28 @@
 
 import asyncio
 import ipaddress
+import os
 import socket
 import threading
 from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager, suppress
+from contextlib import AbstractContextManager, asynccontextmanager, nullcontext, suppress
 from datetime import UTC, date, datetime, time
 from pathlib import Path
+from time import monotonic
 from types import FrameType
 from typing import Annotated, Any
 
 import uvicorn
-from fastapi import APIRouter, Body, Depends, FastAPI, Header, HTTPException, Request
-from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from jinja2 import Environment, PackageLoader
 
 from t3rig import merges, paper, settings
 from t3rig.boards import card_ref
+from t3rig.devices import Devices
+from t3rig.guard import HOST, LOCAL, Guard, cookie_name
 from t3rig.markdown import markdown
 from t3rig.mcp import LOGIN, read_sign_in, renew
 from t3rig.moves import moves
@@ -39,9 +42,9 @@ from t3rig.state import load_state, save_state
 from t3rig.t3 import T3Error
 from t3rig.threads import T3, T3Code, TaskError
 
-HOST = "127.0.0.1"  # No login, so only reachable from another machine with `--host`.
-ALLOWED_HOSTS = [HOST, "localhost"]
 KEEPALIVE_SECONDS = 15
+RETRY_SECONDS = 10  # Until the network address is tried again.
+STREAM_SECONDS = 24 * 60 * 60  # Then a paired device connects again, which renews its cookie.
 FRAGMENTS = ("pause", "summary", "board", "log", "badge", "renew", "needs", "merges", "writing")
 MARKS = {"done": "✓", "changes": "↩", "blocked": "!", "waiting": "…", "withdrawn": "×"}
 
@@ -92,7 +95,8 @@ class BoardServer:
         self.listing: merges.Listing | None = None  # The merge requests, as last seen.
         self.listing_error = ""
         self.lock = threading.RLock()  # Held while polling, and to change a card from the page.
-        self.editable = True  # Whether the page may change the board.
+        self.devices = Devices(scheduler.path)
+        self.network: str | None = None  # The address for paired devices, if there is one.
         self.t3 = t3 or scheduler.t3  # For the paper, whose writing runs beside the polls.
         self.options = scheduler.path.with_suffix(".paper.json")
         self.every: str = load_state(self.options).get("at", "")  # When the paper is due, "07:00".
@@ -321,7 +325,6 @@ class BoardServer:
             checked=self.checked,
             error=self.error,
             marks=MARKS,
-            editable=self.editable,
             choices=self.scheduler.project.selectors,
             writing=self.writing,
             written=self.written,
@@ -337,7 +340,7 @@ class BoardServer:
             fragments
             | {"here": here, "project": project, "name": project.rpartition("/")[2]}
             | {"merging": self.merging}
-            | {"editable": self.editable, "marks": MARKS, "every": self.every}
+            | {"marks": MARKS, "every": self.every}
             | values
         )
 
@@ -388,7 +391,8 @@ class BoardServer:
 
     def settings(self) -> str:
         view = settings.view(self.scheduler.configured, self.scheduler.path)
-        return self.page("settings", **view, sign_in=read_sign_in())
+        shown = {"devices": self.devices.listed(), "network": self.network}
+        return self.page("settings", **view, **shown, sign_in=read_sign_in())
 
     def archive(self, q: str) -> str:
         path = self.scheduler.path
@@ -403,17 +407,19 @@ class BoardServer:
         return self.page("archive", **values, months=list(months.items()))
 
     async def stream(
-        self, disconnected: Callable[[], Awaitable[bool]], card_id: str | None = None
+        self, ended: Callable[[], Awaitable[bool]], card_id: str | None = None
     ) -> AsyncIterator[str]:
         """Server-sent events: each fragment that changed, and a keepalive when nothing did. With
         `card_id`, that card's page gets its own one too."""
         names = [*FRAGMENTS, *(["card"] if card_id else [])]
         seen = None
         sent: dict[str, str] = {}
-        while not self.closing and not await disconnected():
+        while not self.closing and not await ended():
             if seen != self.version:
                 seen = self.version
                 for name in names:
+                    if await ended():
+                        return
                     if name in ("card", "needs") and not self.has_board():
                         continue  # An open page keeps its cards, and what's written to them.
                     html = self.fragment(name, card_id if name == "card" else None)
@@ -431,18 +437,9 @@ class BoardServer:
                 yield ": keepalive\n\n"
 
 
-def may_change(server: BoardServer) -> Callable[..., None]:
-    """Guards what changes something. There's no login, so it takes this machine, and a header that
-    another website's page can't send without asking first."""
+def create_app(server: BoardServer, host: str | None = None) -> FastAPI:
+    """`host` is the network address, where only paired devices see and change anything."""
 
-    def check(x_t3rig: Annotated[str | None, Header()] = None) -> None:
-        if not server.editable or x_t3rig != "1":
-            raise HTTPException(403, "Only the page on this machine can change things")
-
-    return check
-
-
-def create_app(server: BoardServer, host: str = HOST) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         server.loop = asyncio.get_running_loop()
@@ -455,14 +452,14 @@ def create_app(server: BoardServer, host: str = HOST) -> FastAPI:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
 
-    # There's no login, so only this machine may change the board.
-    server.editable = host in (*ALLOWED_HOSTS, "::1")
     app = FastAPI(title="t3rig", lifespan=lifespan)
-    # Refuses DNS rebinding: another site's page resolving its name to 127.0.0.1. Ports are ignored.
-    name = host.lower()
-    # Starlette keeps the brackets of an IPv6 Host header, such as "[::1]:8765".
-    allowed = [*ALLOWED_HOSTS, f"[{name}]" if ":" in name else name]
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed)
+    app.add_middleware(
+        Guard,
+        devices=server.devices,
+        cookie=cookie_name(server.scheduler.path),
+        code_page=server.templates.get_template("pair.html").render(),
+        host=host,
+    )
     app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
 
     @app.get("/", response_class=HTMLResponse)
@@ -507,13 +504,11 @@ def create_app(server: BoardServer, host: str = HOST) -> FastAPI:
     def settings_page() -> str:
         return server.settings()
 
-    options = APIRouter(dependencies=[Depends(may_change(server))])
-
-    @options.post("/api/paper", status_code=202)
+    @app.post("/api/paper", status_code=202)
     def write_paper() -> dict[str, bool]:
         return {"started": server.start_paper()}
 
-    @options.post("/api/paper/schedule")
+    @app.post("/api/paper/schedule")
     def schedule(at: Annotated[str, Body(embed=True)]) -> dict[str, str]:
         try:
             server.schedule(at)
@@ -521,17 +516,17 @@ def create_app(server: BoardServer, host: str = HOST) -> FastAPI:
             raise HTTPException(400, "Give a time such as 07:00") from error
         return {"at": server.every}
 
-    @options.post("/api/pause")
+    @app.post("/api/pause")
     def pause_t3rig() -> dict[str, Any]:
         server.pause()
         return {"paused": server.shown()[1]}
 
-    @options.post("/api/resume")
+    @app.post("/api/resume")
     def resume_t3rig() -> dict[str, Any]:
         server.resume()
         return {"paused": server.shown()[1]}
 
-    @options.post("/api/sign-in/renew", response_class=PlainTextResponse)
+    @app.post("/api/sign-in/renew", response_class=PlainTextResponse)
     def renew_sign_in(key: Annotated[str, Body(embed=True)]) -> str:
         """The key is the sign-in that the page showed. A level that a request names is ignored."""
         try:
@@ -549,16 +544,21 @@ def create_app(server: BoardServer, host: str = HOST) -> FastAPI:
         server.poll_soon()
         return {"changed": settings.read_changes(scheduler.path)}
 
-    @options.post("/api/settings")
+    @app.post("/api/settings")
     def change_settings(changes: Annotated[dict[str, Any], Body(embed=True)]) -> dict[str, Any]:
         return set_up(settings.change, changes)
 
-    @options.post("/api/settings/back")
+    @app.post("/api/settings/back")
     def go_back(setting: Annotated[str, Body(embed=True)]) -> dict[str, Any]:
         return set_up(settings.go_back, setting)
 
-    app.include_router(options)
-    app.include_router(moves(server, may_change(server)))
+    @app.post("/api/devices/remove")
+    def remove_device(id: Annotated[int, Body(embed=True)]) -> dict[str, bool]:
+        server.devices.remove(id)
+        server.announce()  # Its streams then see that they've ended.
+        return {"removed": True}
+
+    app.include_router(moves(server))
 
     @app.get("/fragments/{name}", response_class=HTMLResponse)
     def fragment(name: str) -> str:
@@ -575,8 +575,18 @@ def create_app(server: BoardServer, host: str = HOST) -> FastAPI:
 
     @app.get("/api/stream")
     def stream(request: Request, card: str | None = None) -> StreamingResponse:
+        device, began = request.scope.get("device"), monotonic()
+
+        async def ended() -> bool:
+            if device is not None:  # An open page counts as use.
+                if monotonic() - began > STREAM_SECONDS:
+                    return True
+                if not await asyncio.to_thread(server.devices.use, device):
+                    return True
+            return await request.is_disconnected()
+
         return StreamingResponse(
-            server.stream(request.is_disconnected, card),
+            server.stream(ended, card),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache"},
         )
@@ -584,41 +594,141 @@ def create_app(server: BoardServer, host: str = HOST) -> FastAPI:
     return app
 
 
-def listen(host: str, port: int) -> socket.socket:
-    """Take the address before any work starts, so a busy port can't strand a claimed card."""
+def listen(port: int) -> socket.socket:
+    """Take the local address before any work starts, so a busy port can't strand a claimed card."""
     try:
-        wildcard = ipaddress.ip_address(host).is_unspecified
-    except ValueError:
-        wildcard = False  # A name, such as a machine's .local name.
-    if wildcard or not host:
-        # The Host check needs the one address the page is reached at.
-        raise TaskError(f"--host {host!r}: give the one address to serve on, such as 192.168.5.10")
-    try:
-        family = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)[0][0]
-        return socket.create_server((host, port), family=family)
+        return socket.create_server((HOST, port))
     except OSError as error:
-        raise TaskError(f"can't serve the page on {host}:{port}: {error}; try --port") from error
+        raise TaskError(f"can't serve the page on {HOST}:{port}: {error}; try --port") from error
+
+
+def is_wildcard(address: str) -> bool:
+    found = ipaddress.ip_address(address)
+    return (getattr(found, "ipv4_mapped", None) or found).is_unspecified
+
+
+def network_host(host: str) -> str | None:
+    """The address to serve on beside the local one, as a browser writes it, or None if that's the
+    same. Asks no name server, so a name can still turn out to be wrong: see `take`."""
+    numeric = ""
+    with suppress(OSError, UnicodeError):  # A name, such as a machine's .local name.
+        flags = socket.AI_NUMERICHOST  # Reads "0" as the system does, which is 0.0.0.0.
+        numeric = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM, flags=flags)[0][4][0]
+    if not host or (numeric and is_wildcard(numeric)):
+        # The Host check needs the one address the page is reached at.
+        raise TaskError(f"--host {host!r}: give the one address to serve on, such as 192.0.2.10")
+    if numeric:
+        found = ipaddress.ip_address(numeric)
+        name = str(getattr(found, "ipv4_mapped", None) or found)
+    else:
+        name = host.lower()
+    return None if name in (HOST, "localhost") else name
+
+
+def take(host: str, port: int) -> socket.socket:
+    """Take the network address, or raise OSError or ValueError if it isn't there."""
+    found = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    if any(is_wildcard(address[0]) for *_, address in found):
+        raise OSError("the name stands for every address of this computer")
+    for family, *_, address in found[:-1]:
+        with suppress(OSError):
+            return socket.create_server(address, family=family)
+    family, *_, address = found[-1]
+    return socket.create_server(address, family=family)
+
+
+def page_file(state: Path) -> Path:
+    """What `t3rig pair` has to know of the running t3rig: its network address, if it has one."""
+    return state.with_suffix(".page.json")
+
+
+class _Network(uvicorn.Server):
+    """Serves the same app at the network address, once it's there. Beside `_Uvicorn`, which has the
+    app's start and end, and the signals."""
+
+    def __init__(self, server: BoardServer, app: FastAPI, host: str, port: int) -> None:
+        super().__init__(_config(app, lifespan="off"))
+        self.server, self.host, self.port = server, host, port
+        shown = f"[{host}]" if ":" in host else host
+        self.address = f"http://{shown}:{port}/"
+
+    def capture_signals(self) -> AbstractContextManager[None]:
+        return nullcontext()
+
+    async def run_beside(self) -> None:
+        said = False
+        while True:
+            try:
+                sock = await asyncio.to_thread(take, self.host, self.port)
+                break
+            except (OSError, ValueError) as error:
+                if not said:
+                    self.server.log(
+                        f"Can't serve the pages at {self.address} yet, will keep trying: {error}"
+                    )
+                said = True
+            await asyncio.sleep(RETRY_SECONDS)
+        with sock:
+            local = self.host in LOCAL
+            self.server.log(f"Pages{'' if local else ' for paired devices'}: {self.address}")
+            if not local:
+                self.tell(there=True)
+            await self.serve(sockets=[sock])
+
+    def tell(self, there: bool) -> None:
+        about = {"pid": os.getpid(), "address": self.address, "there": there}
+        with suppress(OSError):  # Only `t3rig pair` needs it.
+            save_state(page_file(self.server.scheduler.path), about)
+
+
+def _config(app: FastAPI, **more: Any) -> uvicorn.Config:
+    # Nothing here is behind a proxy, so its headers count for nothing.
+    return uvicorn.Config(app, log_level="warning", proxy_headers=False, **more)
 
 
 class _Uvicorn(uvicorn.Server):
-    """Calls `on_exit` on Ctrl-C or SIGTERM, before the server waits for open pages and the poll."""
+    """Calls `on_exit` on Ctrl-C or SIGTERM, before the server waits for open pages and the poll.
+    `network` starts and stops with it."""
 
-    def __init__(self, config: uvicorn.Config, on_exit: Callable[[], None]) -> None:
-        super().__init__(config)
-        self.on_exit = on_exit
+    def __init__(
+        self, app: FastAPI, on_exit: Callable[[], None], network: _Network | None = None
+    ) -> None:
+        super().__init__(_config(app))
+        self.on_exit, self.network = on_exit, network
+        self.beside: asyncio.Task[None] | None = None
 
     def handle_exit(self, sig: int, frame: FrameType | None) -> None:
         self.on_exit()
         super().handle_exit(sig, frame)
+        if self.network:
+            self.network.should_exit, self.network.force_exit = True, self.force_exit
+
+    async def startup(self, sockets: list[socket.socket] | None = None) -> None:
+        await super().startup(sockets)
+        if self.network and self.started:
+            self.beside = asyncio.create_task(self.network.run_beside())
+
+    async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
+        if self.network and self.beside:
+            self.network.should_exit = True
+            if not self.network.started:
+                self.beside.cancel()
+            await asyncio.gather(self.beside, return_exceptions=True)
+        await super().shutdown(sockets)
 
 
 def serve(scheduler: Scheduler, interval: float, host: str, port: int) -> None:
     """Run the scheduler and its page in the foreground until Ctrl-C."""
-    with listen(host, port) as sock:
+    other = network_host(host)
+    with listen(port) as sock:
+        port = sock.getsockname()[1]
         server = BoardServer(scheduler, interval, T3Code())
-        shown = f"[{host}]" if ":" in host else host
-        print(f"Pages: http://{shown}:{port}/", flush=True)
-        if host != HOST:
-            print("Anyone who can reach this address can read the pages; they have no login.")
-        config = uvicorn.Config(create_app(server, host), log_level="warning")
-        _Uvicorn(config, server.stop).run(sockets=[sock])
+        print(f"Pages: http://{HOST}:{port}/", flush=True)
+        app = create_app(server, other)
+        network = _Network(server, app, other, port) if other else None
+        if network and other not in LOCAL:
+            server.network = network.address
+            network.tell(there=False)
+        else:
+            page_file(scheduler.path).unlink(missing_ok=True)
+        _Uvicorn(app, server.stop, network).run(sockets=[sock])

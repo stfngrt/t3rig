@@ -44,6 +44,12 @@ SCHEMA = (
     "CREATE INDEX IF NOT EXISTS steps_by_card ON steps (card)",
     "CREATE INDEX IF NOT EXISTS steps_by_end ON steps (julianday(ended))",
     "CREATE TABLE IF NOT EXISTS papers (day TEXT PRIMARY KEY, paper TEXT NOT NULL)",
+    # See devices.py. The times are in seconds. An id is never used again, so an open page of a
+    # removed device can't pass for a new one.
+    """CREATE TABLE IF NOT EXISTS pairing
+    (id INTEGER PRIMARY KEY, hash TEXT, ends REAL, wrong INTEGER)""",
+    """CREATE TABLE IF NOT EXISTS devices
+    (id INTEGER PRIMARY KEY AUTOINCREMENT, hash TEXT, name TEXT, paired REAL, used REAL)""",
 )
 INSERT_STEP = f"""INSERT INTO steps (identity, {", ".join(STEP)})
     VALUES (?{", ?" * len(STEP)}) ON CONFLICT (identity) DO """
@@ -173,3 +179,17 @@ def single_runner(path: Path) -> Iterator[None]:
         lock.write(f"pid {os.getpid()}")
         lock.flush()
         yield
+
+
+def running(path: Path) -> int | None:
+    """The process that holds the project's lock, if one does."""
+    try:
+        with open(path.with_suffix(".lock")) as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except BlockingIOError:
+                found = lock.read().removeprefix("pid ")
+                return int(found) if found.isdigit() else None
+    except FileNotFoundError:
+        pass
+    return None

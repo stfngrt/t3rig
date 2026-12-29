@@ -32,6 +32,11 @@ the version is 0.x, a minor version can change behaviour.
   "Renew" button. The Settings page always shows its access level and until when it lasts, with the same button.
   Renewing keeps the access level, and a failed renewal keeps the old sign-in. A running t3rig now uses a new
   sign-in at once, also one from `t3rig login`, which no longer saves one that T3 gave no end.
+- **Use the pages from your phone or another computer:** `t3rig run --host <address>` serves them on the network
+  for paired devices, and `t3rig pair` shows a code that pairs one. A paired device can do everything the pages
+  can do on this computer. The Settings page lists the devices and removes them. **If you use `--host` today:** the
+  pages at that address could be read by anyone and now need pairing, `127.0.0.1` is served as well, and an
+  address that isn't there no longer stops the start.
 - **`talks`:** a step can ask the operator questions in rounds, in one thread, answered in T3 or on
   the card. This repository's `spec` step uses it.
 - **`lead`** makes a T3 thread the project's lead. t3rig messages it when a card stops or is done,

@@ -51,10 +51,11 @@ def since_stop(kind: str, comments: list[tuple[int, str]]) -> list[tuple[int, st
     return comments[max(own, default=-1) + 1 :]
 
 
-def unreachable(name: str, then: str, error: Exception) -> HTTPException:
-    """What to tell the person when a service failed: what that means for them, and then the
-    program's own error."""
-    return HTTPException(502, f"{name} can't be reached, or it refused. {then} The error: {error}")
+def failure(name: str | None, then: str, error: Exception) -> HTTPException:
+    """What to tell the person when a service failed, or t3rig itself if there's no `name`: what
+    that means for them, and then the program's own error."""
+    what = f"{name} can't be reached, or it refused" if name else "t3rig itself had a problem"
+    return HTTPException(502, f"{what}. {then} The error: {error}")
 
 
 def moves(server: "BoardServer", guard: Callable[..., None]) -> APIRouter:
@@ -123,7 +124,7 @@ def moves(server: "BoardServer", guard: Callable[..., None]) -> APIRouter:
                 request = scheduler.merge_request(card)
             except TrackerError as error:
                 host = CODE_HOSTS[scheduler.project.code_host.kind].name
-                raise unreachable(host, then, error) from error
+                raise failure(host, then, error) from error
             if request and request.state == "merged":
                 raise HTTPException(409, f"{card.ref} is merged, so it goes live. {nothing}")
         return now["kind"]
@@ -154,8 +155,9 @@ def moves(server: "BoardServer", guard: Callable[..., None]) -> APIRouter:
 
         def failed(error: Exception) -> HTTPException:
             """Before anything was posted: what fails after that is caught where it happens."""
-            name = tracker if isinstance(error, TrackerError) else "T3"
-            return unreachable(name, nothing, error)
+            names = {TrackerError: tracker, T3Error: "T3"}
+            name = next((x for kind, x in names.items() if isinstance(error, kind)), None)
+            return failure(name, nothing, error)
 
         with fresh(card_id, failed) as card:
             kind = waiting(card, key, nothing)
@@ -180,7 +182,7 @@ def moves(server: "BoardServer", guard: Callable[..., None]) -> APIRouter:
                     except TrackerError as error:
                         then = f"This may not have been posted, and {card.ref} wasn't moved.{kept}"
                         then += " Try again: it's never posted twice."
-                        raise unreachable(tracker, then, error) from error
+                        raise failure(tracker, then, error) from error
             ready = scheduler.project.tracker.states["ready"]
             try:
                 scheduler.move(card, "ready")
@@ -188,7 +190,7 @@ def moves(server: "BoardServer", guard: Callable[..., None]) -> APIRouter:
                 posted = f"Your comment is on {card.ref}, but it" if text else card.ref
                 again = "Try again: it isn't posted twice." if text else "Try again."
                 then = f"{posted} couldn't be moved to {ready}.{kept} {again}"
-                raise unreachable(tracker, then, error) from error
+                raise failure(tracker, then, error) from error
         return f"{'Posted' if text else 'Accepted' if accept else 'Done'}: {card.ref} is in {ready}"
 
     @router.post("/api/cards/{card_id}/workflow")

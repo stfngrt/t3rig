@@ -12,7 +12,7 @@ from test_places import ready
 from test_scheduler import runner, speccing  # noqa: F401
 from test_talks import talking, thread, to, turn  # noqa: F401
 
-from t3rig.boards import TrackerError
+from t3rig.boards import BoardConfig, TrackerError
 from t3rig.moves import ACCEPT, MAX_ANSWER, written
 from t3rig.page import BoardServer, create_app, waited
 from t3rig.project import GoLive
@@ -20,6 +20,7 @@ from t3rig.scheduler import HANDOVER, ORIGINAL, QUESTIONS, unmarked
 from t3rig.services.gitlab import without_quick_actions
 from t3rig.snapshot import in_order
 from t3rig.t3 import T3Error
+from t3rig.threads import TaskError
 
 HEADERS = {"X-T3rig": "1"}
 
@@ -262,6 +263,35 @@ def test_t3_that_cant_be_reached_is_named(asked, monkeypatch):
     refused(asked.send("Green"), 502, "T3 can't be reached", "nothing was posted now", "in the box")
 
 
+def test_a_problem_of_t3rigs_own_isnt_blamed_on_a_service(asked, monkeypatch):
+    def broken(*args, **kwargs):
+        raise TaskError("can't use the database /x/tasks.db: database is locked")
+
+    monkeypatch.setattr(asked.rig.history, "read", broken)
+    key = "any"  # The page showed one before the database failed.
+    response = asked.send("Green", key=key)
+    refused(response, 502, "t3rig itself had a problem", "nothing was posted now", "in the box")
+    said = response.json()["detail"]
+    assert said.endswith("The error: can't use the database /x/tasks.db: database is locked")
+    assert "can't be reached" not in said and "Green" not in asked.notes()
+
+
+def test_a_code_host_that_cant_be_reached_is_named(rig, monkeypatch):  # noqa: F811
+    class Broken:
+        def merge_request(self, branch):
+            raise TrackerError("`gh api` exited 1: offline")
+
+    build(rig)
+    pages = Pages(rig)
+    key = pages.card()["stop"]["key"]  # The cards are on GitLab.
+    rig.project = replace(rig.project, code=BoardConfig("github", "owner/code", {}))
+    monkeypatch.setattr(rig, "code", Broken())
+    response = pages.send("Make it green", key=key)
+    refused(response, 502, "GitHub can't be reached", "nothing was posted now", "in the box")
+    assert "GitLab" not in response.json()["detail"]
+    assert "Make it green" not in pages.notes() and pages.state() == "approve"
+
+
 def test_a_comment_that_arrived_after_all_isnt_posted_again(asked, monkeypatch):
     board, text = asked.rig.board, "Done:\n/close\n/label ~Ready  \nThat's all"
     post = board.comment
@@ -409,6 +439,18 @@ def test_a_card_in_approve_points_to_the_button_only_where_it_is(rig, comments):
         assert by_hand in pages.get(path) and below not in pages.get(path)
     pages.server.editable = False
     assert by_hand in pages.get() and below not in pages.get()
+
+
+def test_a_card_whose_merge_request_was_closed_points_to_the_button(rig):  # noqa: F811
+    build(rig)
+    rig.board.requests["issue-1"] = replace(rig.board.requests["issue-1"], state="closed")
+    rig.tick()
+    pages = Pages(rig)
+    pages.server.look_up()
+    closed = "closed without merging: reopen it, or "
+    assert f"{closed}send it back with changes below" in pages.get()
+    assert f"{closed}move the card" in pages.get("/needs")  # No such button there.
+    assert pages.send("Make it green").status_code == 200 and pages.state() == "ready"
 
 
 def test_a_merged_card_isnt_sent_back(rig):  # noqa: F811

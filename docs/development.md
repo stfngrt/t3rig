@@ -16,18 +16,20 @@ merge request. GitHub then runs them again as the independent check, in `.github
 `lint`, `format`, `test` and `docs`. A merge request can't be merged until all four have passed. The
 merge rules on GitHub refer to those names, so change them only together.
 
-**To save time, run the tests in parts at the same time,** from the repository's root, since some tests
-read its files. Together these are all but the browser tests:
+**Agents share one small computer, so take turns.** Start every test run, the browser tests too, with a
+lock that all of them use:
 
 ```sh
-uv run pytest -q tests/test_[a-l]*.py &
-uv run pytest -q tests/test_m*.py &
-uv run pytest -q tests/test_[n-z]*.py &
-wait
+flock /tmp/t3rig-tests.lock nice uv run pytest -q tests/test_settings.py
 ```
 
-Each part prints its own result, in any order, so look for three that passed: `wait` succeeds even if
-one failed.
+- **It waits while another run is going,** which isn't a hang. Give it a long timeout, or run it in the background.
+- **Never run parts of the suite at the same time.** On a busy computer that's slower, and tests that wait for something fail.
+- **While you work, run only the tests that your change concerns.** Run the whole suite and the browser tests once, at
+  the end. After a fix, repeat what failed and what the fix touches: GitHub runs everything again.
+- **Repeat a test many times, or under load, only to find one that fails at random.**
+- **End your try-outs, servers and browsers** when you're done with them, and remove your own files from `/tmp`, which
+  can be kept in memory.
 
 **The browser tests** in `tests/test_browser.py` check the pages' own scripts in a real browser, on
 [try-outs](#trying-t3rig-out). They take a few minutes, so a plain `pytest` leaves them out.

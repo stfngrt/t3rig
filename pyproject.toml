@@ -51,6 +51,7 @@ select = ["E", "F", "I", "UP", "B"]
 testpaths = ["tests"]
 markers = ["browser: the pages' scripts in a real browser, only with `-m browser`"]
 addopts = "-m 'not browser' --strict-markers"
+tmp_path_retention_policy = "failed"  # A run's files can take 100 MB, and /tmp can be memory.
 
 [dependency-groups]
 dev = [

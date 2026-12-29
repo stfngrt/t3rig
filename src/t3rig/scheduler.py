@@ -132,6 +132,27 @@ def because(reasons: list[str]) -> str:
     return " and ".join(FIXES[reason].partition(".")[0] for reason in reasons)
 
 
+def in_the_way(request: MergeRequest) -> list[str]:
+    """Why the builder has to work on a waiting merge request, as keys of `FIXES`."""
+    found = {
+        "conflict": request.conflict,
+        "behind": request.behind and not request.conflict,
+        "pipeline": request.pipeline == "failed",
+    }
+    return [reason for reason, holds in found.items() if holds]
+
+
+def tried(run: dict, request: MergeRequest) -> list[str]:
+    """Those of `in_the_way` that the builder was sent back for already, so that they need a person:
+    a second failed pipeline in a row, or the same reason on the same commit after a fix."""
+    fixed = run.get("fixed", {})  # The commit each reason was last sent back for.
+    return [
+        reason
+        for reason in in_the_way(request)
+        if reason in fixed and (reason == "pipeline" or fixed[reason] == request.sha)
+    ]
+
+
 def by_id(card_id: str) -> tuple[int, str]:
     """To sort cards by their number."""
     return len(card_id), card_id
@@ -1448,24 +1469,13 @@ class Scheduler:
 
     def keep_up(self, card: Card, run: dict, flow: Workflow, request: MergeRequest) -> None:
         """Send a waiting merge request back to the builder if it can't be merged. A running
-        pipeline is no reason. A second failed pipeline in a row, or the same reason on the
-        same commit after a fix, needs a person."""
-        reasons = [
-            reason
-            for reason, holds in (
-                ("conflict", request.conflict),
-                ("behind", request.behind and not request.conflict),
-                ("pipeline", request.pipeline == "failed"),
-            )
-            if holds
-        ]
-        fixed = run.get("fixed", {})  # The commit each reason was last sent back for.
+        pipeline is no reason. One that was `tried` needs a person."""
+        reasons, fixed = in_the_way(request), run.get("fixed", {})
         if request.pipeline == "success" and fixed.pop("pipeline", None):
             self.save()
         if self.paused():
             return  # Before a reason counts as tried.
-        again = [r for r in reasons if r in fixed and (r == "pipeline" or fixed[r] == request.sha)]
-        if again:
+        if again := tried(run, request):
             why = "pipeline" if "pipeline" in again else "again"
             text = f"t3rig: {request.url} can't be merged: {because(again)}."
             self.finish(

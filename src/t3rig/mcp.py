@@ -5,6 +5,7 @@ import hashlib
 import http.client
 import json
 import os
+import re
 import secrets
 import subprocess
 import tempfile
@@ -98,6 +99,11 @@ def login(access: str) -> dict[str, Any]:
     return {key: value for key, value in record.items() if key != "access_token"}
 
 
+def _is_token(text: Any) -> bool:
+    """Whether it can be sent as a token. Python's error for one that can't be sent repeats it."""
+    return type(text) is str and re.fullmatch("[!-~]+", text) is not None
+
+
 def _sign_in(access: str) -> dict[str, Any]:
     """A new credential, not saved yet. Its errors never hold what T3 replied."""
     try:
@@ -166,7 +172,7 @@ def _approve(access: str) -> dict[str, Any]:
         raise T3Error(f"T3 refused the sign-in with HTTP {status}")
     token = json.loads(text)
     lasts = float(token["expires_in"])
-    if not (0 < lasts < LONGEST and token["access_token"] and type(token["access_token"]) is str):
+    if not (0 < lasts < LONGEST and _is_token(token["access_token"])):
         raise ValueError  # It would replace a credential that works with a dead one.
     now = time.time()
     return {
@@ -191,7 +197,7 @@ def _read_credential() -> dict[str, Any]:
             raise _Unusable("The file with the T3 sign-in is readable by others")
         record = json.loads(path.read_text())
         datetime.fromtimestamp(record["expires_at"])
-        if not all(type(record[key]) is str for key in ("origin", "access_token")):
+        if type(record["origin"]) is not str or not _is_token(record["access_token"]):
             raise ValueError
     except FileNotFoundError:
         raise _Unusable("t3rig is not signed in to T3") from None

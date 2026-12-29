@@ -618,6 +618,32 @@ def test_each_change_is_listed_and_goes_back(board):
     assert "Not in git yet (" not in client.get("/settings").text
 
 
+def test_the_reviews_of_a_workflow_that_has_checks_only_here_are_listed_and_go_back(board):
+    client, reviews = page(board), "workflows.plan.reviews"
+    before = {"workflows.plan.steps": ["plan", "implement", "review"], reviews: 0}
+
+    def listed():
+        shown = client.get("/settings/changes").text
+        return {x for x in before if f'data-back="{x}"' in shown}
+
+    change(board, before)
+    assert listed() == before.keys()
+    assert "Now 0. In git: 2" in unescape(client.get("/settings/changes").text)
+    ok(client.post("/api/settings/back", json={"setting": "workflows.plan.steps"}))
+    assert text_of(board) == TASKS and not listed()  # As the number came with the steps.
+
+    change(board, before)
+    ok(client.post("/api/settings/back", json={"setting": reviews}))
+    assert listed() == {"workflows.plan.steps"} and board.project.workflows["plan"].reviews == 2
+
+    # Taking the check out by hand on the page leaves the number, so it's still listed.
+    change(board, {reviews: 0})
+    change(board, {"workflows.plan.steps": ["plan"]})
+    assert listed() == {reviews}
+    ok(client.post("/api/settings/back", json={"setting": reviews}))
+    assert text_of(board) == TASKS and not listed()
+
+
 def test_going_back_is_refused_if_it_would_break_something(board):
     git(board.main, "commit", "-q", "--allow-empty", "-m", "same")
     remove(board, "workflow", "plan")

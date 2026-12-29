@@ -162,6 +162,18 @@ def test_a_name_whose_case_was_changed_on_the_page_doesnt_stop_going_live(ready)
     assert "Review it well." in ready.tasks.read_text()
 
 
+def test_a_number_of_reviews_left_without_checks_stays_and_is_listed(ready):
+    settings.change(
+        ready,
+        {"workflows.plan.steps": ["plan", "implement", "review"], "workflows.plan.reviews": 0},
+    )
+    settings.change(ready, {"workflows.plan.steps": ["plan"]})
+    merged_with(ready, TASKS.replace("Review it.", "Review it well."))
+    is_live(ready)
+    changes = settings.view(replace_scheduler(ready))["changes"]
+    assert [x["name"] for x in changes["fields"]] == ["workflows.plan.reviews"]
+
+
 def test_after_the_pages_role_is_merged_nothing_is_left_over(ready):
     settings.create(ready, "tasks", "ui", ROLE)
     settings.remove(ready, "workflows", "plan")

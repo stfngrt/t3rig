@@ -28,6 +28,7 @@ from t3rig.settings import (
 from t3rig.tasks_file import (
     Entry,
     by_hand,
+    checks_of,
     comparable,
     data,
     edit,
@@ -35,6 +36,7 @@ from t3rig.tasks_file import (
     in_git,
     locked,
     part,
+    place,
     read,
     values,
     write,
@@ -263,9 +265,12 @@ def combine(
 
     def belongs(name: str) -> bool:
         """Whether the merge still has what this setting is of. A workflow has a number of reviews
-        if it has checks, as it may only have with the page's steps."""
-        steps = f"{part(name)}.steps"
-        return name in new or (name.endswith(".reviews") and steps in new and steps in changed)
+        if it has checks, as it may only have with the page's steps, or if the page's has none."""
+        if name not in new or not name.endswith(".reviews"):
+            return name in new
+        flow = place(name)[1]
+        kept = f"{part(name)}.steps" in changed or not checks_of(raw[1], flow)
+        return kept or bool(checks_of(raw[2], flow))
 
     if gone := [name for name in changed if not belongs(name)]:
         was = listed({name: mine[name] for name in gone})

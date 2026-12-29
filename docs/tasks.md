@@ -749,7 +749,8 @@ have it. A card with such a label stops, as with any [label t3rig doesn't know](
 they stay in the file, also when [a merge goes live](#live-settings).
 
 - **What differs from the last commit** says "Not in git yet", with the value in git and "Go back", which writes that one. The page
-  "Not in git yet" lists it all, also new roles and workflows, and removed ones with "Bring back". Without git, or if the file isn't in it, nothing is said.
+  "Not in git yet" lists it all, also new roles and workflows, and removed ones with "Bring back". Going back to steps
+  without a check takes the workflow's review rounds back too. Without git, or if the file isn't in it, nothing is said.
 - **A new one that you remove is gone for good,** so the page asks first.
 - **A change you make in the file by hand** counts at the next start. Until then the page shows the value in use, and
   says that the file has another one, with a button for each: use the file's now, or keep the one in use and write it into the

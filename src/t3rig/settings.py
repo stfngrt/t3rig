@@ -267,8 +267,12 @@ def go_back(
     text, raw = committed(scheduler)
     if name not in (values := tasks_file.values(raw)):
         raise TaskError(f"git's last commit has no {name} in tasks.yaml to go back to")
-    lines = {name: tasks_file.written(raw, name)}
-    save(scheduler, Plan({name: values[name]}, lines, like=text), seen or {}, raises)
+    names, (where, _, key) = [name], name.rpartition(".")
+    # Without checks in git, the number of reviews came with the page's steps, so it goes with them.
+    if key == "steps" and not tasks_file.checks_of(raw, tasks_file.place(name)[1]):
+        names.append(f"{where}.reviews")
+    lines = {x: tasks_file.written(raw, x) for x in names}
+    save(scheduler, Plan({x: values[x] for x in names}, lines, like=text), seen or {}, raises)
 
 
 def committed(scheduler: "Scheduler") -> tuple[str, dict[str, Any]]:
@@ -658,7 +662,9 @@ def view(scheduler: "Scheduler") -> dict[str, Any]:
         "versions": {entry: version(value) for entry, value in entries(raw).items()},
         "only_in_file": [x for x in entries(raw) if x not in ours(project)],
         "faults": {flow: why for (flow, _), why in reversed(project.faults().items())},
-        "changes": differences(git, raw, in_git, on_file) if git is not None and raw else None,
+        "changes": differences(git, raw, in_git, tasks_file.values(raw))
+        if git is not None and raw
+        else None,
         "suggested": {
             f"{field}-{provider}": sorted(
                 {

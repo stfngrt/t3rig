@@ -38,7 +38,9 @@ def load(text, path=OWN):
 @pytest.mark.parametrize("which", TEXTS)
 def test_the_values_are_those_that_loading_gives(which):
     path = EXAMPLE if which == "example" else OWN
-    assert values(yaml.safe_load(TEXTS[which])) == load(TEXTS[which], path)
+    flows = parse_project(TEXTS[which], path.absolute()).workflows
+    reviews = {f"workflows.{name}.reviews": flow.reviews for name, flow in flows.items()}
+    assert values(yaml.safe_load(TEXTS[which])) == load(TEXTS[which], path) | reviews
 
 
 @pytest.mark.parametrize("which", TEXTS)

@@ -29,7 +29,7 @@ from t3rig.boards import (
 )
 from t3rig.limits import goes_on_at
 from t3rig.pause import read_pause
-from t3rig.project import APPROVE, LabelError, Project, Template, Workflow
+from t3rig.project import APPROVE, LOWEST, LabelError, Project, Template, Workflow
 from t3rig.services import CODE_HOSTS, TRACKERS
 from t3rig.state import History, load_state, save_state, state_folder
 from t3rig.t3 import T3Error
@@ -98,10 +98,13 @@ WHY = {  # Why a card is in Needs answer, as the lead is told. Only t3rig's own 
     "labels": "it has more than one workflow label",
     "label": "its workflow label is missing or unknown",
     "long": "a text for its agent is too long for T3",
+    "role": "a role that it needs is gone from tasks.yaml",
     "error": "something went wrong",
 }
 GONE = "no longer available"  # In T3's error about a thread that was deleted.
 SETTINGS = ("provider", "model", "effort", "mode")  # Of a task. A thread keeps the ones it got.
+# What a step that's at work goes on with, also if its role is changed meanwhile.
+STARTED_WITH = ("provider", "returns_to", "talks", "waits", "writes_spec")
 NO_WORKTREE = "lost its worktree"
 NO_FIXER = (
     "No step is left that can fix these findings: every step of the workflow is a check, and none "
@@ -112,6 +115,12 @@ FIXES = {  # Why a waiting merge request goes back to the builder, and what it's
     "conflict": "it has a conflict with the default branch. Resolve it",
     "pipeline": "its pipeline failed. Fix what failed",
 }
+
+
+class GoneError(TaskError):
+    """A role that a card needs is gone from tasks.yaml. `why` is a key of `WHY`."""
+
+    why = "role"
 
 
 class FindingsError(TaskError):
@@ -176,28 +185,25 @@ def unreviewed(project: Project, records: list[dict[str, Any]], choice: str) -> 
     """What the operator should know before they decide about a card's work: that no check has
     looked at it, or which checks looked before the builder's last change. "" if neither holds.
     `records` are all of the card's steps, `choice` is the workflow or task that has just ended."""
-
-    def plans(workflow: str | None) -> bool:
-        """Whether its result is approved before the work begins, such as a spec. One that's gone
-        from `tasks.yaml` counts too, since a note too many is better than a missing one."""
-        kind, _, name = (workflow or "").partition("::")
-        flow = project.workflows.get(name)
-        return kind == "workflow" and (flow is None or flow.then is not None)
-
+    of_choice = [record for record in records if record["workflow"] == choice]
+    choice_plans = planned(project, of_choice[-1] if of_choice else {"workflow": choice})
     stale: dict[str, bool] = {}  # The checks that looked, and whether the work changed since.
     for record in records:
         name, workflow, result = record["task"], record["workflow"], record["result"]
-        if workflow != choice and (plans(workflow) or plans(choice)):
+        if workflow != choice and (planned(project, record) or choice_plans):
             continue
-        if name not in project.tasks:
+        facts = record.get("facts")
+        if name not in project.tasks and (not facts or "check" not in facts):
             continue
-        if project.tasks[name].returns_to:
+        if facts["check"] if facts and "check" in facts else project.tasks[name].returns_to:
             if result in {"done", "changes"}:
                 stale[name] = False
         elif result == "done":
             flow = project.workflows.get((workflow or "").partition("::")[2])
+            steps = facts["steps"] if facts else flow.steps if flow else ()
+            builder = facts["builder"] if facts else flow and flow.steps[project.builder(flow)]
             for check in stale:
-                if not (flow and only_follows(project, flow, name, check)):
+                if not only_follows(steps, builder, name, check):
                     stale[check] = True
     if not stale:
         return "Nobody reviewed this."
@@ -207,12 +213,23 @@ def unreviewed(project: Project, records: list[dict[str, Any]], choice: str) -> 
     return f"Not checked again: the builder changed something after {' and '.join(names)} ran."
 
 
-def only_follows(project: Project, flow: Workflow, name: str, check: str) -> bool:
+def planned(project: Project, record: dict[str, Any]) -> bool:
+    """Whether the result of this step's workflow is approved before the work begins, such as a
+    spec. One that's gone from tasks.yaml counts too, if t3rig didn't keep what it was, since a note
+    too many is better than a missing one."""
+    if facts := record.get("facts"):
+        return facts["follows"] is not None
+    kind, _, name = (record.get("workflow") or "").partition("::")
+    flow = project.workflows.get(name)
+    return kind == "workflow" and (flow is None or flow.then is not None)
+
+
+def only_follows(steps: list[str] | tuple[str, ...], builder: str, name: str, check: str) -> bool:
     """Whether this step always comes after the check and isn't the builder, so that its work was
     never the check's to look at."""
-    if check not in flow.steps or name == flow.steps[project.builder(flow)]:
+    if check not in steps or name == builder:
         return False
-    return name in flow.steps and check not in flow.steps[flow.steps.index(name) :]
+    return name in steps and check not in steps[steps.index(name) :]
 
 
 def in_comment(note: str) -> str:
@@ -327,11 +344,11 @@ def standing(template: Template, agents: str) -> str:
     return "\n\n".join([*([agents] if agents else []), template.instructions, *skills])
 
 
-def closing(template: Template, can_return: bool, branch: str | None, where: str) -> str:
+def closing(template: Template, back: str | None, branch: str | None, where: str) -> str:
     """What the agent may do, where its reply goes and how it ends. See `prompt`."""
     endings = ["T3RIG DONE (task fulfilled)", "T3RIG BLOCKED (explain what is needed)"]
-    if can_return:
-        endings.append(f"T3RIG CHANGES (send it back to {template.returns_to} with your findings)")
+    if back:
+        endings.append(f"T3RIG CHANGES (send it back to {back} with your findings)")
     if template.waits:
         endings.append("T3RIG WAIT #12 #13 (pause until these cards are done; use their real ids)")
     return (
@@ -400,7 +417,7 @@ def news(
         f"{reopening(card, template)} in {folder}. You worked on this before, in this thread. "
         f"{same}. What's new since then is below.{whole}",
         *([told] if told else []),
-        closing(template, False, branch, where),
+        closing(template, None, branch, where),
         *([f"The card's description now:\n{card.title}\n{card.body}"] if changed else []),
         *comments,
     ]
@@ -426,18 +443,19 @@ def prompt(
     template: Template,
     folder: Path,
     comments: list[str],
-    can_return: bool,
+    back: str | None,
     told: str,
     branch: str | None = None,
     where: str = "",
 ) -> str:
-    """The task's prompt. With `branch`, the project's work waits at merge requests, so the agent
-    may commit and push that branch and open its merge request, and nothing more. `where` names
-    the merge request's host if it isn't the board's. `told` is what `standing` gives."""
+    """The task's prompt. `back` is the step it can send the card back to. With `branch`, the
+    project's work waits at merge requests, so the agent may commit and push that branch and open
+    its merge request, and nothing more. `where` names the merge request's host if it isn't the
+    board's. `told` is what `standing` gives."""
     pieces = [
         f"Task {template.name} for {card.ref} in {folder}.",
         told,
-        closing(template, can_return, branch, where),
+        closing(template, back, branch, where),
         f"{card.url}\n{card.title}\n{card.body}",
         *comments,
     ]
@@ -526,6 +544,7 @@ class Scheduler:
         self.runs: dict[str, dict] = state.get("runs", {})
         self.history = History(path)
         self.cards: dict[str, Card] = {}  # As of the last poll, plus our own moves since.
+        self.polled = False  # Whether the board has been read since t3rig started.
         self.asking: set[str] = set(state.get("asking", []))  # Their thread waits for a person.
         # Conversations whose agent worked on an answer from T3 at the last poll. See `working`.
         self.busy: set[str] = set()
@@ -624,9 +643,82 @@ class Scheduler:
         """Which host the merge requests are on, for a text, if it isn't the board's."""
         return f" on {self.project.code_host.address}" if self.project.apart else ""
 
+    def flow(self, run: dict) -> Workflow:
+        """The run's workflow as it was when the card started, with how often its checks may look
+        now. For a run from a t3rig that didn't keep it, what's missing is as it is now."""
+        now = None
+        with suppress(TaskError):
+            now = self.project.select(frozenset({run["choice"]}))[1]
+        steps, reviews = tuple(run["steps"]), now.reviews if now else run.get("reviews")
+        if "returns" in run:
+            pinned = {"returns": run["returns"], "waits": run.get("waits")}
+            return Workflow(steps, reviews, run["follows"], **pinned)
+        if now is None:
+            raise TaskError(f"{run['choice']} is gone from tasks.yaml")
+        return replace(now, steps=steps)
+
+    def plan(self, flow: Workflow) -> dict[str, Any]:
+        """What a run keeps of its workflow, besides the steps."""
+        tasks = self.project.tasks
+        returns = {step: tasks[step].returns_to for step in flow.steps if step in tasks}
+        waits = self.project.waiting(flow)
+        return {"follows": flow.then, "reviews": flow.reviews, "returns": returns, "waits": waits}
+
+    def followed(self, card: Card, run: dict) -> Workflow:
+        """The workflow of a card at work: see `flow`. An error if the card was given another."""
+        tags = [x for x in card.labels if x.startswith(("workflow::", "task::"))]
+        same = tags == [run["choice"]] or not tags and run.get("untagged")
+        if not same and self.project.select(card.labels)[0] != run["choice"]:
+            raise TaskError("the card was given another workflow or task during execution")
+        if str(self.project.cwd) != run["cwd"]:
+            raise TaskError("the project's folder changed during execution")
+        flow = self.flow(run)
+        if "returns" not in run or run["reviews"] != flow.reviews:
+            run.update(self.plan(flow) if "returns" not in run else {"reviews": flow.reviews})
+            self.save()
+        return flow
+
+    def place_from(self, run: dict) -> int | None:
+        """`Project.place_from` for a run. None too if its workflow is gone."""
+        try:
+            return self.project.place_from(self.flow(run))
+        except TaskError:
+            return None
+
+    def role(self, run: dict) -> Template:
+        """What the run's step does. While it's at work, that's what it was started with."""
+        name = run["steps"][run["step"]]
+        task = self.project.tasks.get(name)
+        if "role" in run and "thread" in run:
+            task = task or Template(name, "", None, None, LOWEST, "", ())
+            return replace(task, **run["role"])
+        if task is None:
+            raise GoneError(
+                f"the role {name} is gone from tasks.yaml, and this card needs it. Bring it back, "
+                "or give the card another workflow"
+            )
+        return task
+
+    def facts(self, run: dict) -> dict[str, Any] | None:
+        """What the history keeps of a step beside its result, for later, when tasks.yaml may have
+        changed. None if the workflow is gone and t3rig hadn't kept it."""
+        try:
+            flow = self.flow(run)
+        except TaskError:
+            return None
+        found = {
+            "follows": flow.then,
+            "steps": list(flow.steps),
+            "builder": flow.steps[self.project.builder(flow)],
+        }
+        if "live" not in run and run["step"] < len(flow.steps):
+            with suppress(TaskError):
+                found["check"] = bool(self.role(run).returns_to)
+        return found
+
     def was_built(self, run: dict) -> bool:
         """Whether the run's builder has started, so that its card has a place to keep."""
-        step = self.project.place_from(run["choice"])
+        step = self.place_from(run)
         if step is None:
             return False
         waits = run["step"] == step and "thread" not in run
@@ -638,7 +730,7 @@ class Scheduler:
             card_id not in self.places
             and "thread" not in run
             and run["state"] != "blocked"
-            and run["step"] == self.project.place_from(run["choice"])
+            and run["step"] == self.place_from(run)
         )
 
     def record(self, card_id: str, run: dict, result: str, text: str = "") -> None:
@@ -661,6 +753,7 @@ class Scheduler:
                 "text": text[:MAX_REPLY],
                 "thread": run.get("thread"),
                 "link": run.get("link"),
+                "facts": self.facts(run),
             }
         )
 
@@ -692,7 +785,7 @@ class Scheduler:
                     raise T3Error(f"waiting for {tid} to stop")
             if not detail.get("archived"):
                 self.t3.settle(tid)
-            for key in ("thread", "link", "started", "before"):
+            for key in ("thread", "link", "started", "before", "role"):
                 run.pop(key, None)
             self.save()
 
@@ -725,7 +818,8 @@ class Scheduler:
             self.board.update(card, body=body)
             card = self.cards[card.id] = replace(card, body=body)
             for step, last in run.get("threads", {}).items():
-                if last and self.project.tasks[run["steps"][int(step)]].writes_spec:
+                task = self.project.tasks.get(run["steps"][int(step)])
+                if last and task and task.writes_spec:
                     last["about"] = digest(card)  # It wrote that itself.
             del run["spec"]
             self.save()
@@ -1100,8 +1194,7 @@ class Scheduler:
     def start(self, card: Card, run: dict) -> None:
         """Start the run's step: in its last thread if the card came back to it, with only what's
         new, or else in a new one. While t3rig is paused, `check` does it later."""
-        flow = self.project.select(card.labels)[1]
-        template = self.project.tasks[flow.steps[run["step"]]]
+        flow, template = self.flow(run), self.role(run)
         if "sending" in run:
             if self.arrived(run["sending"], reopening(card, template)):
                 sending = run.pop("sending")
@@ -1176,8 +1269,9 @@ class Scheduler:
                 changed = last["about"] != digest(card)
                 new = told if last["told"] != fingerprint(told) else ""
                 return news(card, template, folder, texts, changed, pushes, self.where, new)
-            can_return = template.returns_to in flow.steps[: run["step"]]
-            return prompt(card, template, folder, texts, can_return, told, pushes, self.where)
+            step = self.project.back_from(flow, run["step"], template.returns_to)
+            back = None if step is None else flow.steps[step]
+            return prompt(card, template, folder, texts, back, told, pushes, self.where)
 
         ready = self.project.tracker.states["ready"]
         try:
@@ -1206,6 +1300,7 @@ class Scheduler:
             "link": thread.get("link"),
             "folder": str(thread["folder"]),
             "started": now(),
+            "role": {name: getattr(template, name) for name in STARTED_WITH},
         }
         if last:
             before = self.turns(last["thread"])
@@ -1221,7 +1316,7 @@ class Scheduler:
                 sent["last"] = kept  # Only once it has arrived: until then, the comments are new.
             else:
                 run.setdefault("threads", {})[key] = kept
-        if run["step"] == self.project.place_from(run["choice"]):
+        if run["step"] == self.place_from(run):
             self.places[card.id] = False
         if last:
             # Not the run's thread until it has the message. Until then it shows only old turns, and
@@ -1327,7 +1422,7 @@ class Scheduler:
             return  # Written without what was sent since: comments, or that a limit is over.
         text = (message.get("text") or "").strip() if message.get("role") == "assistant" else ""
         outcome = text.splitlines()[-1] if text and thread.get("status") == "completed" else ""
-        claude = self.project.tasks[flow.steps[run["step"]]].provider == "claude-code"
+        claude = self.role(run).provider == "claude-code"
         if claude and turn and thread.get("status") == "failed":
             ended = thread.get("updatedAt")  # t3rig may have been off since.
             if at := goes_on_at(text, datetime.fromisoformat(ended) if ended else self.clock()):
@@ -1584,7 +1679,7 @@ class Scheduler:
 
     def carry_on(self, card: Card, run: dict, flow: Workflow) -> None:
         """Back to the step's own column, while the agent works on an answer."""
-        run.update(target=self.project.column(flow.steps[run["step"]]), talking=True)
+        run.update(target=self.project.column(flow, flow.steps[run["step"]]), talking=True)
         self.save()
         self.publish(card, run)
 
@@ -1682,7 +1777,8 @@ class Scheduler:
     ) -> None:
         """Move the card on from a finished step, by the last line of its reply."""
         step = run["step"]
-        template = self.project.tasks[flow.steps[step]]
+        template = self.role(run)
+        returns = self.project.back_from(flow, step, template.returns_to)
         summary = f"t3rig · {template.name} · round {run['round']}\n\n{text[:MAX_REPLY]}"
         summary = unmarked(summary)  # Only t3rig says what's settled.
         if outcome == "T3RIG DONE":
@@ -1699,11 +1795,10 @@ class Scheduler:
             self.looked(run, step, template)
             run["step"] += 1
             self.pass_by(run, flow)
-        elif outcome == "T3RIG CHANGES" and template.returns_to in flow.steps[:step]:
+        elif outcome == "T3RIG CHANGES" and returns is not None:
             self.record(card.id, run, "changes", text)
             self.looked(run, step, template)
-            back = max(i for i in range(step) if flow.steps[i] == template.returns_to)
-            back = self.fixer(run, flow, back)
+            back = self.fixer(run, flow, returns)
             if back is None:
                 self.finish(card, run, "blocked", f"{summary}\n\n{NO_FIXER}", "findings")
                 return
@@ -1763,7 +1858,7 @@ class Scheduler:
     def onward(self, card: Card, run: dict, flow: Workflow, summary: str) -> None:
         """On to the step `run` now points at, to Done, or to the operator's approval."""
         over = run["step"] >= len(flow.steps)
-        target = "done" if over else self.project.column(flow.steps[run["step"]])
+        target = "done" if over else self.project.column(flow, flow.steps[run["step"]])
         why = None
         if over and not flow.then and self.project.merge_requests:
             run["passed"] = summary  # Kept, so a failed request to the tracker is tried again.
@@ -1905,7 +2000,7 @@ class Scheduler:
             run["checked"] = []
         self.go_back(run, step)
         task = flow.steps[step]
-        self.finish(card, run, self.project.column(task), f"t3rig: {said}. Back to {task}.")
+        self.finish(card, run, self.project.column(flow, task), f"t3rig: {said}. Back to {task}.")
         self.start(self.cards[card.id], run)
 
     def go_live(self) -> None:
@@ -2049,13 +2144,7 @@ class Scheduler:
         if "live" in run:
             return  # See `go_live`. Its workflow is over, so a changed one doesn't matter.
         try:
-            choice, flow = self.project.select(card.labels)
-            if (
-                choice != run["choice"]
-                or list(flow.steps) != run["steps"]
-                or str(self.project.cwd) != run["cwd"]
-            ):
-                raise TaskError("workflow or checkout changed during execution")
+            flow = self.followed(card, run)
             if run["state"] == APPROVE:
                 self.waiting(card, run, flow)
                 return
@@ -2065,7 +2154,7 @@ class Scheduler:
             if children := [str(n) for n in run.get("children", [])]:
                 if any(n not in self.cards and n not in self.closed for n in children):
                     raise TaskError("a child issue is missing or closed, check dependencies")
-                builds = self.project.place_from(choice) is not None
+                builds = self.place_from(run) is not None
                 if self.paused() or self.full(builds=builds) or not self.children_done(run):
                     return
                 del run["children"]
@@ -2123,11 +2212,13 @@ class Scheduler:
             "round": 1,
             "cwd": str(self.project.cwd),
             "state": "ready",
+            "untagged": choice not in card.labels,
+            **self.plan(flow),
         }
         self.pass_by(run, flow)
-        run["target"] = self.project.column(flow.steps[run["step"]])
+        run["target"] = self.project.column(flow, flow.steps[run["step"]])
         self.runs[card.id] = run
-        if self.project.place_from(choice) is None:  # Built before, but not with this workflow.
+        if self.place_from(run) is None:  # Built before, but not with this workflow.
             self.places.pop(card.id, None)
         self.save()
         self.publish(card, run)
@@ -2148,6 +2239,7 @@ class Scheduler:
 
     def work(self) -> None:
         self.cards = {card.id: card for card in self.board.cards()}
+        self.polled = True
         known = set(self.runs)
         errors: list[Exception] = []
 
@@ -2221,7 +2313,7 @@ class Scheduler:
     def builds(self, card: Card) -> bool:
         """Whether the card's workflow builds something to merge, so that it needs a place."""
         try:
-            return self.project.place_from(self.project.select(card.labels)[0]) is not None
+            return self.project.place_from(self.project.select(card.labels)[1]) is not None
         except LabelError:
             return False
 

@@ -1,0 +1,32 @@
+{% macro cards(number) %}{{ number }} open card{{ "" if number == 1 else "s" }}{% endmacro %}
+
+{% macro look(label) %}
+<div class="look">
+  <label>Colour <input type="color" name="color" value="{{ label.color }}"></label>
+  <label>Description <input name="description" value="{{ label.description }}" maxlength="255"></label>
+  <button>Save</button> <output role="status"></output>
+</div>
+{% endmacro %}
+
+{% if error %}<p class="error" data-fresh="error">The labels can't be read from {{ tracker }}: {{ error }}</p>{% endif %}
+{% for row in rows %}
+<form class="tag" data-tag="{{ row.label.name if row.label else row.tag }}" data-fresh="{{ row.tag }}" autocomplete="off">
+  <h2>{% if row.label %}<i style="background: {{ row.label.color }}"></i>{% endif %} {{ row.tag }}</h2>
+  <p class="fact">{% if row.kind == "tasks" %}Only the role <a href="/settings/role?name={{ row.name|urlencode }}">{{ row.name }}</a>{% else %}<a href="/settings/workflow?name={{ row.name|urlencode }}">{{ row.does }}</a>{% endif %} · {{ cards(row.cards) }}</p>
+  {% if row.label %}{{ look(row.label) }}
+  {% elif not error %}
+  <p class="note">Missing in {{ tracker }} <button type="button" data-create-tag="{{ row.tag }}" aria-label="Create {{ row.tag }}">Create</button> <output role="status">{{ row.problem }}</output></p>
+  {% endif %}
+</form>
+{% endfor %}
+{% if unused %}
+<h2 class="part">Not used any more</h2>
+<p class="hint">No role or workflow has this name now. A card with one of these stops, because its label is unknown. You can delete them in {{ tracker }}.</p>
+{% for row in unused %}
+<form class="tag" data-tag="{{ row.label.name }}" data-fresh="{{ row.label.name }}" autocomplete="off">
+  <h2><i style="background: {{ row.label.color }}"></i> {{ row.label.name }}</h2>
+  <p class="fact">{{ cards(row.cards) }}</p>
+  {{ look(row.label) }}
+</form>
+{% endfor %}
+{% endif %}

@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block title %}{{ role or "New role" }}{% endblock %}
+{% import "_settings.html" as ui with context %}
+{% block head %}<script src="/static/settings.js" defer></script>{% endblock %}
+
+{% macro at(key) %}{{ "tasks." ~ role ~ "." if role }}{{ key }}{% endmacro %}
+
+{% macro flag(key) %}
+{% set yes, no, more = flags[key] %}
+{% set usual = key == "comments" %}
+<div class="{{ ui.marked(at(key)) }}">
+  <label>{{ labels[key] }}
+    <select {{ ui.named(at(key)) }} data-type="flag">
+      {% for value, word, hint in ((true, "yes", yes), (false, "no", no)) %}
+      <option value="{{ value|tojson }}" data-hint="{{ hint }}"{% if value != usual %} data-more="{{ more }}"{% endif %}{% if shown[key] == value %} selected{% endif %}>{{ word }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <p class="hint" data-says></p>
+  {{ ui.notes(at(key)) }}
+</div>
+{% endmacro %}
+
+{% block main %}
+<div class="settings entry-page">
+{{ ui.entry_top("tasks", "role", role, copy) }}
+{{ ui.problems() }}
+{{ ui.suggestions() }}
+{% if role %}
+<div data-fresh="about">
+  <p class="fact">{% if ("tasks", role) in new %}Not in git yet. {% endif %}Used in: {{ used_in|join(", ") or "no workflow" }}</p>
+  {{ ui.missing_tag("task::" ~ role) }}
+</div>
+{% endif %}
+<form {% if role %}data-settings data-fresh="role"{% else %}data-new="role" data-copy="{{ copy }}"{% endif %} autocomplete="off">
+  {% if not role %}{{ ui.name_field("role") }}{% endif %}
+  <div class="{{ ui.marked(at('instructions')) }}">
+    <label class="tall">Instructions
+      <textarea {{ ui.named(at("instructions")) }} rows="8" required spellcheck="false">
+{{ shown.instructions or "" }}</textarea></label>
+    <p class="hint">What this role is told, before the card's text.</p>
+    {{ ui.notes(at("instructions")) }}
+  </div>
+  <div class="{{ ui.marked(at('provider')) }}">
+    <label>Provider
+      <select {{ ui.named(at("provider")) }} data-lists>
+        {% for value, (word, hint) in providers.items() %}<option value="{{ value }}" data-hint="{{ hint }}"{% if value == shown.provider %} selected{% endif %}>{{ word }}</option>{% endfor %}
+      </select>
+    </label>
+    <p class="hint" data-says></p>
+    {{ ui.notes(at("provider")) }}
+  </div>
+  {{ ui.text(at("model"), "Model", shown.model, "model-" ~ shown.provider, hint="Empty: T3's default.") }}
+  {{ ui.text(at("effort"), "Effort", shown.effort, "effort-" ~ shown.provider, hint="How long it thinks. Needs a model.") }}
+  <div class="{{ ui.marked(at('mode')) }}">
+    <label>May do
+      <select {{ ui.named(at("mode")) }}>
+        {% for value, (hint, question) in modes.items() %}<option value="{{ value }}" data-hint="{{ hint }}"{% if question %} data-ask="{{ question }}"{% if not raises %} disabled{% endif %}{% endif %}{% if value == shown.mode %} selected{% endif %}>{{ value }}</option>{% endfor %}
+      </select>
+    </label>
+    <p class="hint" data-says></p>
+    {% if not raises %}<p class="hint">Only the computer t3rig runs on can allow a role more.</p>{% endif %}
+    {{ ui.notes(at("mode")) }}
+  </div>
+  <details class="rare">
+    <summary>More: <span data-summary></span></summary>
+    <div class="{{ ui.marked(at('returns_to')) }}">
+      <label>{{ labels.returns_to }}
+        <select {{ ui.named(at("returns_to")) }}>
+          <option value="" data-hint="It isn't a check: the card goes on when it's done.">nobody</option>
+          {% for name in tasks if name != role %}<option value="{{ name }}" data-hint="It's a check: it can send the card back to {{ name }}, which must be an earlier step." data-more="sends work back to {{ name }}"{% if name == shown.returns_to %} selected{% endif %}>{{ name }}</option>{% endfor %}
+        </select>
+      </label>
+      <p class="hint" data-says></p>
+      {{ ui.notes(at("returns_to"), "nobody") }}
+    </div>
+    {% for key in flags %}{{ flag(key) }}{% endfor %}
+    <div class="setting">
+      <p>Skills: {% for skill in skills %}<code>{{ skill }}</code>{% if not loop.last %}, {% endif %}{% else %}none{% endfor %}</p>
+      <p class="hint">Files with more instructions. They can only be changed in tasks.yaml.</p>
+    </div>
+  </details>
+  {{ ui.save("Save" if role else "Create") }}
+</form>
+</div>
+{% endblock %}

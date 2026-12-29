@@ -29,7 +29,7 @@ from fastapi.responses import HTMLResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from jinja2 import Environment, PackageLoader
 
-from t3rig import done, finished, merges, paper, questions, settings
+from t3rig import done, finished, merges, paper, questions
 from t3rig.boards import card_ref
 from t3rig.devices import Devices
 from t3rig.guard import HOST, LOCAL, Guard, cookie_name
@@ -39,6 +39,8 @@ from t3rig.moves import moves
 from t3rig.pause import pause, read_pause, resume, when
 from t3rig.scheduler import LOOK_SECONDS, QUESTIONS, Scheduler, now, unmarked
 from t3rig.services import CODE_HOSTS
+from t3rig.settings import shown as brief
+from t3rig.settings_pages import pages
 from t3rig.snapshot import (
     about_sign_in,
     held,
@@ -161,10 +163,12 @@ class BoardServer:
         self.templates.filters["in_line"] = in_line
         self.templates.filters["unmarked"] = unmarked
         self.templates.filters["many"] = many
+        self.templates.filters["brief"] = brief
         self.templates.globals["login"] = LOGIN
         self.templates.globals["address"] = address
         code = scheduler.configured.code_host
         self.templates.globals["host"] = CODE_HOSTS[code.kind].name if code else ""
+        self.tag_problems: dict[str, str] = {}  # Why a tag couldn't be created, by its name.
         self.closing = False
         # What's under way, with how long a stop waits for it, and a request's address here.
         self.work: dict[object, tuple[str, float, tuple[str, int] | None]] = {}
@@ -552,11 +556,6 @@ class BoardServer:
             comments=said, error=error, last_round=asked[-1] if asked else None, url=card.url
         )
 
-    def settings(self) -> str:
-        view = settings.view(self.scheduler)
-        shown = {"devices": self.devices.listed(), "network": self.network}
-        return self.page("settings", **view, **shown, sign_in=read_sign_in())
-
     def archive(self, q: str) -> str:
         path = self.scheduler.path
         found = paper.search(path, q) if q else paper.editions(path)
@@ -702,10 +701,6 @@ def create_app(server: BoardServer, host: str | None = None) -> FastAPI:
     def archive(q: str = "") -> str:
         return server.archive(q.strip())
 
-    @app.get("/settings", response_class=HTMLResponse)
-    def settings_page() -> str:
-        return server.settings()
-
     @app.post("/api/paper", status_code=202)
     def write_paper() -> dict[str, bool]:
         return {"started": server.start_paper()}
@@ -736,28 +731,6 @@ def create_app(server: BoardServer, host: str | None = None) -> FastAPI:
         except T3Error as error:
             raise HTTPException(502, str(error)) from error
 
-    def set_up(action: Callable[..., None], *what: Any) -> dict[str, bool]:
-        """Change the settings. Takes no lock that a poll holds, so it works at once, or within
-        seconds while the main folder is being updated."""
-        try:
-            with server.changing("saving the settings"):
-                action(server.scheduler, *what)
-        except TaskError as error:
-            raise HTTPException(400, str(error)) from error
-        server.poll_soon()
-        return {"saved": True}
-
-    Changes = Annotated[dict[str, Any], Body()]
-    Seen = Annotated[dict[str, Any] | None, Body()]  # The values in tasks.yaml that a page showed.
-
-    @app.post("/api/settings")
-    def change_settings(changes: Changes, seen: Seen = None) -> dict[str, bool]:
-        return set_up(settings.change, changes, seen)
-
-    @app.post("/api/settings/back")
-    def go_back(setting: Annotated[str, Body()], seen: Seen = None) -> dict[str, bool]:
-        return set_up(settings.go_back, setting, seen)
-
     @app.post("/api/devices/remove")
     def remove_device(id: Annotated[int, Body(embed=True)]) -> dict[str, bool]:
         server.devices.remove(id)
@@ -765,6 +738,7 @@ def create_app(server: BoardServer, host: str | None = None) -> FastAPI:
         return {"removed": True}
 
     app.include_router(moves(server))
+    app.include_router(pages(server))
 
     @app.get("/fragments/{name}", response_class=HTMLResponse)
     def fragment(name: str) -> str:

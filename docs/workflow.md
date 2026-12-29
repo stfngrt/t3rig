@@ -259,8 +259,8 @@ card moves between its steps, or someone pauses or resumes t3rig.
   choices, and apart from them those the lead has or answered. "Needs you" also lists all the lead's answers of the last 7 days.
 - The board page shows failed polls from the first one, and their error. "Needs you" and the paper
   don't.
-- "Settings" shows and changes the settings that vary from day to day: the number of places, models and
-  efforts, review rounds and the lead's wake-ups. {doc}`tasks` has [the details](tasks.md#settings).
+- "Settings" shows and changes the {term}`roles <role>`, the workflows and their {term}`tags <tag>`, the number of places and
+  the lead's wake-ups. {doc}`tasks` has [the details](tasks.md#settings).
 - Every page says when t3rig is paused, since when, and which agents are still at work.
 
 **To answer questions in a conversation**, do one of these:
@@ -365,5 +365,5 @@ counts as the operator's. Without a lead, all of it is the operator's.
 | Renew the T3 sign-in, every 30 days | Operator | The pages Needs you, from three days before it ends, and Settings: "Renew". Or terminal: `t3rig login --access <level>` | No step can start or finish, though a conversation can go on. The pages and t3rig's own output say so, and after 10 minutes of failed polls the lead is told |
 | Resume after a pause | Operator; the lead when told to | Any of t3rig's pages, or terminal: `t3rig resume` | Nothing new starts. Merges still go live |
 | Pair a phone or another computer, or remove it | Operator | Terminal: `t3rig pair`, then the code on the device. To remove it: the page Settings | The pages work only on the computer t3rig runs on |
-| Change an everyday setting | Operator; the lead when told to | The page Settings | It stays as it is |
+| Change a setting, a role, a workflow or a tag | Operator; the lead when told to | The page Settings | It stays as it is |
 | Keep `t3rig run` running | Operator | Terminal | Nothing moves, the pages are down, and no message is sent |

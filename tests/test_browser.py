@@ -9,6 +9,8 @@ from playwright.sync_api import Error, expect, sync_playwright
 from test_finished import many
 from test_tryout import go, press  # noqa: F401
 
+from t3rig.project import load_project
+
 pytestmark = pytest.mark.browser  # Left out of a plain `pytest`: they take about a minute.
 ROUND = """It's about the fence.
 
@@ -621,6 +623,12 @@ def test_a_paired_phone_does_what_the_page_here_does(go, away, phone):  # noqa: 
         "/needs",
         "/cards/1",
         "/settings",
+        "/settings/role?name=implement",
+        "/settings/role/new",
+        "/settings/workflow?name=careful",
+        "/settings/workflow/new",
+        "/settings/changes",
+        "/settings/tags",
         "/merge-requests",
         "/done",
         "/archive",
@@ -660,13 +668,17 @@ def test_zero_reviews_are_saved_and_the_card_goes_to_approve_without_one(go, run
     address = run()
     page.goto(f"{address}/settings")
     form = page.locator("form", has_text="Review rounds")
-    expect(form).to_contain_text("small No checks")
-    form.get_by_label("change", exact=True).fill("0")
+    change, careful = (
+        form.get_by_role("region", name=f"Workflow {name}").get_by_label("Review rounds")
+        for name in ("change", "careful")
+    )
+    expect(form.get_by_role("region", name="Workflow small")).to_contain_text("No checks")
+    change.fill("0")
     form.get_by_role("button", name="Save").click()
     expect(form.get_by_text("Not in git yet.")).to_be_visible()
     page.reload()
-    expect(form.get_by_label("change", exact=True)).to_have_value("0")
-    expect(form.get_by_label("careful", exact=True)).to_have_value("1")
+    expect(change).to_have_value("0")
+    expect(careful).to_have_value("1")
 
     go("add", "one", "1", "--title", "Say hello", "--label", "workflow::change")
     go("wait", "one", "1", "ready-check")
@@ -729,3 +741,200 @@ def test_a_setting_is_saved_in_tasks_yaml_survives_a_merge_and_goes_back(go, run
     expect(cards.get_by_label("Cards worked on at once")).to_have_value("1")
     expect(page.get_by_text("Not in git yet")).to_have_count(0)
     assert tasks.read_text() == merged
+
+
+LONG = "\n".join(f"{n}. Look at \"it\": {{{{ x }}}} #{n}\t'end'" for n in range(1, 201))
+
+
+def drag(page, start, end):
+    """Drag with a mouse, or on a phone with a finger, from the middle of one element to another."""
+    from_, to = (
+        (box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        for box in (start.bounding_box(), end.bounding_box())
+    )
+    points = [(from_[0], from_[1] + (to[1] - from_[1]) * n / 8) for n in range(1, 9)]
+    points.append((from_[0], to[1] + (5 if to[1] > from_[1] else -5)))  # Past its middle.
+    if not page.evaluate("navigator.maxTouchPoints"):
+        page.mouse.move(*from_)
+        page.mouse.down()
+        for point in points:
+            page.mouse.move(*point)
+        page.mouse.up()
+        return
+    session = page.context.new_cdp_session(page)
+
+    def touch(kind, *points):
+        points = [{"x": x, "y": y} for x, y in points]
+        session.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": points})
+
+    touch("touchStart", from_)
+    for point in points:
+        touch("touchMove", point)
+    touch("touchEnd")
+
+
+@pytest.mark.parametrize("way", ["mouse", "touch", "keyboard"])
+def test_a_role_and_a_workflow_with_it_are_made_ordered_and_undone(  # noqa: PLR0915
+    go,  # noqa: F811
+    run,
+    page,
+    phone,
+    tmp_path,
+    way,
+):
+    address, tasks = run(), tmp_path / "one" / "app" / "tasks.yaml"
+    before = tasks.read_bytes()
+    page = phone if way == "touch" else page
+    page.on("dialog", lambda dialog: dialog.accept())
+
+    def press(button):
+        if way == "touch":
+            button.tap()
+        elif way == "keyboard":
+            button.press("Enter")
+        else:
+            button.click()
+
+    page.goto(f"{address}/settings")
+    press(page.get_by_role("link", name="+ New role"))
+    page.get_by_label("Name").fill("polish")
+    page.get_by_label("Instructions").fill(LONG)
+    page.get_by_label("Provider").select_option("Codex")
+    press(page.get_by_text("More:"))
+    page.get_by_label("Sends work back to").select_option("implement")
+    assert fits(page)
+    press(page.get_by_role("button", name="Create"))
+    expect(page.get_by_role("heading", name="polish")).to_be_visible()
+    expect(page.get_by_text("Not in git yet. Used in: no workflow")).to_be_visible()
+    expect(page.get_by_label("Instructions")).to_have_value(LONG)
+    assert load_project(tasks).tasks["polish"].instructions.rstrip("\n") == LONG
+    assert "task::polish" in go("labels", "one")
+
+    press(page.get_by_role("link", name="< Settings"))
+    press(page.get_by_role("link", name="+ New workflow"))
+    page.get_by_label("Name").fill("shiny")
+    for role in ("polish", "ready-check", "implement"):
+        page.get_by_label("Role for a new step").select_option(role)
+        press(page.get_by_role("button", name="+ Add a step"))
+    steps = page.locator(".steps li")
+    expect(steps).to_contain_text(["polish", "ready-check", "implement"])
+    expect(steps.first).to_contain_text("implement isn't an earlier step")
+    press(page.get_by_role("button", name="Create"))
+    expect(page.locator(".wrong")).to_contain_text("polish")  # Beside the steps.
+    expect(steps).to_have_count(3)  # Nothing is lost.
+
+    if way == "keyboard":
+        page.get_by_role("button", name="Move step 1, polish, down").press("Enter")
+        focused = page.locator(":focus")
+        expect(focused).to_have_accessible_name("Move step 2, polish, down")
+        expect(page.locator("[data-moved]")).to_have_text("polish is now step 2 of 3")
+        page.keyboard.press("Enter")
+        expect(focused).to_have_accessible_name("Move step 3, polish, up")
+    else:
+        drag(page, steps.first.locator(".handle"), steps.nth(2).locator(".handle"))
+    expect(steps).to_contain_text(["ready-check", "implement", "polish"])
+    expect(steps.nth(2)).to_contain_text("check, back to 2")
+    expect(page.get_by_label("The workflow")).to_contain_text(
+        "ready-check → implement → polish* · 1 review round"
+    )
+    assert fits(page)
+    press(page.get_by_role("button", name="Create"))
+    expect(page.get_by_role("heading", name="shiny")).to_be_visible()
+    assert load_project(tasks).workflows["shiny"].steps == ("ready-check", "implement", "polish")
+    assert "workflow::shiny" in go("labels", "one")
+
+    expect(page.get_by_text("Each check looks once.")).to_be_visible()
+
+    # Changed again, and then both are taken back.
+    press(page.get_by_role("button", name="Take step 1, ready-check, out"))
+    expect(page.get_by_text("Not saved yet")).to_be_visible()
+    press(page.get_by_role("button", name="Save"))
+    expect(page.get_by_text("Saved", exact=True)).to_be_visible()
+    assert load_project(tasks).workflows["shiny"].steps == ("implement", "polish")
+    page.goto(f"{address}/settings/role?name=polish")
+    press(page.get_by_role("button", name="Remove"))
+    expect(page.locator(".actions .error")).to_contain_text("shiny")
+    page.goto(f"{address}/settings/changes")
+    press(page.get_by_role("button", name="Go back: remove shiny"))
+    expect(page.get_by_text("shiny")).to_have_count(0)
+    press(page.get_by_role("button", name="Go back: remove polish"))
+    expect(page.get_by_text("tasks.yaml says the same as the last commit")).to_be_visible()
+    assert tasks.read_bytes() == before
+
+
+def test_nothing_typed_is_lost_when_a_save_is_refused_or_another_part_is_saved(
+    go,  # noqa: F811
+    run,
+    page,
+    tmp_path,
+):
+    address, tasks = run(), tmp_path / "one" / "app" / "tasks.yaml"
+    page.goto(f"{address}/settings")
+    cards = page.locator("form", has_text="Cards worked on")
+    roles = page.get_by_role("region", name="Role implement")
+    at_once = cards.get_by_label("Cards worked on at once")
+
+    # An error stands beside its field, and typing goes on from there.
+    roles.get_by_label("Effort").fill("high")
+    page.locator("form", has_text="New role").get_by_role("button", name="Save").click()
+    wrong = roles.locator(".setting", has_text="Effort").locator(".error")
+    expect(wrong).to_contain_text("model")
+    expect(roles.get_by_label("Effort")).to_be_focused()
+    expect(roles.get_by_label("Effort")).to_have_value("high")
+
+    # Another part is saved, and this one keeps what isn't.
+    at_once.fill("3")
+    expect(cards.get_by_role("status")).to_have_text("Not saved yet")
+    cards.get_by_role("button", name="Save").click()
+    expect(cards.get_by_role("status")).to_have_text("Saved")
+    expect(roles.get_by_label("Effort")).to_have_value("high")
+    roles.get_by_label("Model").fill("claude-opus-5-5")
+    page.locator("form", has_text="New role").get_by_role("button", name="Save").click()
+    expect(roles.get_by_text("Not in git yet.")).to_have_count(2)
+    assert load_project(tasks).tasks["implement"].effort == "high"
+
+    # Without a connection.
+    at_once.fill("4")
+    page.route("**/api/settings", lambda route: route.abort())
+    cards.get_by_role("button", name="Save").click()
+    expect(cards.get_by_role("status")).to_contain_text("Not saved")
+    expect(at_once).to_have_value("4")
+    page.unroute("**/api/settings")
+
+    # Leaving asks first.
+    asked = []
+    page.once("dialog", lambda dialog: (asked.append(dialog.type), dialog.dismiss()))
+    page.get_by_role("link", name="Tags >").click()
+    expect(at_once).to_have_value("4")
+    assert asked == ["beforeunload"]
+    cards.get_by_role("button", name="Save").click()
+    expect(cards.get_by_role("status")).to_have_text("Saved")
+
+    # A page that was open while the instructions changed can't undo that.
+    page.goto(f"{address}/settings/role?name=implement")
+    box = page.get_by_label("Instructions")
+    box.fill("Build it.\nAnd paint it.")
+    tasks.write_text(tasks.read_text().replace("Build it.", "Build it well."))
+    page.get_by_role("button", name="Save").click()
+    expect(page.locator(".wrong")).to_contain_text("tasks.yaml")
+    expect(box).to_have_value("Build it.\nAnd paint it.")
+    assert "Build it well." in tasks.read_text() and "paint" not in tasks.read_text()
+
+
+def test_tags_are_created_and_changed_on_their_page(go, run, page):  # noqa: F811
+    address = run()
+    page.goto(f"{address}/settings/tags")
+    page.get_by_role("button", name="Create workflow::change").click()
+    tag = page.locator("form", has_text="workflow::change")
+    expect(tag.get_by_label("Description")).to_be_visible()
+    tag.get_by_label("Description").fill("Most changes")
+    tag.get_by_label("Colour").fill("#112233")
+    expect(tag.get_by_role("status")).to_have_text("Not saved yet")
+    tag.get_by_role("button", name="Save").click()
+    expect(tag.get_by_role("status")).to_have_text("Saved")
+    assert "workflow::change #112233 Most changes" in go("labels", "one")
+    go("fail", "one", "labels")
+    tag.get_by_label("Description").fill("Nearly all changes")
+    tag.get_by_role("button", name="Save").click()
+    expect(tag.get_by_role("status")).to_contain_text("Not saved")
+    expect(tag.get_by_label("Description")).to_have_value("Nearly all changes")

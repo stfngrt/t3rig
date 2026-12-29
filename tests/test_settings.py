@@ -368,19 +368,21 @@ def test_the_command_moves_them_at_its_start(rig, monkeypatch, capsys):  # noqa:
         ({"tasks.implement.model": " "}, "non-empty string"),
         ({"tasks.implement.effort": "high"}, "effort needs a model"),
         ({"tasks.implement.model": "gpt-6", "max_parallel": 0}, "positive integer"),
-        ({"max_parallel": 2, "tasks.implement.mode": "full-access"}, "only in tasks.yaml"),
+        ({"tasks.implement.provider": "x"}, "unsupported provider"),
+        ({"tasks.implement.instructions": " "}, "non-empty string"),
+        ({"tasks.implement.talks": "x"}, "true or false"),
+        ({"tasks.implement.returns_to": "gone"}, "returns_to must name another task"),
+        ({"workflows.plan.reviews": "x"}, "0 or more"),
+        ({"workflows.change.steps": "x"}, "steps must list known tasks"),
+        ({"tasks.gone.model": "x"}, "gone isn't in tasks.yaml any more"),
+        ({"workflows.gone.reviews": 1}, "gone isn't in tasks.yaml any more"),
+        ({"default_workflow": "gone"}, "unknown default_workflow"),
         *(
             ({name: "x"}, "only in tasks.yaml")
             for name in (
-                "tasks.implement.provider",
-                "tasks.implement.instructions",
                 "tasks.implement.skills",
-                "tasks.gone.model",
-                "workflows.change.steps",
                 "workflows.change.check_once",
                 "workflows.change.max_review_rounds",
-                "workflows.gone.reviews",
-                "workflows.plan.reviews",
                 "go_live",
                 "go_live.run",
                 "tracker.repo",
@@ -464,20 +466,18 @@ def test_the_page_shows_each_setting(rig):  # noqa: F811
     assert 'href="/settings"' in client.get("/board").text
     change(rig, tasks__implement__model="<b>", max_parallel=2)
     shown = client.get("/settings").text
-    assert 'name="max_parallel" value="2"' in shown and 'value="&lt;b&gt;"' in shown
-    assert (
-        'data-seen="2"' in shown
-        and "<b>" not in shown.partition("<form")[2].partition("Devices")[0]
-    )
-    assert 'name="tasks.review.effort"' in shown and "instructions" not in shown
+    field = shown.partition('name="max_parallel"')[2].partition(">")[0]
+    assert 'value="2"' in field and 'data-seen="2"' in field
+    assert 'value="&lt;b&gt;"' in shown and 'value="<b>' not in shown
+    assert 'name="tasks.review.effort"' in shown and ".instructions" not in shown
 
 
 def test_the_page_shows_the_number_of_each_workflow_with_checks(rig):  # noqa: F811
     shown = page(rig).get("/settings").text
     field = shown.partition(f'name="{REVIEWS}"')[2].partition(">")[0]
     assert 'value="2"' in field and 'min="0"' in field
-    assert "workflows.plan" not in shown and 'plan <span class="fact">No checks' in shown
-    assert "with 0 none runs" in shown
+    assert "workflows.plan" not in shown and "No checks" in shown
+    assert "With 0 none runs" in shown
 
 
 def test_only_t3rigs_own_page_can_change_settings(rig):  # noqa: F811

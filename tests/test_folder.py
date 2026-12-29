@@ -34,8 +34,12 @@ from t3rig.threads import TaskError
 def ready(rig):  # noqa: F811
     """A merged card, with nothing live yet."""
     rig.went = live_rig(rig)
-    rig.tasks = rig.main / "tasks.yaml"
+    rig.tasks, rig.polled = rig.main / "tasks.yaml", True
     return rig
+
+
+# What only a person changes: the page can't.
+BY_HAND = ("instructions: Build it.", "skills: [], instructions: Build it.")
 
 
 def save(r, **changes):
@@ -104,6 +108,72 @@ def test_the_pages_value_wins_and_the_lead_hears_of_it(ready):
     assert "the page's value stays: max_parallel is 3, and the merge's is 2." in said
 
 
+ROLE = {"provider": "codex", "instructions": "Look at the UI:\n\n# Twice."}
+
+
+def test_whole_roles_and_workflows_from_the_page_are_kept(ready):
+    """Also a change of the same field and of another one of the same role."""
+    settings.create(ready, "tasks", "a.model", ROLE)
+    settings.create(ready, "workflows", "ui", {"steps": ["a.model", "implement", "review"]})
+    settings.remove(ready, "workflows", "plan")
+    save(ready, tasks__implement__instructions="Build it my way.", tasks__plan__model="gpt-6")
+    merged_with(
+        ready,
+        TASKS.replace("Build it.", "Build it well.")
+        .replace("Plan it.", "Plan it well.")
+        .replace("plan: {steps: [plan]}", "plan: {steps: [implement, plan]}"),
+    )
+    is_live(ready)
+    project = load_project(ready.tasks)
+    assert project.tasks["a.model"].instructions == ROLE["instructions"]
+    assert project.workflows["ui"].steps == ("a.model", "implement", "review")
+    assert project.tasks["implement"].instructions == "Build it my way."
+    assert project.tasks["plan"].instructions == "Plan it well."
+    assert project.tasks["plan"].model == "gpt-6" and "plan" not in project.workflows
+    said = to_lead(ready)[-1]
+    assert "instructions is Build it my way., and the merge's is Build it well." in said
+    assert "The merge changed the workflow plan, which was removed on the page" in said
+
+
+def test_a_merge_that_removes_a_role_the_page_uses_stops_going_live(ready):
+    settings.create(ready, "workflows", "ui", {"steps": ["plan", "implement"]})
+    old = "  plan: {provider: codex, waits: true, instructions: Plan it.}\n"
+    merged_with(ready, TASKS.replace(old, "").replace("  plan: {steps: [plan]}\n", ""))
+    assert "ui: steps must list known tasks, and there's no plan" in stopped(ready)
+
+
+@pytest.mark.parametrize("name", ["ui", "UI"])
+def test_a_merge_that_adds_a_role_with_the_same_name_stops_going_live(ready, name):
+    settings.create(ready, "tasks", "ui", ROLE)
+    new = f"  {name}: {{provider: codex, instructions: Other.}}\nworkflows:\n"
+    merged_with(ready, TASKS.replace("workflows:\n", new))
+    assert f"the merge adds the role {name}, and the page has added another" in stopped(ready)
+
+
+def test_after_the_pages_role_is_merged_nothing_is_left_over(ready):
+    settings.create(ready, "tasks", "ui", ROLE)
+    settings.remove(ready, "workflows", "plan")
+    merged_with(ready, ready.tasks.read_text())
+    is_live(ready)
+    assert git(ready.main, "status", "--porcelain") == ""
+
+
+def test_whole_ones_saved_after_the_merge_survive_going_back(ready):
+    settings.create(ready, "tasks", "first", ROLE)
+    merged_with(ready, TASKS.replace("Review it.", "Review it well."))
+    is_live(ready)
+    new = replace_scheduler(ready)
+    new.configured, new.polled = load_project(ready.tasks), True
+    settings.create(new, "tasks", "second", ROLE | {"returns_to": "first"})
+    settings.create(new, "workflows", "both", {"steps": ["first", "second"], "reviews": 3})
+    settings.remove(new, "workflows", "plan")
+    assert go_back(ready) == []
+    project = load_project(ready.tasks)
+    assert {"first", "second"} <= project.tasks.keys() and "plan" not in project.workflows
+    assert project.workflows["both"].reviews == 3
+    assert project.tasks["review"].instructions == "Review it."
+
+
 def test_after_the_same_values_are_merged_nothing_is_left_over(ready):
     save(ready, max_parallel=3)
     merged_with(ready, ready.tasks.read_text())
@@ -145,18 +215,18 @@ def test_a_setting_whose_place_is_gone_is_left_out(ready, which):
 
 def test_an_edit_by_hand_stops_only_a_merge_that_changes_the_file(ready):
     save(ready, max_parallel=3)
-    ready.tasks.write_text(ready.tasks.read_text().replace("Build it.", "Build it my way."))
+    ready.tasks.write_text(ready.tasks.read_text().replace(*BY_HAND))
     merged_with(ready, TASKS.replace("Review it.", "Review it well."))
     why = stopped(ready)
-    assert "aren't settings of the page: tasks.implement.instructions. Commit" in why
-    ready.tasks.write_text(ready.tasks.read_text().replace("Build it my way.", "Build it."))
+    assert "aren't settings of the page: tasks.implement.skills. Commit" in why
+    ready.tasks.write_text(ready.tasks.read_text().replace(*BY_HAND[::-1]))
     ready.board.rows["1"] = replace(ready.board.rows["1"], state="ready")
     is_live(ready)
     assert "max_parallel: 3" in ready.tasks.read_text()
 
 
 def test_an_edit_by_hand_that_the_merge_has_too_is_no_reason_to_stop(ready):
-    new = TASKS.replace("Build it.", "Build it my way.")
+    new = TASKS.replace(*BY_HAND)
     ready.tasks.write_text(new)
     save(ready, max_parallel=3)
     merged_with(ready, new)
@@ -323,7 +393,7 @@ def test_what_no_longer_fits_is_named(ready):
     fresh = replace_scheduler(ready)
     fresh.configured = load_project(ready.tasks)
     save(fresh, workflows__more__reviews=1, tasks__implement__effort="high", max_parallel=2)
-    ready.tasks.write_text(ready.tasks.read_text().replace("Ask first.", "Ask me."))
+    ready.tasks.write_text(ready.tasks.read_text().replace(*BY_HAND))
     changed = ready.tasks.read_text()
     said = " ".join(go_back(ready))
     assert "doesn't fit the version before: workflows.more.reviews is 1." in said
@@ -679,7 +749,7 @@ def test_what_no_longer_fits_reaches_the_lead(older, monkeypatch):
 
     def by_hand(new):
         older.tasks.write_text(older.tasks.read_text() + "# Mine.\n")
-        older.tasks.write_text(older.tasks.read_text().replace("Ask first.", "Ask me."))
+        older.tasks.write_text(older.tasks.read_text().replace(*BY_HAND))
 
     said = helper(older, monkeypatch, by_hand, polls=False)[1][-1]
     assert said.startswith("t3rig: its new version") and "by hand" in said
@@ -698,7 +768,8 @@ def test_the_page_shows_what_isnt_in_git_and_goes_back(ready):
     assert "Not in git yet" not in client.get("/settings").text
     save(ready, max_parallel=3, tasks__implement__model="gpt-6", workflows__change__reviews=0)
     shown = client.get("/settings").text
-    assert shown.count("Not in git yet") == shown.count("data-back=") == 3
+    assert shown.count("Not in git yet.") == shown.count("data-back=") == 3
+    assert "Not in git yet (3)" in shown
     assert "In git: 1" in shown and "In git: T3&#39;s default" in shown and "In git: 2" in shown
     for name in ("max_parallel", "tasks.implement.model", "workflows.change.reviews"):
         answer = client.post("/api/settings/back", json={"setting": name})

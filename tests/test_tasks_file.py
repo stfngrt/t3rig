@@ -48,6 +48,8 @@ def test_every_setting_is_changed_added_and_emptied(which):
     known = load(text)
     for name, old in known.items():
         key = name.rpartition(".")[2]
+        if key not in ("max_parallel", "wake_lead_minutes", "model", "effort", "reviews"):
+            continue
         new = {"model": "claude-x", "effort": "low"}.get(key, 7)
         needed = {}
         if key == "effort" and known[name[:-6] + "model"] is None:
@@ -73,6 +75,110 @@ def test_every_setting_is_changed_added_and_emptied(which):
             if c.strip().startswith("#") and c.strip() in map(str.strip, text.splitlines())
         ]
         assert text.count("#") == without.count("#")
+
+
+LONG = "\n".join(  # 200 lines, with all that means something in YAML.
+    [
+        "# Not a comment: a 'heading'",
+        'key: "value" \\n',
+        "",
+        "  - 🤖 {a}: [b] & *c",
+        "\tTab ",
+        "%x @y",
+    ]
+    * 34
+)[:-1]
+
+
+@pytest.mark.parametrize("which", TEXTS)
+def test_every_other_field_is_changed_and_goes_back(which):
+    """The lines that differ are only the setting's own, and going back gives the same file."""
+    text, name = TEXTS[which], "implement"
+    raw, known = yaml.safe_load(text), load(text)
+    flow = next(iter(raw["workflows"]))
+    values = {
+        "provider": "codex" if known["tasks.implement.provider"] != "codex" else "claude-code",
+        "mode": "full-access",
+        "instructions": LONG,
+        "talks": True,
+        "comments": False,
+        "waits": True,
+    }
+    changes = {f"tasks.{name}.{key}": value for key, value in values.items()}
+    changes[f"workflows.{flow}.steps"] = [name, *known[f"workflows.{flow}.steps"], name]
+    for setting, new in changes.items():
+        changed = edit(text, {setting: new})
+        assert load(changed)[setting] == new
+        assert {k: v for k, v in load(changed).items() if k != setting} == {
+            k: v for k, v in known.items() if k != setting
+        }
+        gone, came = differing(text, changed)
+        assert setting.endswith("instructions") or (len(gone) <= 1 and len(came) == 1), setting
+        assert edit(changed, {setting: tasks_file.written(raw, setting)}, like=text) == text
+
+
+@pytest.mark.parametrize("which", TEXTS)
+def test_every_role_and_workflow_is_removed_and_brought_back(which):
+    text = TEXTS[which]
+    found = tasks_file.entries(yaml.safe_load(text))
+    for entry, value in found.items():
+        without = edit(text, {}, remove=[entry])
+        left = {x: y for x, y in found.items() if x != entry}
+        assert tasks_file.entries(yaml.safe_load(without)) == left
+        assert not differing(text, without)[1]
+        assert edit(without, {}, {entry: value}, like=text) == text, entry
+
+
+@pytest.mark.parametrize("ends", ["\n", "\r\n"])
+@pytest.mark.parametrize("which", TEXTS)
+def test_a_new_role_and_workflow_leave_every_other_line(which, ends):
+    text = TEXTS[which].replace("\n", ends)
+    role = {"provider": "codex", "talks": True, "instructions": LONG}
+    names = ["careful-ui", "a.model", "on", "123", "1.5", "null", "ä"]
+    add = {("tasks", name): role for name in names}
+    add |= {("workflows", name): {"steps": [name, "implement"], "reviews": 1} for name in names}
+    changed = edit(text, {}, add)
+    assert not differing(text, changed)[0]
+    assert ("\n" in changed.replace("\r\n", "")) == (ends == "\n")
+    project = parse_project(changed, OWN.absolute())
+    for name in names:
+        assert project.tasks[name].instructions == LONG.strip()
+        assert project.workflows[name].steps == (name, "implement")
+    assert edit(changed, {}, remove=add) == text
+
+
+def test_what_a_new_role_looks_like():
+    role = {"provider": "codex", "instructions": "First: read.\n\n# Then"}
+    flow = {"steps": ["ui", "review"], "reviews": 1}
+    changed = edit(TASKS, {}, {("tasks", "ui"): role, ("workflows", "on"): flow})
+    assert differing(TASKS, changed)[1] == [
+        "  ui:\n",
+        "    provider: codex\n",
+        "    instructions: |\n",
+        "      First: read.\n",
+        "\n",
+        "      # Then\n",
+        "  'on':\n",
+        "    steps: [ui, review]\n",
+        "    reviews: 1\n",
+    ]
+
+
+def test_the_last_workflow_takes_its_heading_with_it():
+    start = "tasks:\n  a: {provider: codex, instructions: A.}\n"
+    text = start + "\nworkflows:  # All.\n  b: {steps: [a]}\n"
+    entry = {("workflows", "b"): {"steps": ["a"]}}
+    without = edit(text, {}, remove=entry)
+    assert without == start and edit(without, {}, entry, like=text) == text
+    assert yaml.safe_load(edit(without, {}, entry)) == yaml.safe_load(text)
+
+
+def test_a_list_of_steps_with_a_line_each_keeps_their_comments():
+    start = "tasks: {}\nworkflows:\n  a:\n    steps:\n"
+    text = start + "    - one  # First.\n    # Why two.\n    - two\n    reviews: 1\n"
+    assert edit(text, {"workflows.a.steps": ["two", "three", "one"]}) == (
+        start + "    # Why two.\n    - two\n    - three\n    - one  # First.\n    reviews: 1\n"
+    )
 
 
 def test_what_it_looks_like():

@@ -1,8 +1,8 @@
 """Load tasks.yaml: the tracker, the kinds of task, and the workflows that chain them."""
 
 import re
-from collections.abc import Callable
-from dataclasses import dataclass, replace
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -32,20 +32,21 @@ class LabelError(TaskError):
         self.why = why
 
 
+class SettingError(TaskError):
+    """A rule of tasks.yaml that one of its settings breaks. `setting` is its name, as in
+    `settings.settings`, or "" if it's about no single one."""
+
+    def __init__(self, message: str, setting: str = ""):
+        super().__init__(message)
+        self.setting = setting
+
+
 OLD_KEYS = ("max_review_rounds", "check_once")  # Of a workflow. `reviews` has replaced them.
-TASK_KEYS = {
-    "provider",
-    "model",
-    "effort",
-    "mode",
-    "instructions",
-    "skills",
-    "returns_to",
-    "waits",
-    "writes_spec",
-    "comments",
-    "talks",
-}
+FLAGS = {"talks": False, "comments": True, "writes_spec": False, "waits": False}  # By default.
+ROLE_FIELDS = ("provider", "model", "effort", "mode", *FLAGS, "returns_to", "instructions")
+TASK_KEYS = {*ROLE_FIELDS, "skills"}
+FLOW_FIELDS = ("steps", "reviews", "then")
+LOWEST = ACCESS_LEVELS[0]  # The `mode` of a task that names none.
 
 
 @dataclass(frozen=True)
@@ -70,6 +71,10 @@ class Workflow:
     reviews: int  # How often each of its checks may look at a card. With 0, none runs.
     then: str | None = None  # The workflow that follows, once a person approves.
     old_rounds: bool = False  # `reviews` is from `max_review_rounds`, or from leaving that out.
+    # Only for a card at work: what each of its steps returned to when it started, by task.
+    returns: Mapping[str, str | None] = field(default_factory=dict, compare=False)
+    # The same for the steps that could wait for other cards.
+    waits: Sequence[str] | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
@@ -107,57 +112,104 @@ class Project:
         code = self.code_host
         return bool(code) and code.address.casefold() != self.tracker.address.casefold()
 
+    def returns_to(self, flow: Workflow, name: str) -> str | None:
+        """What this step of the workflow returns to: None if it isn't a check. For a task that's
+        gone from tasks.yaml, it's what it was when the card started."""
+        task = self.tasks.get(name)
+        return task.returns_to if task else flow.returns.get(name)
+
     def builder(self, flow: Workflow) -> int:
         """The step that builds: the one the workflow's last check returns to. Without such a check,
         it's the first that isn't one and can't wait for other cards, or else the first. If it's a
-        check, which can be left out, it's the last step before it that isn't one."""
-        checks = [self.tasks[s].returns_to for s in flow.steps if self.tasks[s].returns_to]
+        check, which can be left out, it's the last step before it that isn't one. A card at work
+        keeps the one it started with."""
+        targets = [
+            flow.returns[s] if s in flow.returns else self.returns_to(flow, s) for s in flow.steps
+        ]
+        checks = [target for target in targets if target]
         if checks and checks[-1] in flow.steps:
-            return self.not_a_check(flow, flow.steps.index(checks[-1]))
-        tasks = [self.tasks[s] for s in flow.steps]
-        step = next((i for i, t in enumerate(tasks) if not t.returns_to and not t.waits), 0)
-        return self.not_a_check(flow, step)
+            return self.not_a_check(flow, flow.steps.index(checks[-1]), targets)
+        waits = self.waiting(flow) if flow.waits is None else flow.waits
+        found = (i for i, s in enumerate(flow.steps) if not targets[i] and s not in waits)
+        return self.not_a_check(flow, next(found, 0), targets)
 
-    def not_a_check(self, flow: Workflow, step: int) -> int:
+    def waiting(self, flow: Workflow) -> list[str]:
+        """The steps that can wait for other cards."""
+        return [s for s in flow.steps if s in self.tasks and self.tasks[s].waits]
+
+    def not_a_check(
+        self, flow: Workflow, step: int, targets: list[str | None] | None = None
+    ) -> int:
         """This step, or if it's a check, the last one before it that isn't, or else the first in
-        the workflow. A workflow with only checks has none."""
-        others = [i for i, s in enumerate(flow.steps) if not self.tasks[s].returns_to]
+        the workflow. A workflow with only checks has none. `targets` has what each step returns
+        to, if that isn't how it is now."""
+        targets = targets or [self.returns_to(flow, s) for s in flow.steps]
+        others = [i for i, target in enumerate(targets) if not target]
         if step in others or not others:
             return step
         return max((i for i in others if i < step), default=others[0])
 
+    def back_from(self, flow: Workflow, step: int, target: str | None) -> int | None:
+        """The step that gets the findings of the check at this one, whose `returns_to` is this
+        `target`. If that isn't an earlier step, because it was changed while the card was at work,
+        it's the nearest earlier step that isn't a check. None if the check can't send it back."""
+
+        def last(name: str | None) -> int | None:
+            return max((i for i in range(step) if flow.steps[i] == name), default=None)
+
+        if target is None or (found := last(target)) is not None:
+            return None if target is None else found
+        name = flow.steps[step]
+        if name not in flow.returns or flow.returns[name] == target:
+            return None
+        others = [i for i in range(step) if not self.returns_to(flow, flow.steps[i])]
+        return max(others, default=last(flow.returns[name]))
+
     def has_checks(self, flow: Workflow) -> bool:
-        return any(self.tasks[s].returns_to for s in flow.steps)
+        return any(self.returns_to(flow, s) for s in flow.steps)
 
     def used_up(self, flow: Workflow, step: int, looks: list[int]) -> bool:
         """Whether this step is a check that may not look any more. `looks` has each step that has
         looked, once for each time."""
-        return bool(self.tasks[flow.steps[step]].returns_to) and looks.count(step) >= flow.reviews
+        check = self.returns_to(flow, flow.steps[step])
+        return bool(check) and looks.count(step) >= flow.reviews
 
     def upcoming(self, flow: Workflow, step: int = 0, looks: list[int] | None = None) -> list[int]:
         """The steps still to run from this one on, without the checks that are `used_up`."""
         steps = range(step, len(flow.steps))
         return [i for i in steps if not self.used_up(flow, i, looks or [])]
 
-    def place_from(self, choice: str) -> int | None:
+    def place_from(self, flow: Workflow) -> int | None:
         """The step from which a card with this workflow keeps its place until it's merged and
         live: its builder's. None if it never does, because nothing is merged at its end."""
-        try:
-            flow = self.select(frozenset({choice}))[1]
-        except TaskError:
-            return None
         step = self.builder(flow)
-        waits = self.tasks[flow.steps[step]].waits
+        task = self.tasks.get(flow.steps[step])
+        waits = bool(task) and task.waits
         return step if self.merge_requests and not flow.then and not waits else None
+
+    def faults(self) -> dict[tuple[str, str], str]:
+        """What's wrong with workflows that load all the same, by the workflow and its check. The
+        pages make no new ones."""
+        found = {}
+        for name, flow in self.workflows.items():
+            for i, step in enumerate(flow.steps):
+                target = self.tasks[step].returns_to
+                if target and target not in flow.steps[:i]:
+                    found.setdefault(
+                        (name, step),
+                        f"{name}: the check {step} returns to {target}, which isn't an earlier "
+                        "step, so nobody could fix its findings",
+                    )
+        return found
 
     @property
     def selectors(self) -> list[str]:
         """The labels that choose a card's workflow or single task."""
         return [f"workflow::{n}" for n in self.workflows] + [f"task::{n}" for n in self.tasks]
 
-    def column(self, task: str) -> str:
+    def column(self, flow: Workflow, task: str) -> str:
         """The board state a card is in while this task runs: checks have their own column."""
-        return "review" if self.tasks[task].returns_to else "running"
+        return "review" if self.returns_to(flow, task) else "running"
 
     def select(self, labels: frozenset[str]) -> tuple[str, Workflow]:
         choices = [x for x in labels if x.startswith(("workflow::", "task::"))]
@@ -194,10 +246,13 @@ def positive(value: Any, where: str) -> int:
 
 def check_reviews(value: Any, name: str, steps: tuple[str, ...], tasks: dict[str, Template]) -> int:
     """A workflow's `reviews`, by its rules."""
+    setting = f"workflows.{name}.reviews"
     if type(value) is not int or value < 0:
-        raise TaskError(f"{name}: reviews must be a whole number, 0 or more")
+        raise SettingError(f"{name}: reviews must be a whole number, 0 or more", setting)
     if not value and all(tasks[s].returns_to for s in steps):
-        raise TaskError(f"{name}: reviews can't be 0, because all of its steps are checks")
+        raise SettingError(
+            f"{name}: reviews can't be 0, because all of its steps are checks", setting
+        )
     return value
 
 
@@ -210,12 +265,72 @@ def reviews_of(flow: dict[str, Any], checks: list[str]) -> Any:
 
 def check_effort(name: str, model: str | None, effort: str | None) -> None:
     if effort and not model:
-        raise TaskError(f"{name}: effort needs a model")
+        raise SettingError(f"{name}: effort needs a model", f"tasks.{name}.effort")
+
+
+def role_field(name: str, key: str, value: Any) -> Any:
+    """One of `ROLE_FIELDS` of a task, by its own rules. None is one that's left out."""
+    setting = f"tasks.{name}.{key}"
+    if key in FLAGS:
+        if value is None:
+            return FLAGS[key]
+        if not isinstance(value, bool):
+            raise SettingError(f"{name}: {', '.join(FLAGS)} must be true or false", setting)
+        return value
+    if value is None and key == "mode":
+        return LOWEST
+    if value is None and key in ("model", "effort", "returns_to"):
+        return None
+    try:
+        value = string(value, key)
+    except TaskError as error:
+        raise SettingError(f"{name}: {error}", setting) from None
+    if key in ("provider", "mode") and value not in (
+        PROVIDERS if key == "provider" else ACCESS_LEVELS
+    ):
+        raise SettingError(f"{name}: unsupported provider or mode", setting)
+    return value
+
+
+def check_steps(name: str, steps: Any, tasks: Mapping[str, Any]) -> tuple[str, ...]:
+    """A workflow's `steps`, by their rules."""
+    why, setting = f"{name}: steps must list known tasks", f"workflows.{name}.steps"
+    if not isinstance(steps, list | tuple) or not steps:
+        raise SettingError(f"{why}, at least one", setting)
+    unknown = [s for s in steps if not isinstance(s, str) or s not in tasks]
+    if unknown:
+        raise SettingError(f"{why}, and there's no {unknown[0]}", setting)
+    return tuple(steps)
+
+
+def check_links(
+    tasks: dict[str, Template], workflows: dict[str, Workflow], default: str | None
+) -> None:
+    """The rules about what names something else."""
+    for name, task in tasks.items():
+        if task.returns_to and (task.returns_to not in tasks or task.returns_to == name):
+            raise SettingError(
+                f"{name}: returns_to must name another task", f"tasks.{name}.returns_to"
+            )
+    for name, flow in workflows.items():
+        check_steps(name, flow.steps, tasks)
+        check_reviews(flow.reviews, name, flow.steps, tasks)
+        if flow.then and (flow.then not in workflows or flow.then == name):
+            raise SettingError(f"{name}: then must name another workflow", f"workflows.{name}.then")
+    if default is not None and default not in workflows:
+        raise SettingError("unknown default_workflow", "default_workflow")
+
+
+def check_name(name: Any) -> None:
+    if not isinstance(name, str) or not re.fullmatch(r"[\w.-]+", name):
+        raise SettingError(
+            f"invalid task or workflow name {name!r}: use letters, digits, `.`, `_` and `-`", "name"
+        )
 
 
 def check_places(worktrees: bool, parallel: int) -> None:
     if parallel > 1 and not worktrees:
-        raise TaskError("max_parallel above 1 needs worktrees")
+        raise SettingError("max_parallel above 1 needs worktrees", "max_parallel")
 
 
 def with_approve(states: dict[str, str], label: str | None) -> dict[str, str]:
@@ -295,18 +410,12 @@ def parse_project(text: str, path: Path, there: Callable[[Path], bool] = Path.ex
     tasks = {}
     for name, value in mapping(data.get("tasks"), "tasks").items():
         task = mapping(value, name, TASK_KEYS)
-        provider = string(task.get("provider"), "provider")
-        mode = string(task.get("mode", "approval-required"), "mode")
-        if provider not in PROVIDERS or mode not in ACCESS_LEVELS:
-            raise TaskError(f"{name}: unsupported provider or mode")
-        model = string(task["model"], "model") if "model" in task else None
-        effort = string(task["effort"], "effort") if "effort" in task else None
-        check_effort(name, model, effort)
-        returns_to = string(task["returns_to"], "returns_to") if "returns_to" in task else None
-        flags = {"waits": False, "writes_spec": False, "comments": True, "talks": False}
-        flags = {key: task.get(key, default) for key, default in flags.items()}
-        if any(not isinstance(value, bool) for value in flags.values()):
-            raise TaskError(f"{name}: {', '.join(flags)} must be true or false")
+        fields = {}
+        for key in ROLE_FIELDS:
+            if key in task and task[key] is None and key != "provider":
+                raise TaskError(f"{name}: {key} must not be empty")
+            fields[key] = role_field(name, key, task.get(key))
+        check_effort(name, fields["model"], fields["effort"])
         files = task.get("skills", [])
         if not isinstance(files, list):
             raise TaskError("skills must list paths to Markdown files")
@@ -314,31 +423,12 @@ def parse_project(text: str, path: Path, there: Callable[[Path], bool] = Path.ex
         for skill in skills:
             if not there(skill) or skill.is_dir():
                 raise TaskError(f"missing skill {skill}")
-        tasks[name] = Template(
-            name,
-            provider,
-            model,
-            effort,
-            mode,
-            string(task.get("instructions"), name),
-            skills,
-            returns_to,
-            **flags,
-        )
-    for name, task in tasks.items():
-        if task.returns_to and (task.returns_to not in tasks or task.returns_to == name):
-            raise TaskError(f"{name}: returns_to must name another task")
+        tasks[name] = Template(name, skills=skills, **fields)
     workflows = {}
     definitions = mapping(data["workflows"], "workflows") if "workflows" in data else {}
     for name, value in definitions.items():
         flow = mapping(value, name, {"steps", "reviews", "then", *OLD_KEYS})
-        steps = flow.get("steps")
-        if (
-            not isinstance(steps, list)
-            or not steps
-            or any(not isinstance(s, str) or s not in tasks for s in steps)
-        ):
-            raise TaskError(f"{name}: steps must list known tasks")
+        steps = check_steps(name, flow.get("steps"), tasks)
         once = flow.get("check_once", [])
         if not isinstance(once, list) or any(
             not isinstance(s, str) or s not in steps or not tasks[s].returns_to for s in once
@@ -349,22 +439,17 @@ def parse_project(text: str, path: Path, there: Callable[[Path], bool] = Path.ex
         positive(flow.get("max_review_rounds", 2), "max_review_rounds")
         checks = [s for s in steps if tasks[s].returns_to]
         workflows[name] = Workflow(
-            tuple(steps),
+            steps,
             check_reviews(reviews_of(flow, checks), name, steps, tasks),
             string(flow["then"], "then") if "then" in flow else None,
             old_rounds="reviews" not in flow and not (once and set(checks) <= set(once)),
         )
-    for name, flow in workflows.items():
-        if flow.then and (flow.then not in workflows or flow.then == name):
-            raise TaskError(f"{name}: then must name another workflow")
     for name in (*tasks, *workflows):
-        if not re.fullmatch(r"[\w.-]+", name):
-            raise TaskError(f"invalid task or workflow name {name!r}")
+        check_name(name)
     default = data.get("default_workflow")
     if default is not None:
         default = string(default, "default_workflow")
-    if default is not None and default not in workflows:
-        raise TaskError("unknown default_workflow")
+    check_links(tasks, workflows, default)
     worktrees = data.get("worktrees", True)
     parallel = positive(data.get("max_parallel", 1), "max_parallel")
     if not isinstance(worktrees, bool):

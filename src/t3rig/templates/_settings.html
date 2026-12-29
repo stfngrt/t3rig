@@ -1,0 +1,102 @@
+{# What the Settings page and the ones behind it share. settings.js saves the forms, and replaces each
+   `data-fresh` part with a new one after that, but no part with something in it that isn't saved. #}
+
+{% macro shown(value, unset="") %}{{ unset if value is none else value|brief }}{% endmacro %}
+
+{# The name of a field, with the file's value that this page has seen. #}
+{% macro named(name) %}name="{{ name }}"{% if name in settings %} data-seen="{{ settings[name].file|tojson|forceescape }}"{% endif %}{% endmacro %}
+
+{% macro button(does, name, value, attribute) %}
+<button type="button" {{ attribute }}="{{ name }}" data-value="{{ value|tojson|forceescape }}" data-seen="{{ settings[name].file|tojson|forceescape }}"
+  {%- if ask(name, value) %} data-ask="{{ ask(name, value) }}"{% if not raises %} disabled{% endif %}{% endif %} aria-label="{{ caller() }}">{{ does }}</button>
+{% endmacro %}
+
+{# What's special about a setting now: another value in the file, or in git. #}
+{% macro notes(name, unset="") %}
+{% set setting = settings.get(name) %}
+{% if setting %}
+  {% if setting.gone %}
+  <p class="note">It isn't in tasks.yaml any more. That counts from t3rig's next start.</p>
+  {% elif setting.differs %}
+  <p class="note">tasks.yaml has another value: {{ shown(setting.file, unset) }}.{% if not unmoved %} That counts from t3rig's next start.
+    {% call button("Use " ~ shown(setting.file, unset) ~ " now", name, setting.file, "data-keep") %}Use {{ shown(setting.file, unset) }} now for {{ name }}{% endcall %}
+    {% call button("Keep " ~ shown(setting.value, unset), name, setting.value, "data-keep") %}Keep {{ shown(setting.value, unset) }} for {{ name }}{% endcall %}
+  {% endif %}</p>
+  {% endif %}
+  {% if setting.uncommitted %}
+  <p class="note">Not in git yet. In git: {{ shown(setting.git, unset) }}
+    {% call button("Go back", name, setting.git, "data-back") %}Go back to git's value for {{ name }}{% endcall %}</p>
+  {% endif %}
+{% endif %}
+{% endmacro %}
+
+{% macro marked(name) %}{% set x = settings.get(name) %}setting{% if x and (x.uncommitted or x.differs or x.gone) %} changed{% endif %}{% endmacro %}
+
+{% macro number(name, label, hint="", unset="", least=1, value=none) %}
+{% set value = settings[name].value if name in settings else value %}
+<div class="{{ marked(name) }}">
+  <label>{{ label }}
+    <input {{ named(name) }} type="number" data-type="number" min="{{ least }}" step="1" value="{{ '' if value is none else value }}" placeholder="{{ unset }}"{% if not unset %} required{% endif %}>
+  </label>
+  {% if hint %}<p class="hint">{{ hint }}</p>{% endif %}
+  {{ notes(name, unset) }}
+</div>
+{% endmacro %}
+
+{% macro text(name, label, value, list, unset="T3's default", hint="") %}
+<div class="{{ marked(name) }}">
+  <label>{{ label }}
+    <input {{ named(name) }} value="{{ '' if value is none else value }}" placeholder="{{ unset }}" list="{{ list }}" spellcheck="false" autocapitalize="off">
+  </label>
+  {% if hint %}<p class="hint">{{ hint }}</p>{% endif %}
+  {{ notes(name, unset) }}
+</div>
+{% endmacro %}
+
+{% macro suggestions() %}
+{% for name, values in suggested.items() %}
+<datalist id="{{ name }}">{% for value in values %}<option value="{{ value }}"></option>{% endfor %}</datalist>
+{% endfor %}
+{% endmacro %}
+
+{% macro save(does="Save") %}
+<div class="save"><button>{{ does }}</button> <output role="status"></output></div>
+{% endmacro %}
+
+{% macro problems() %}
+<div data-fresh="problems">
+{% if problem %}<p class="error">Nothing can be saved here now. {{ problem }}</p>{% endif %}
+{% if unmoved %}<p class="error">What was changed here before isn't in tasks.yaml yet, but counts all the same. {{ unmoved }}. Saving a setting tries again.</p>{% endif %}
+</div>
+{% endmacro %}
+
+{# The tag of a role or workflow, if it couldn't be created. #}
+{% macro missing_tag(tag) %}
+{% if tag in tag_problems %}
+<p class="error" role="alert">Its tag {{ tag }} couldn't be created in {{ tracker }}: {{ tag_problems[tag] }}
+  <button type="button" data-create-tag="{{ tag }}">Create</button> <output role="status"></output></p>
+{% endif %}
+{% endmacro %}
+
+{# The top of the page of a role or workflow. #}
+{% macro entry_top(kind, what, name, copy) %}
+<p class="back"><a href="/settings">&lt; Settings</a></p>
+<header class="top entry-top">
+  <h1>{{ name or "New " ~ what }}{% if copy and not name %} <small>like {{ copy }}</small>{% endif %}</h1>
+  {% if name %}
+  <div class="actions" data-fresh="actions">
+    <a class="button" href="/settings/{{ what }}/new?copy={{ name|urlencode }}">Copy</a>
+    <button type="button" data-remove-entry="{{ name }}" data-kind="{{ what }}" data-version="{{ versions.get((kind, name), '') }}"
+      {%- if changes is none or (kind, name) in new %} data-ask="{{ name }} isn't in git yet, so it can't be brought back. Remove it?"{% endif %}>Remove</button>
+    <output class="error" role="status"></output>
+  </div>
+  {% endif %}
+</header>
+{% endmacro %}
+
+{% macro name_field(what) %}
+<div class="setting">
+  <label>Name <input name="name" required maxlength="100" spellcheck="false" autocapitalize="off" autofocus></label>
+  <p class="hint">Letters, digits, <code>.</code>, <code>_</code> and <code>-</code>. It can't be changed later. The {{ what }}'s tag is made from it.</p>
+</div>
+{% endmacro %}

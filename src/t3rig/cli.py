@@ -228,7 +228,8 @@ def _run(args: argparse.Namespace) -> None:
     board = TRACKERS[project.tracker.kind].connect(project.tracker)
     if args.command == "check":
         print(f"Valid project for {project.tracker.kind} {project.tracker.repo}")
-        for warning in filter(None, [wrong_origin(project), *missing_programs(project)]):
+        faults = project.faults().values()
+        for warning in filter(None, [wrong_origin(project), *missing_programs(project), *faults]):
             print(f"warning: {warning}", file=sys.stderr)
     elif args.command == "setup":
         for line in board.setup(project.selectors) or ["nothing; it was all there"]:

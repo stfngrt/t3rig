@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Not in git yet{% endblock %}
+{% import "_settings.html" as ui with context %}
+{% block head %}<script src="/static/settings.js" defer></script>{% endblock %}
+
+{% macro whole(value) %}{{ "left out" if value is none else value if value is string else value|brief }}{% endmacro %}
+
+{% block main %}
+<div class="settings entry-page">
+<p class="back"><a href="/settings">&lt; Settings</a></p>
+<header class="top">
+  <h1>Not in git yet</h1>
+  <p class="summary">What tasks.yaml has here and the last commit doesn't. Going back changes only that one thing.</p>
+</header>
+{{ ui.problems() }}
+<section data-fresh="changes" aria-label="Changes">
+  <ul class="differing">
+  {% for kind, name in (changes.new if changes else []) %}
+    {% set what = "role" if kind == "tasks" else "workflow" %}
+    <li><p><b><a href="/settings/{{ what }}?name={{ name|urlencode }}">{{ name }}</a></b> <span class="fact">new {{ what }}</span></p>
+      <button type="button" data-remove-entry="{{ name }}" data-kind="{{ what }}" data-stay data-version="{{ versions[(kind, name)] }}" data-ask="{{ name }} isn't in git yet, so it can't be brought back. Remove it?" aria-label="Go back: remove {{ name }}">Go back</button></li>
+  {% endfor %}
+  {% for kind, name in (changes.removed if changes else []) %}
+    {% set what = "role" if kind == "tasks" else "workflow" %}
+    <li><p><b>{{ name }}</b> <span class="fact">removed {{ what }}</span></p>
+      <button type="button" data-restore="{{ name }}" data-kind="{{ what }}" aria-label="Bring back {{ name }}">Bring back</button></li>
+  {% endfor %}
+  {% for change in (changes.fields if changes else []) %}
+    {% set parts = change.name.split(".") %}
+    {% set question = ask(change.name, change.git) %}
+    <li><p><b>{{ parts[1:-1]|join(".") or labels[parts[0]] }}</b>{% if parts|length > 1 %} <span class="fact">{{ labels[parts[-1]] }}</span>{% endif %}</p>
+      <button type="button" data-back="{{ change.name }}" data-seen="{{ change.file|tojson|forceescape }}"{% if question %} data-ask="{{ question }}"{% if not raises %} disabled{% endif %}{% endif %} aria-label="Go back to git's value for {{ change.name }}">Go back</button>
+      {% if "\n" in whole(change.git) or "\n" in whole(change.file) %}
+      <details><summary>Show both</summary><p class="fact">Now</p><pre>{{ whole(change.file) }}</pre><p class="fact">In git</p><pre>{{ whole(change.git) }}</pre></details>
+      {% else %}<p class="fact">Now {{ whole(change.file) }}. In git: {{ whole(change.git) }}</p>{% endif %}
+    </li>
+  {% endfor %}
+  {% for name in (changes.others if changes else []) %}
+    <li><p><b>{{ name }}</b> <span class="fact">changed by hand, so only you can take it back, in tasks.yaml</span></p></li>
+  {% endfor %}
+  {% if not uncommitted %}<li class="fact">{{ "The last commit has no tasks.yaml to compare with." if changes is none else "Nothing: tasks.yaml says the same as the last commit." }}</li>{% endif %}
+  </ul>
+  <output class="error" role="status"></output>
+</section>
+</div>
+{% endblock %}

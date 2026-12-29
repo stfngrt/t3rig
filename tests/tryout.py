@@ -191,6 +191,8 @@ class StandIns:
         self.checks: dict[str, str] = {}  # How a commit's checks ended, if not with success.
         self.threads: dict[str, dict[str, Any]] = {}
         self.messages: dict[str, list[dict[str, str]]] = {}
+        self.labels: dict[str, dict[str, Any]] = {}  # None until `t3rig setup`, or its pages.
+        self.board: dict[str, Any] | None = None
         self.failing: dict[str, int] = {}
         self.hanging: dict[str, int] = {}
         self.tokens: dict[str, float] = {}  # Each T3 sign-in, with when it ends.
@@ -268,6 +270,35 @@ class StandIns:
             kept = [x for x in card["labels"] if x not in (gone, new)]
             card["labels"] = [new, *kept] if new else kept
             return card
+        if path.startswith(("/labels", "/boards")):
+            return self.glab_labels(method, path, fields)
+        raise Refused(f"the stand-in for glab doesn't know {method} {path}")
+
+    def glab_labels(self, method: str, path: str, fields: dict[str, str]) -> Any:
+        self.fail("labels")
+        if (method, path) == ("GET", "/labels"):
+            return list(self.labels.values())
+        if (method, path) == ("POST", "/labels"):
+            if fields["name"] in self.labels:
+                raise Refused("Label already exists")
+            return self.labels.setdefault(
+                fields["name"], {"id": self.next(), "description": None, **fields}
+            )
+        name = urllib.parse.unquote(path.removeprefix("/labels/"))
+        if method == "PUT" and path.startswith("/labels/"):
+            if name not in self.labels:
+                raise Refused("404 Label Not Found")
+            self.labels[name] |= fields
+            return self.labels[name]
+        if (method, path) == ("GET", "/boards"):
+            return [self.board] if self.board else []
+        if (method, path) == ("POST", "/boards"):
+            self.board = {"id": self.next(), "lists": [], **fields}
+            return self.board
+        if self.board and (method, path) == ("POST", f"/boards/{self.board['id']}/lists"):
+            label = next(x for x in self.labels.values() if str(x["id"]) == fields["label_id"])
+            self.board["lists"].append({"label": label})
+            return label
         raise Refused(f"the stand-in for glab doesn't know {method} {path}")
 
     def gh(self, method: str, path: str, query: dict[str, Any], fields: dict[str, str]) -> Any:
@@ -559,6 +590,10 @@ class StandIns:
         kept = [x for x in found["labels"] if x != label]
         found["labels"] = kept if remove else [*kept, label]
         return f"card {card} has the labels {', '.join(found['labels']) or 'none'}"
+
+    def list_labels(self) -> str:
+        found = [f"{x['name']} {x['color']} {x['description'] or ''}" for x in self.labels.values()]
+        return "\n".join(x.strip() for x in found) or "there are no labels"
 
     def comment(self, card: str, text: str, on: str) -> str:
         found = self.card(card)
@@ -1128,6 +1163,7 @@ def system(name: str, folder: Path, args: list[str]) -> str:
     return "started"
 
 
+FAILING = ("glab", "labels", "gh", "git", "t3", "send", "launch", "renewal")
 SERVICE_VERBS = ("start", "stop", "restart")
 
 
@@ -1204,6 +1240,7 @@ def parser() -> argparse.ArgumentParser:
     add("move", "Move a card to a column, or to none.", "card", "column")
     label = add("label", "Add a label, such as a second column's.", "card", "label")
     label.add_argument("--remove", action="store_true", help="take it off instead")
+    add("labels", "List the labels there are, with their colors and descriptions.")
     said = add("comment", "Comment as the operator. Sign with a 🤖 line to be an agent.", "card")
     said.add_argument("text")
     said.add_argument("--on", choices=("card", "pull", "line", "review"), default="card")
@@ -1229,7 +1266,7 @@ def parser() -> argparse.ArgumentParser:
     close.add_argument("--pull", action="store_true", help="its pull request instead")
     add("reopen", "Open a closed card again, in the column it was in.", "card")
     fail = add("fail", "Let the next calls fail.")
-    fail.add_argument("what", choices=("glab", "gh", "git", "t3", "send", "launch", "renewal"))
+    fail.add_argument("what", choices=FAILING)
     fail.add_argument("times", type=int, nargs="?", default=1)
     hang = add("hang", "Let the next calls hang: they never answer.")
     hang.add_argument("what", choices=("glab", "gh", "git", "t3", "move"))
@@ -1265,6 +1302,7 @@ def carry_out(command: str, name: str, **args: Any) -> tuple[str, int]:
         "checks": "end_checks",
         "fail": "fail_next",
         "hang": "hang_next",
+        "labels": "list_labels",
         "sign-in": "sign_in",
     }
     return ask(folder, does.get(command, command), **args), 0

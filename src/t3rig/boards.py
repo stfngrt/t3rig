@@ -75,6 +75,15 @@ def by_person(body: str) -> bool:
     return not signed and not body.lstrip().startswith(("t3rig:", "t3rig ·"))
 
 
+@dataclass(frozen=True)
+class Label:
+    """A label of the tracker, as it shows it."""
+
+    name: str
+    color: str = ""  # Such as `#1f75cb`. "" if the service has none.
+    description: str = ""
+
+
 class Board(Protocol):
     """A tracker: where the cards are.
 
@@ -144,6 +153,21 @@ class Board(Protocol):
     def setup(self, selectors: list[str]) -> list[str]:
         """Create what's missing for these selector labels and the columns, and change nothing that
         exists. Says what it made, one line each."""
+        ...
+
+    def labels(self) -> list[Label]:
+        """Every label there is, also those that t3rig doesn't use. Raise TrackerError rather than
+        return an incomplete list."""
+        ...
+
+    def create_label(self, name: str) -> None:
+        """Create a label that chooses a card's workflow or role, in the color that `setup` gives
+        those. One that exists stays as it is, which is no error."""
+        ...
+
+    def change_label(self, name: str, color: str, description: str) -> None:
+        """Give a label this color, such as `#1f75cb`, and this description, which can be empty.
+        Raise `Missing` if there's no such label. t3rig never deletes one."""
         ...
 
 

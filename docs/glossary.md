@@ -24,12 +24,18 @@ state
   column for each. Approve exists only with `merge_requests`. A card in no mapped column is left
   alone, and so is one with the labels of several, until one is left.
 
+role
+  A kind of work, such as `implement`: which agent does it, with what instructions and access. In
+  `tasks.yaml` it's an entry under `tasks`, and the label `task::<name>` gives a card this one role. _Avoid:_ seat.
+
 task
-  A kind of work in `tasks.yaml`, such as `implement`: which agent does it, with what instructions
-  and access. _Avoid:_ role, seat.
+  A {term}`role`, by the name it has in `tasks.yaml`. The pages say role.
 
 workflow
-  The {term}`tasks <task>` a card goes through, in order.
+  The {term}`roles <role>` a card goes through, in order.
+
+tag
+  A card's label `workflow::<name>` or `task::<name>`, which chooses its {term}`workflow` or its one {term}`role`.
 
 level
   How much planning and checking a card gets, by how unclear and how risky it is. In this repository
@@ -37,12 +43,12 @@ level
   careful, spec or plan. _Avoid:_ size. Not the {term}`access level`.
 
 step
-  One {term}`task` of a card's {term}`workflow`, run in its own T3 thread. Once the step has ended, its
+  One {term}`role`'s turn in a card's {term}`workflow`, run in its own T3 thread. Once the step has ended, its
   thread is settled. If the card comes back to the step, it goes on in that thread, except for a
   {term}`check`: that always gets a fresh one.
 
 check
-  A task with `returns_to`: it can send the card back to an earlier step. Cards are in the review
+  A {term}`role` with `returns_to`: it can send the card back to an earlier step. Cards are in the review
   state while a check runs. `reviews` in the workflow says how often each one may look at a card: with 0
   none runs, with 1 its findings are fixed and not looked at again.
 

@@ -72,6 +72,9 @@ the version is 0.x, a minor version can change behaviour.
 - **The code can live on another host than the board:** `code` in `tasks.yaml` names it, and
   `merge_requests` works with GitHub's pull requests too, in every combination with GitLab. `t3rig check`
   warns if `origin` is another repository. Without `code`, everything is where the board is, as before.
+- **Trackers and code hosts are pluggable:** each service is one file in `t3rig/services/` behind two
+  contracts, and is registered in one place. Every service has to pass the same tests. GitLab and GitHub
+  work as before. `t3rig check` now warns if `glab` or `gh` is needed and isn't installed.
 - **Only comments from people with access reach agents,** on cards and merge requests: on GitLab members
   with at least the Planner role, on GitHub people who can write. If t3rig can't find out who that is,
   the poll fails and is tried again. This also changes projects without `code`.

@@ -22,6 +22,7 @@ from t3rig.merges import Listing
 from t3rig.merges import view as with_requests
 from t3rig.project import Project
 from t3rig.scheduler import Scheduler, launch, rules
+from t3rig.services import CODE_HOSTS
 from t3rig.snapshot import snapshot, urgent
 from t3rig.state import SAVE_PAPER, database
 from t3rig.threads import (
@@ -91,6 +92,7 @@ def headlines(state: Path, days: list[str]) -> list[dict[str, Any]]:
     papers = [(day, read_edition(state, day) or {}) for day in days]
     return [
         {"day": day, "name": f"{date.fromisoformat(day):%a %-d %b}", "stories": stories(paper)}
+        | {"records": paper.get("records", {})}
         for day, paper in papers
     ]
 
@@ -115,7 +117,7 @@ def by_topic(entry: dict[str, Any]) -> dict[str, Any]:
     topics: dict[str, list[dict[str, Any]]] = {}
     for place, story in enumerate(entry["stories"], 1):
         first = story["about"][0]
-        source = first if first.startswith("#") else "change"
+        source = "change" if "landed" in entry["records"].get(first, {}) else first
         item = {"place": place, "headline": story["headline"], "source": source}
         topics.setdefault(story["kicker"], []).append(item)
     return entry | {"topics": topics}
@@ -150,10 +152,10 @@ def save_edition(state: Path, day: str, edition: dict[str, Any]) -> None:
 
 
 def commits(project: Project, since: datetime) -> list[dict[str, str]]:
-    """What landed on the main branch, or on this checkout's branch if the remote's isn't known."""
+    """What landed on the main branch, or on this checkout's branch if the remote's isn't known.
+    They have no `url` if t3rig doesn't know where the code is."""
     config = project.code_host
-    base = f"https://{config.address}"
-    path = "/-/commit/" if config.kind == "gitlab" else "/commit/"
+    code = CODE_HOSTS[config.kind].connect(config) if config else None
     for ref in ("origin/HEAD", "origin/main", "HEAD"):
         log = subprocess.run(
             ["git", "log", ref, "--no-merges", f"--since={since.isoformat()}"]
@@ -166,7 +168,9 @@ def commits(project: Project, since: datetime) -> list[dict[str, str]]:
             break
     rows = [row.strip("\n").split("\x1f") for row in log.stdout.split("\x1e") if row.strip()]
     return [
-        {"id": sha, "url": base + path + sha, "landed": at, "title": title, "about": body[:800]}
+        {"id": sha}
+        | ({"url": code.commit_url(sha)} if code else {})
+        | {"landed": at, "title": title, "about": body[:800]}
         for sha, at, title, body in rows
     ]
 

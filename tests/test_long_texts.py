@@ -7,8 +7,9 @@ from test_merge_requests import build, reply, rig, worktree  # noqa: F401
 from test_scheduler import runner, speccing  # noqa: F401
 from test_talks import rounds, talking, thread, to, turn  # noqa: F401
 
-from t3rig.boards import ADAPTERS, BoardConfig, Card
+from t3rig.boards import BoardConfig, Card
 from t3rig.scheduler import lead_file
+from t3rig.services import TRACKERS
 from t3rig.state import save_state
 from t3rig.t3 import T3Error
 from t3rig.threads import MAX_MESSAGE, MemoryT3, cut, length
@@ -154,6 +155,7 @@ def test_a_reply_in_t3_answers_when_the_card_is_too_long(talking):  # noqa: F811
 def test_a_comment_has_a_link():
     card = Card("1", "", "", "http://b/1", frozenset(), None)
     links = {
-        kind: ADAPTERS[kind](BoardConfig(kind, "a/b", {})).comment_url(card, 7) for kind in ADAPTERS
+        kind: TRACKERS[kind].connect(BoardConfig(kind, "a/b", {})).comment_url(card, 7)
+        for kind in TRACKERS
     }
     assert links == {"gitlab": "http://b/1#note_7", "github": "http://b/1#issuecomment-7"}

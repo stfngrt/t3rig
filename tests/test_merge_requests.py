@@ -965,7 +965,7 @@ def test_no_message_holds_text_from_the_card_or_an_agent(rig):
 def test_setup_creates_the_approve_column_only_with_merge_requests(tmp_path):
     from pathlib import Path
 
-    from t3rig.boards import GitLab
+    from t3rig.services.gitlab import GitLab
 
     own = load_project(Path("tasks.yaml"))
     assert own.merge_requests and own.go_live and own.go_live.check

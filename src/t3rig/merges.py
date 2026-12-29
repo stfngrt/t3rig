@@ -9,9 +9,9 @@ from typing import Any
 from t3rig.boards import MERGED, MergeRequest, TrackerError, card_ref
 from t3rig.project import APPROVE
 from t3rig.scheduler import Scheduler, now, tried
+from t3rig.services import CODE_HOSTS
 from t3rig.snapshot import CONFLICT
 
-HOSTS = {"github": "GitHub", "gitlab": "GitLab"}
 LABELS = {
     "conflict": "In conflict",
     "behind": "Out of date",
@@ -68,11 +68,11 @@ def view(
     and the last merged ones. Cards in Approve say what state theirs is in."""
     places = {c["id"]: (c, col["state"]) for col in board["columns"] for c in col["cards"]}
     runs, closed = dict(scheduler.runs), dict(scheduler.closed)
-    host = HOSTS[scheduler.project.code_host.kind]
+    host = CODE_HOSTS[scheduler.project.code_host.kind].name
     over = {run["mr"]["iid"] for run in runs.values() if "live" in run} | set(closed.values())
     opened, merged = [], []
     for request in listing.requests if listing else []:
-        card_id = card_of(request, places.keys() | runs.keys())
+        card_id = card_of(request, places.keys() | runs.keys() | closed.keys())
         card, column = places.get(card_id, (None, None))
         row = {"title": request.title, "url": request.url, "opened": request.opened}
         row |= {"ref": card_ref(card_id) if card_id else "", "card": card["url"] if card else ""}

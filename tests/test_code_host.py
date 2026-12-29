@@ -16,11 +16,13 @@ from test_merge_requests import (  # noqa: F401
     worktree,
 )
 
-from t3rig.boards import ADAPTERS, BoardConfig, TrackerError, verdict
+from t3rig.boards import BoardConfig, TrackerError
 from t3rig.cli import main
 from t3rig.paper import commits
 from t3rig.project import load_project
 from t3rig.scheduler import Scheduler, code_host, lead_file, state_file
+from t3rig.services import CODE_HOSTS, TRACKERS
+from t3rig.services.github import verdict
 from t3rig.state import load_state, save_state
 from t3rig.threads import TaskError
 
@@ -233,7 +235,7 @@ def hosts(monkeypatch):
         host = next((h for h in ours if h.repo in named), None) or ours[0]
         return host.answer(command)
 
-    monkeypatch.setattr("t3rig.boards.run_json", run)
+    monkeypatch.setattr("t3rig.services.forge.run_json", run)
     return known
 
 
@@ -259,7 +261,7 @@ def two(rig, hosts):  # noqa: F811
 def again(rig, project=None):  # noqa: F811
     """The same, as after a restart."""
     project = project or rig.project
-    board = ADAPTERS[project.tracker.kind](project.tracker)
+    board = TRACKERS[project.tracker.kind].connect(project.tracker)
     path = rig.main.parent / "state" / "runs.json"
     new = Scheduler(project, board, rig.t3, path, code=code_host(project, board))
     for name in ("main", "hosted", "tracker", "host"):
@@ -660,8 +662,10 @@ def test_the_papers_commit_links_go_to_the_code(rig, code, url):  # noqa: F811
 
 def test_own_servers_are_asked_by_name(monkeypatch):
     asked = []
-    monkeypatch.setattr("t3rig.boards.run_json", lambda command: asked.append(command) or [])
+    monkeypatch.setattr(
+        "t3rig.services.forge.run_json", lambda command: asked.append(command) or []
+    )
     for kind, cli in (("github", "gh"), ("gitlab", "glab")):
-        board = ADAPTERS[kind](BoardConfig(kind, "a/b", {}, host="git.example"))
+        board = CODE_HOSTS[kind].connect(BoardConfig(kind, "a/b", {}, host="git.example"))
         assert board.merge_request("issue-1") is None
         assert asked[-1][:4] == [cli, "api", "--hostname", "git.example"]

@@ -9,12 +9,13 @@ import pytest
 from fastapi.testclient import TestClient
 from test_merge_requests import build, merge, replace_scheduler, reply, rig, worktree  # noqa: F401
 
-from t3rig.boards import ADAPTERS, BoardConfig, MergeRequest, TrackerError
+from t3rig.boards import BoardConfig, MergeRequest, TrackerError
 from t3rig.merges import look_up, view
 from t3rig.page import BoardServer, create_app
 from t3rig.paper import gather
 from t3rig.pause import pause, resume
 from t3rig.project import GoLive
+from t3rig.services import CODE_HOSTS
 from t3rig.snapshot import snapshot, summary
 
 URL = "https://gitlab.example/mr/1"  # Of card 1's merge request, as `build` opens it.
@@ -78,8 +79,8 @@ class Host:
         self.opened, self.merged, self.missing, self.size = list(opened), merged, missing, size
         self.kind, self.calls = kind, []
         self.config = BoardConfig(kind, "owner/code", {})
-        self.adapter = ADAPTERS[kind](self.config)
-        monkeypatch.setattr("t3rig.boards.run_json", self.run)
+        self.adapter = CODE_HOSTS[kind].connect(self.config)
+        monkeypatch.setattr("t3rig.services.forge.run_json", self.run)
 
     def run(self, command, **_):
         self.calls.append(command)
@@ -254,7 +255,7 @@ def test_the_ten_merged_last_are_listed(monkeypatch, kind):
 @pytest.mark.parametrize("kind", ["gitlab", "github"])
 def test_an_unreadable_answer_is_an_error(monkeypatch, kind):
     host = Host(monkeypatch, kind)
-    monkeypatch.setattr("t3rig.boards.run_json", lambda _: {"errors": ["no"], "data": None})
+    monkeypatch.setattr("t3rig.services.forge.run_json", lambda _: {"errors": ["no"], "data": None})
     with pytest.raises(TrackerError):
         host.adapter.merge_requests()
 

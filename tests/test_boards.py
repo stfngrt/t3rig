@@ -3,23 +3,23 @@ from unittest.mock import Mock
 import pytest
 
 from t3rig.boards import (
-    ADAPTERS,
     BoardConfig,
     Card,
     Comment,
-    GitHubProject,
     TrackerError,
     by_person,
-    run_json,
-    without_quick_actions,
 )
 from t3rig.project import STATES
+from t3rig.services import TRACKERS
+from t3rig.services.forge import run_json
+from t3rig.services.github import GitHubProject
+from t3rig.services.gitlab import without_quick_actions
 
 
 def adapter(monkeypatch, kind, *responses, project=None):
     call = Mock(side_effect=responses)
-    monkeypatch.setattr("t3rig.boards.run_json", call)
-    return ADAPTERS[kind](BoardConfig(kind, "owner/app", STATES, project)), call
+    monkeypatch.setattr("t3rig.services.forge.run_json", call)
+    return TRACKERS[kind].connect(BoardConfig(kind, "owner/app", STATES, project)), call
 
 
 def test_gitlab_labels_notes_and_pagination(monkeypatch):
@@ -294,6 +294,6 @@ def test_who_wrote_a_comment(body, person):
 def test_a_call_that_hangs_fails(monkeypatch, tmp_path, program):
     (tmp_path / program).write_text("#!/bin/sh\nexec sleep 20\n")
     (tmp_path / program).chmod(0o755)
-    monkeypatch.setattr("t3rig.boards.TIMEOUT_SECONDS", 0.2)
+    monkeypatch.setattr("t3rig.services.forge.TIMEOUT_SECONDS", 0.2)
     with pytest.raises(TrackerError, match="timed out"):
         run_json([str(tmp_path / program), "api", "user"])

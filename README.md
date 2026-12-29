@@ -27,7 +27,7 @@ t3rig setup                            # creates the board, its columns and labe
 t3rig run                              # works Ready cards; live page on http://127.0.0.1:8765/
 ```
 
-GitHub issues work too. Other trackers plug in behind one small interface; Jira is planned.
+GitHub issues work too. Other trackers and code hosts plug in behind two small contracts; Jira is planned.
 
 ## Docs
 

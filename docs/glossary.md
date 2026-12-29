@@ -1,8 +1,15 @@
 # Glossary
 
 :::{glossary}
+tracker
+  The service that holds the cards, such as GitLab or GitHub: `tracker` in `tasks.yaml`.
+
+code host
+  The service that holds the code and its {term}`merge requests <merge request>`: `code` in `tasks.yaml`,
+  or else the {term}`tracker`, if that hosts code too.
+
 board
-  The issue board in the tracker, such as a GitLab issue board. It holds all work and its state;
+  The issue board in the {term}`tracker`, such as a GitLab issue board. It holds all work and its state;
   t3rig keeps no queue of its own.
 
 card

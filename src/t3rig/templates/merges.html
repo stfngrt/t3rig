@@ -1,0 +1,6 @@
+{% extends "base.html" %}
+{% block title %}Merge requests{% endblock %}
+{% block main %}
+<header class="top"><h1>Merge requests</h1></header>
+<div sse-swap="merges">{{ merges|safe }}</div>
+{% endblock %}

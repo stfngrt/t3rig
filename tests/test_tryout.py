@@ -1,6 +1,7 @@
 """The try-outs' stand-ins, in `tryout.py`: one card from Ready to live, through the real `t3rig`
 command and real git, so that they can't fall behind the code unnoticed."""
 
+import json
 import os
 import re
 import shutil
@@ -42,6 +43,13 @@ def press(page, button):
         pass
 
 
+def states(page):
+    """What the page says of each open pull request."""
+    with urllib.request.urlopen(f"{page}api/board", timeout=10) as reply:
+        found = json.load(reply)["merge_requests"]["open"]
+    return {row["title"]: row["label"] for row in found}
+
+
 def test_a_card_goes_from_ready_to_live(go, tmp_path):
     go("start", "one")
     assert "already" in go("start", "one", fails=True)
@@ -52,6 +60,7 @@ def test_a_card_goes_from_ready_to_live(go, tmp_path):
 
     go("wait", "one", "1", "implement")
     go("push", "one", "1", "--file", "hello.txt", "--text", "hello")
+    go("pull", "one", "tidy", "--title", "Tidy up")
     press(page, "pause")
     go("end", "one", "1", "Built it.")
     assert "at work" not in go("wait", "one", "1", "In review")
@@ -61,6 +70,14 @@ def test_a_card_goes_from_ready_to_live(go, tmp_path):
     go("end", "one", "1", "Looks right.")
     press(page, "resume")
     go("wait", "one", "1", "Approve")
+    listed = {"Say hello": "Ready for you", "Tidy up": "Ready for you"}
+    assert tryout.until(lambda: states(page) == listed, 10), states(page)
+    go("comment", "one", "1", "Why?", "--on", "line")
+    go("checks", "one", "tidy", "running")
+    listed = {"Say hello": "Open comments", "Tidy up": "Tests running"}
+    assert tryout.until(lambda: states(page) == listed, 10), states(page)
+    assert "open comments" in go("merge", "one", "1", fails=True)
+    go("resolve", "one", "1")
     go("merge", "one", "1")
     press(page, "resume")
     go("wait", "one", "1", "closed")

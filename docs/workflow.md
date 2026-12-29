@@ -238,7 +238,10 @@ card moves between its steps, or someone pauses or resumes t3rig.
 
 **The pages** show the same and more, to someone who looks.
 
-- "Needs you" lists cards in Needs answer, cards in Approve with a link to their merge request,
+- "Merge requests" lists the open ones, also without a card, with [the state each is really
+  in](tasks.md#merge-request-states), what happens next and who does it, and whether the last merged ones are
+  live.
+- "Needs you" lists cards in Needs answer, cards in Approve with their merge request's state and link,
   permission prompts, cards t3rig has no record of and cards with two column labels.
 - The board page shows a card with two column labels once, in a "Two columns" section before the
   other columns, with both names. The section is there only while there is such a card.
@@ -301,6 +304,7 @@ A project's code and merge requests can be on another host than its board: `code
 where. The way of a card is the same. Here, the board is on GitLab, and the code and
 its merge requests (pull requests) are on GitHub.
 
+- **Is it ready?** The page "Merge requests" says so, or what's in the way.
 - **Yes:** merge it, or tell the lead to. At its next poll t3rig goes live, then moves the card to
   Done, closes it and removes its worktree if nothing in it is uncommitted.
 - **No:** comment on the merge request, then move the card to Ready on the board. The builder goes on in

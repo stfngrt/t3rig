@@ -11,6 +11,7 @@ from pathlib import Path
 from t3rig import __version__
 from t3rig.boards import ADAPTERS, TrackerError
 from t3rig.mcp import ACCESS_LEVELS, login
+from t3rig.merges import look_up
 from t3rig.page import HOST, serve
 from t3rig.paper import gather, publish
 from t3rig.pause import pause, read_pause, resume, when
@@ -135,8 +136,12 @@ def _run(args: argparse.Namespace) -> None:
     elif args.command == "paper":
         t3, path = T3Code(), state_file(project)
         import_files(path)
-        scheduler = Scheduler(project, board, t3, path)
-        facts = gather(scheduler, datetime.now().astimezone())
+        scheduler = Scheduler(project, board, t3, path, code=code_host(project, board))
+        listing = None
+        if project.merge_requests:
+            with suppress(TrackerError):  # The paper then says that their state is unknown.
+                listing = look_up(scheduler)
+        facts = gather(scheduler, datetime.now().astimezone(), listing)
         print(publish(scheduler.project, t3, path, facts))
     else:
         if args.interval < 1:

@@ -18,9 +18,11 @@ from pathlib import Path
 from typing import Any
 
 from t3rig.boards import card_ref
+from t3rig.merges import Listing
+from t3rig.merges import view as with_requests
 from t3rig.project import Project
 from t3rig.scheduler import Scheduler, launch, rules
-from t3rig.snapshot import needing, snapshot
+from t3rig.snapshot import snapshot, urgent
 from t3rig.state import SAVE_PAPER, database
 from t3rig.threads import (
     MAX_MESSAGE,
@@ -169,9 +171,10 @@ def commits(project: Project, since: datetime) -> list[dict[str, str]]:
     ]
 
 
-def gather(scheduler: Scheduler, end: datetime) -> dict[str, Any]:
+def gather(scheduler: Scheduler, end: datetime, listing: Listing | None = None) -> dict[str, Any]:
     """Everything the paper may be written from. Reads the board, T3, git and the history, and
-    changes none of them: `tick` would claim cards, so the scheduler is filled in by hand."""
+    changes none of them: `tick` would claim cards, so the scheduler is filled in by hand.
+    `listing` has the merge requests, for a project with those."""
     start = end - timedelta(hours=24)
     cards = scheduler.board.cards()
     scheduler.cards = {card.id: card for card in cards}
@@ -185,6 +188,8 @@ def gather(scheduler: Scheduler, end: datetime) -> dict[str, Any]:
         steps.setdefault(record["card"], []).append(record)
 
     board = snapshot(scheduler)
+    if scheduler.project.merge_requests:
+        board = with_requests(scheduler, board, listing)
     told: list[dict[str, Any]] = []
     for column in board["columns"]:
         for card in column["cards"]:
@@ -208,7 +213,7 @@ def gather(scheduler: Scheduler, end: datetime) -> dict[str, Any]:
         }
         for card in told
     ]
-    needs = [{key: card[key] for key in ("title", "url", "need")} for card in needing(board)]
+    needs = [{key: card[key] for key in ("title", "url", "need")} for card in urgent(board)]
     landed = commits(scheduler.project, start)
     return {
         "from": start.isoformat(timespec="minutes"),

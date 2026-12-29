@@ -8,7 +8,7 @@ import json
 import re
 import subprocess
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Protocol
 from urllib.parse import quote
 
@@ -28,6 +28,29 @@ PLANNER = 15  # GitLab's access level from which a member's comments reach agent
 # What GitHub's check runs and commit statuses end with. The rest, such as "cancelled", is neither.
 PASSED = {"success", "skipped", "neutral"}
 FAILED = {"failure", "timed_out", "startup_failure", "error"}
+# What GitLab's pipelines are in until they end.
+UNDERWAY = {
+    *("created", "waiting_for_resource", "preparing", "waiting_for_callback", "pending"),
+    *("running", "canceling"),
+}
+REFUSED = {  # Why GitLab doesn't allow a merge, for a person. Reasons with a field aren't here.
+    "DRAFT_STATUS": "It's still a draft",
+    "NOT_APPROVED": "It still needs an approval",
+    "REQUESTED_CHANGES": "A reviewer asked for changes",
+    "BLOCKED_STATUS": "Another merge request has to be merged first",
+    "CI_MUST_PASS": "Its pipeline has to pass first",
+    "EXTERNAL_STATUS_CHECKS": "An external check hasn't passed",
+    "JIRA_ASSOCIATION": "It has to name a Jira issue",
+    "MISSING_LINKED_WORK_ITEM": "It has to link a work item",
+    "LOCKED_PATHS": "It changes files that someone locked",
+    "LOCKED_LFS_FILES": "It changes files that someone locked",
+    "MERGE_TIME": "It may only be merged at a set time",
+    "SECURITY_POLICIES_VIOLATIONS": "It breaks a security policy",
+    "SECURITY_POLICY_PIPELINE_CHECK": "A security policy's pipeline hasn't passed",
+    "TITLE_NOT_MATCHING": "Its title doesn't follow the project's rule",
+    "COMMITS_STATUS": "Its branch is gone or has no commits",
+}
+MERGED = 10  # How many merged merge requests are listed, the last ones.
 HEARD = 500  # How many ids of comments on merge requests that aren't open any more are kept.
 
 
@@ -141,6 +164,14 @@ class MergeRequest:
     conflict: bool = False
     # Its newest pipeline's status. t3rig acts on "failed" and "success"; any other is neither.
     pipeline: str | None = None
+    # Only `merge_requests` fills in the rest, for the page that lists them.
+    title: str = ""
+    branch: str | None = None  # None if it's from a fork: anyone can name a branch there.
+    opened: str = ""  # When, as ISO 8601.
+    merged: str = ""
+    comments: bool = False  # Open ones that the host wants resolved before a merge.
+    refused: str = ""  # Another reason why the host doesn't allow the merge, for a person.
+    mergeable: bool = False  # The host says that nothing is in the way.
 
 
 class Merging(Protocol):
@@ -149,6 +180,11 @@ class Merging(Protocol):
     def merge_request(self, branch: str) -> MergeRequest | None:
         """The newest merge request from this branch of the repository itself, in any state, or
         None. Never one from a fork: anyone can name a branch there."""
+        ...
+
+    def merge_requests(self) -> list[MergeRequest]:
+        """Every open one, also from forks, and the `MERGED` that were merged last. It's asked for
+        at every poll, so the number of requests mustn't grow with the merge requests."""
         ...
 
     def merge_request_notes(self, iid: str) -> list[tuple[int | str, str]]:
@@ -236,6 +272,32 @@ class Forge:
                 return
             page += 1
 
+    def query(self, text: str, **variables: str) -> dict[str, Any]:
+        """The data that a GraphQL query, or a mutation, gives."""
+        fields = {"query": text, **variables}
+        args = [arg for key, value in fields.items() for arg in ("-f", f"{key}={value}")]
+        result = run_json([*self.cli, "graphql", *args])
+        if result.get("errors") or not result.get("data"):
+            raise TrackerError(f"`{self.cli[0]} api graphql` failed: {result.get('errors')}")
+        return result["data"]
+
+    def listed(self, text: str, **variables: str) -> Iterator[dict[str, Any]]:
+        """The merge requests that this query gives: all `open` ones, page by page, and once the
+        `merged` ones, the last one first."""
+        cursor: dict[str, str] = {}
+        while True:
+            found = next(iter(self.query(text, **variables, **cursor).values()))
+            if found is None:
+                raise TrackerError(f"can't read the merge requests of {self.config.repo}")
+            yield from found["open"]["nodes"]
+            if not cursor:
+                merged = found["merged"]["nodes"]
+                yield from sorted(merged, key=lambda row: row["mergedAt"], reverse=True)[:MERGED]
+            page = found["open"]["pageInfo"]
+            if not page["hasNextPage"]:
+                return
+            cursor = {"cursor": page["endCursor"]}
+
     def move(self, card: Card, state: str | None) -> None:
         old = card.state if card.state != state else None
         self.update(
@@ -302,6 +364,39 @@ class GitLab(Forge):
             behind=status == "need_rebase",  # Only where merges must fast-forward.
             conflict=bool(row.get("has_conflicts")) or status == "conflict",
             pipeline=(row.get("head_pipeline") or {}).get("status"),
+        )
+
+    def merge_requests(self) -> list[MergeRequest]:
+        rows = list(self.listed(GITLAB_REQUESTS, path=self.config.repo))
+        if any(row["detailedMergeStatus"] == "UNCHECKED" for row in rows):
+            # GitLab checks only when it's asked to. The next poll has the result.
+            next(self.pages("/merge_requests?state=opened&with_merge_status_recheck=true"), None)
+        return [self.described(row) for row in rows]
+
+    def described(self, row: dict[str, Any]) -> MergeRequest:
+        status = row["detailedMergeStatus"]
+        pipeline = ((row["headPipeline"] or {}).get("status") or "").lower() or None
+        if pipeline in UNDERWAY or status == "CI_STILL_RUNNING":
+            pipeline = "running"
+        return MergeRequest(
+            row["iid"],
+            row["webUrl"],
+            row["state"],
+            row["diffHeadSha"] or "",
+            behind=status == "NEED_REBASE",
+            conflict=row["conflicts"] or status == "CONFLICT",
+            pipeline=pipeline,
+            title=row["title"],
+            # A deleted fork is empty.
+            branch=row["sourceBranch"] if row["sourceProject"] == row["targetProject"] else None,
+            opened=row["createdAt"],
+            merged=row["mergedAt"] or "",
+            comments=status == "DISCUSSIONS_NOT_RESOLVED" or not row["mergeableDiscussionsState"],
+            # That it must pass is no reason of its own while it's running.
+            refused=""
+            if status == "CI_MUST_PASS" and pipeline == "running"
+            else REFUSED.get(status, ""),
+            mergeable=status == "MERGEABLE",
         )
 
     def from_here(self, row: dict[str, Any]) -> bool:
@@ -415,6 +510,24 @@ class GitLab(Forge):
         return made
 
 
+GITLAB_REQUESTS = """
+query($path:ID!, $cursor:String) {
+  project(fullPath:$path) {
+    open: mergeRequests(state:opened, first:50, after:$cursor) {
+      pageInfo { hasNextPage endCursor }
+      nodes { ...facts }
+    }
+    merged: mergeRequests(state:merged, first:10, sort:MERGED_AT_DESC) { nodes { ...facts } }
+  }
+}
+fragment facts on MergeRequest {
+  iid title webUrl state createdAt mergedAt diffHeadSha conflicts detailedMergeStatus
+  mergeableDiscussionsState sourceBranch sourceProject { id } targetProject { id }
+  headPipeline { status }
+}
+"""
+
+
 def without_quick_actions(body: str) -> str:
     """Escape lines GitLab would run as commands, such as `/close` or `/label ~Ready`. Comments
     and specs hold agents' replies, which mustn't be able to approve, close or relabel work."""
@@ -431,6 +544,60 @@ def verdict(results: list[str | None]) -> str | None:
     if results and all(result in PASSED for result in results):
         return "success"
     return "unclear" if results else None
+
+
+def rollup(commits: list[dict[str, Any]]) -> str | None:
+    """The `verdict` on the checks of a pull request's newest commit, as GraphQL gives them."""
+    checks = commits[0]["commit"]["statusCheckRollup"] if commits else None
+    if not checks:
+        return None
+    results: list[str | None] = []
+    for check in checks["contexts"]["nodes"]:
+        if "state" in check:
+            unfinished, ended = check["state"] in {"PENDING", "EXPECTED"}, check["state"]
+        else:
+            unfinished, ended = check["status"] != "COMPLETED", check["conclusion"]
+        results.append(None if unfinished else (ended or "").lower())
+    if checks["contexts"]["pageInfo"]["hasNextPage"]:
+        results.append("not listed")  # So it never counts as passed.
+    return verdict(results)
+
+
+# There's no order by the time of the merge, so more are asked for than are listed. `rules` are the
+# newer kind of branch protection. The older one is empty for an account that may not read it.
+GITHUB_REQUESTS = """
+query($owner:String!, $name:String!, $cursor:String) {
+  repository(owner:$owner, name:$name) {
+    open: pullRequests(states:OPEN, first:50, after:$cursor) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        ...facts
+        mergeable mergeStateStatus isDraft reviewDecision
+        baseRef {
+          branchProtectionRule { requiresConversationResolution }
+          rules(first:100) { nodes { parameters {
+            ... on PullRequestParameters { requiredReviewThreadResolution }
+          } } }
+        }
+        reviewThreads(last:100) { nodes { isResolved } }
+        commits(last:1) { nodes { commit { statusCheckRollup { contexts(first:100) {
+          pageInfo { hasNextPage }
+          nodes {
+            ... on CheckRun { status conclusion }
+            ... on StatusContext { state }
+          }
+        } } } } }
+      }
+    }
+    merged: pullRequests(states:MERGED, first:50, orderBy:{field:UPDATED_AT, direction:DESC}) {
+      nodes { ...facts }
+    }
+  }
+}
+fragment facts on PullRequest {
+  number title url state createdAt mergedAt headRefName headRefOid isCrossRepository
+}
+"""
 
 
 class GitHub(Forge):
@@ -488,6 +655,71 @@ class GitHub(Forge):
             behind=self.behind(row),
             conflict=row.get("mergeable") is False,  # Empty until GitHub has worked it out.
             pipeline=self.checks(sha),
+        )
+
+    def merge_requests(self) -> list[MergeRequest]:
+        owner, _, name = self.config.repo.partition("/")
+        rows = list(self.listed(GITHUB_REQUESTS, owner=owner, name=name))
+        hidden = [
+            row["headRefOid"]
+            for row in rows
+            if row["state"] == "OPEN" and (row["isDraft"] or row["mergeStateStatus"] == "BLOCKED")
+        ]
+        behind = self.all_behind(owner, name, hidden) if hidden else set()
+        return [self.described(row, row["headRefOid"] in behind) for row in rows]
+
+    def all_behind(self, owner: str, name: str, shas: list[str]) -> set[str]:
+        """Which of these commits miss some of the default branch, in one request. See `behind`."""
+        asked = " ".join(
+            f'c{i}: compare(headRef:"{sha}") {{ behindBy }}' for i, sha in enumerate(shas)
+        )
+        text = "query($owner:String!, $name:String!) { repository(owner:$owner, name:$name) "
+        text += f"{{ defaultBranchRef {{ {asked} }} }} }}"
+        found = self.query(text, owner=owner, name=name)["repository"]["defaultBranchRef"]
+        return {sha for i, sha in enumerate(shas) if found[f"c{i}"]["behindBy"] > 0}
+
+    def described(self, row: dict[str, Any], behind: bool) -> MergeRequest:
+        """A pull request from `GITHUB_REQUESTS`. `behind`: it's blocked, and misses commits."""
+        about = MergeRequest(
+            str(row["number"]),
+            row["url"],
+            "merged" if row["state"] == "MERGED" else "opened",
+            row["headRefOid"],
+            title=row["title"],
+            branch=None if row["isCrossRepository"] else row["headRefName"],
+            opened=row["createdAt"],
+            merged=row["mergedAt"] or "",
+        )
+        if about.state == "merged":
+            return about
+        state = row["mergeStateStatus"]
+        pipeline = rollup(row["commits"]["nodes"])
+        base = row["baseRef"] or {}
+        rules = [rule["parameters"] or {} for rule in (base.get("rules") or {}).get("nodes", [])]
+        resolving = (base.get("branchProtectionRule") or {}).get(
+            "requiresConversationResolution"
+        ) or any(rule.get("requiredReviewThreadResolution") for rule in rules)
+        refused = ""
+        if row["isDraft"]:
+            refused = "It's still a draft"
+        elif state == "BLOCKED":
+            refused = {
+                "CHANGES_REQUESTED": "A reviewer asked for changes",
+                "REVIEW_REQUIRED": "It still needs an approving review",
+            }.get(row["reviewDecision"], "")
+            if not refused and pipeline == "unclear":
+                refused = "One of its checks ended without passing, or waits for a person"
+            elif not refused and pipeline != "running":
+                refused = "GitHub blocks it without saying why"
+        return replace(
+            about,
+            behind=behind or state == "BEHIND",
+            conflict=row["mergeable"] == "CONFLICTING" or state == "DIRTY",
+            pipeline=pipeline,
+            comments=bool(resolving)
+            and not all(thread["isResolved"] for thread in row["reviewThreads"]["nodes"]),
+            refused=refused,
+            mergeable=state in {"CLEAN", "HAS_HOOKS"},
         )
 
     def behind(self, row: dict[str, Any]) -> bool:
@@ -623,13 +855,7 @@ class GitHubProject(GitHub):
     """Use Projects v2 Status, scoped to issues belonging to the configured repository."""
 
     def graphql(self, query: str, **variables: str) -> dict[str, Any]:
-        args = [*self.cli, "graphql", "-f", f"query={query}", "-f", f"id={self.config.project_id}"]
-        for key, value in variables.items():
-            args.extend(["-f", f"{key}={value}"])
-        result = run_json(args)
-        if result.get("errors") or not result.get("data"):
-            raise TrackerError(f"GitHub Project request failed: {result.get('errors')}")
-        return result["data"]
+        return self.query(query, id=self.config.project_id, **variables)
 
     def cards(self) -> list[Card]:
         self.items = {}

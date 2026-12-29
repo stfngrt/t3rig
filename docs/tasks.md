@@ -309,8 +309,8 @@ its branch:
 | No changes at all | Done, as without merge requests |
 
 **Merging it is your yes,** also while the review still runs: it then goes live once the review has
-passed. t3rig has no page or button for it, on purpose: the merge request is the one place to
-approve. t3rig sees the merge at its next poll, goes live, then moves the card to
+passed. t3rig's pages only [show the merge requests](#merge-request-states). They have no button to merge,
+on purpose: the merge request is the one place to approve. t3rig sees the merge at its next poll, goes live, then moves the card to
 Done and closes it. If a request to GitLab or GitHub fails, it's tried again at the next poll. t3rig never
 merges. If the merge request is closed without merging, the lead is told
 once, and the card stays in Approve.
@@ -363,6 +363,41 @@ if it goes back to its builder, both work at once.
 A card whose questions are answered while every place is taken finishes that step, and its builder waits
 in the running column, ahead of the cards in Ready. The board page says what it waits for.
 
+(merge-request-states)=
+### What state each is in
+
+The page "Merge requests" lists every open one of the project, also those without a card and those from
+forks. Those that wait for you come first, then the rest, each oldest first. For each it says which card
+it belongs to, how long ago it was opened, what happens next, and one state. If several hold, it's the first of
+these:
+
+| State | When |
+|---|---|
+| In conflict, Out of date | As in the table above |
+| Tests failed | As above |
+| Open comments | The host wants them resolved before the merge. Where it doesn't, they aren't shown |
+| Refused | The host doesn't allow the merge for another reason. The page names it, such as a draft or a missing approval, or says that the host gives none |
+| Tests running | As above |
+| Still being built or reviewed | Its card isn't in Approve yet, even if the host would allow the merge |
+| Unknown | The host gives an answer t3rig doesn't know, or is still working it out. Also a card that isn't on the board |
+| Ready for you | The host allows the merge, and all checks passed or there are none |
+
+**What waits for you** is what's ready, a card in Needs answer, and a card in Approve with open comments or
+refused: t3rig sends nobody for those two. Resolve the comments, or move the card to Ready to send it back
+to the builder. "Needs you" shows the same states for the cards in Approve. It also lists those that only
+have to wait, but doesn't count them in its number. It does count an unknown state.
+
+**One without a card** has no builder, and the page says so. t3rig can't tell the lead's own small ones from
+others.
+
+**Below are the 10 merged last,** and whether they're live: going live, running, going live failed, not live
+yet, because the card isn't finished, or unknown, if there was no card or t3rig has no record of it.
+Without `go_live`, they only say "Merged".
+
+The states come from the code host, never from what an agent said. t3rig asks as often as it polls, but
+beside the polls. If the host fails or hangs, the page keeps the last states and says how old they are,
+and the board's work goes on.
+
 (code-elsewhere)=
 ### Code on another host
 
@@ -385,7 +420,8 @@ access](permissions.md#who-reaches-agents). `origin` in the project's folder mus
 
 For merge requests on GitHub, t3rig makes about eight requests per poll for each card in Approve, so
 around 1,000 an hour. GitHub allows an account 5,000. With several cards in Approve at once, set a longer
-`--interval`.
+`--interval`. The page with [their states](#merge-request-states) adds one or two requests per poll, and
+one more for every 50 open ones. They count towards a limit of their own, for GraphQL.
 
 ### Going live
 
@@ -563,11 +599,12 @@ stays changed.
 
 ## The pages
 
-`t3rig run` serves the paper, the board, what needs you, the archive and the [settings](#settings) at
+`t3rig run` serves the paper, the board, what needs you, with `merge_requests` the [merge
+requests](#merge-request-states), the archive and the [settings](#settings) at
 <http://127.0.0.1:8765/>. They update by themselves, except the settings, which show how they were when the
 page was loaded. Each card on the board shows what the tracker can't: its steps, with links
 to their threads. The Ready column is the queue in its order, and its first card says what it waits for,
-such as "Starts when #29 is merged". So does a spec or plan further down that starts before it. `/api/board` has the same data as JSON. Its `paused` is `null`, or
+such as "Starts when #29 is merged". So does a spec or plan further down that starts before it. `/api/board` has the same data as JSON, with the merge requests. Its `paused` is `null`, or
 says `since` when t3rig is [paused](#pausing) and where that came from (`by`). Both are empty if the
 pause file can't be read.
 

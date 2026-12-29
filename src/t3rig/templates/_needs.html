@@ -1,6 +1,9 @@
+{% if listing_error and needing|selectattr("merge_request")|list %}
+<p class="error">Can't reach {{ board.merge_requests.host }}. The merge requests' states are from {{ board.merge_requests.at|ago }}.</p>
+{% endif %}
 <ul class="needs">
   {% for card in needing %}
-  <li>
+  <li{% if card.waits %} class="waits"{% endif %}>
     <h2><a href="{{ card.url }}">{{ card.title }}</a></h2>
     <p>{{ card.need }}{% if (card.needs_input or card.talking) and card.started_here %}{% for step in card.steps if step.result == "current" and step.link %}: <a href="{{ step.link }}">open its thread</a>{% endfor %}{% endif %}{% if card.merge_request %}: <a href="{{ card.merge_request }}">open the merge request</a>{% endif %}</p>
     {% if card.reason %}<details><summary>What it said</summary><p class="said">{{ card.reason }}</p></details>{% endif %}

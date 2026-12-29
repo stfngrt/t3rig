@@ -184,7 +184,11 @@ def snapshot(scheduler: Scheduler) -> dict[str, Any]:
             "merge_request": (run or {}).get("mr", {}).get("url")
             if card.state == APPROVE
             else None,
+            "merge_request_closed": bool((run or {}).get("closed")),
             "going_live": bool(run) and "live" in run and card.state == APPROVE,
+            # Whether its builder is at work, or next.
+            "building": run is not None and run["step"] == project.place_from(run["choice"]),
+            "waits": False,  # What it needs isn't from the person just now. See `merges.view`.
         }
         if card.conflict:
             wrong = card.problem[0].upper() + card.problem[1:]
@@ -200,7 +204,7 @@ def snapshot(scheduler: Scheduler) -> dict[str, Any]:
 
 
 def need(card: dict[str, Any], state: str | None) -> str:
-    """What a card needs from the person, or nothing."""
+    """What a card needs from the person, or nothing. One that `waits` has this too."""
     if card["needs_input"]:
         return "Its agent asks something in T3"
     if card["talking"]:
@@ -210,19 +214,25 @@ def need(card: dict[str, Any], state: str | None) -> str:
     if card["going_live"]:
         return ""
     if card["merge_request"]:
-        return "Its merge request waits for you: merge it to approve, or comment and move to Ready"
+        return "Its merge request is open"  # `merges.view` says what state it's in.
     if state == "blocked":
         return "Waiting for your answer"
     return "Not started by this t3rig: check it, then move it to Ready" if card["unknown"] else ""
 
 
 def needing(board: dict[str, Any]) -> list[dict[str, Any]]:
+    """What "Needs you" lists: also cards in Approve whose merge request only has to wait."""
     return [card for column in board["columns"] for card in column["cards"] if card["need"]]
+
+
+def urgent(board: dict[str, Any]) -> list[dict[str, Any]]:
+    """The cards that wait for the person now. Only these are counted."""
+    return [card for card in needing(board) if not card["waits"]]
 
 
 def summary(board: dict[str, Any]) -> list[str]:
     cards = {column["state"]: column["cards"] for column in board["columns"]}
-    needs = len(needing(board))
+    needs = len(urgent(board))
     active = len(cards["running"]) + len(cards["review"])
     queued = len(cards["ready"])
     return [

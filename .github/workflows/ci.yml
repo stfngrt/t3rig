@@ -33,6 +33,8 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - run: uv sync --locked
       - run: uv run pytest
+      - run: uv run playwright install --with-deps --only-shell chromium
+      - run: uv run pytest -m browser
 
   docs:
     runs-on: ubuntu-latest

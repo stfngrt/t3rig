@@ -668,6 +668,8 @@ as a comment, as you wrote it, and moves the card to Ready:
   nothing is posted. The page says so, and your text stays in the box.
 - **Nothing is posted twice.** If the comment is posted but the card can't be moved, the page says so. Try
   again with the same text: t3rig first looks for it among the comments.
+- **If GitLab, GitHub or T3 can't be reached,** the page says whether something was posted, then the program's
+  own error. Your text stays in the box.
 - **The comment counts as yours,** so a text that starts with `t3rig:` or `t3rig ·`, or has a 🤖 line at the
   top or bottom, is refused. t3rig's own hidden markers are taken out.
 - **Questions from before t3rig had this page** are only on the card's page, among its comments.

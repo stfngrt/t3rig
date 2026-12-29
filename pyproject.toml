@@ -49,12 +49,15 @@ select = ["E", "F", "I", "UP", "B"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["browser: the pages' scripts in a real browser, only with `-m browser`"]
+addopts = "-m 'not browser' --strict-markers"
 
 [dependency-groups]
 dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.3",
     "httpx2>=2.16.0",
+    "playwright>=1.66.1",
 ]
 docs = [
     "furo>=2025.12.19",

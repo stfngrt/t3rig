@@ -62,6 +62,11 @@ def ago(timestamp: str | None) -> str:
     return f"{long} ago" if long else "just now"
 
 
+def clock(timestamp: str) -> str:
+    """The time of day, on this machine's clock."""
+    return f"{datetime.fromisoformat(timestamp).astimezone():%H:%M:%S}"
+
+
 def waited(timestamp: str) -> str:
     return f"It has waited {lasted(timestamp) or 'less than a minute'}"
 
@@ -100,6 +105,7 @@ class BoardServer:
         self.changed = asyncio.Condition()
         self.templates = Environment(loader=PackageLoader("t3rig", "templates"), autoescape=True)
         self.templates.filters["ago"] = ago
+        self.templates.filters["clock"] = clock
         self.templates.filters["when"] = when
         self.templates.filters["waited"] = waited
         self.templates.filters["markdown"] = markdown

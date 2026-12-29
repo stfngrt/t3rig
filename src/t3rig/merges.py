@@ -111,7 +111,9 @@ def view(
             return card
         if row := by_url.get(url):
             waits = not row["yours"] and row["state"] != "unknown"
-            return card | {"need": f"{row['label']}. {row['next']}", "waits": waits}
+            need = f"{row['label']}. {row['next']}"
+            below = f"{row['label']}. {HERE.get(row['state'], row['next'])}"
+            return card | {"need": need, "need_here": below, "waits": waits}
         if url in gone:
             return card | {"need": "", "starts": "Merged: t3rig goes on with it at its next poll"}
         if card["merge_request_closed"]:
@@ -146,6 +148,13 @@ def without_card(state: str, request: MergeRequest, host: str) -> str:
         "refused": f"{request.refused}. {nobody}",
         "unknown": f"t3rig can't tell what state {host} has it in",
     }.get(state, nobody)
+
+
+# In place of what `in_approve` says, on the card's own page, whose button comments and moves it.
+HERE = {
+    "ready": "Everything passed: merge it to approve, or send it back with changes below",
+    "comments": "Resolve them, or send it back with changes below",
+}
 
 
 def in_approve(

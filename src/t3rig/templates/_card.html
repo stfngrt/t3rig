@@ -14,7 +14,7 @@
     {% for step in card.steps if step.result == "current" and step.link %}<a href="{{ step.link }}">Its thread</a>{% endfor %}
   </p>
 </header>
-{% if card.need %}<p class="need{% if card.waits %} waits{% endif %}">{{ card.need }}</p>
+{% if card.need %}<p class="need{% if card.waits %} waits{% endif %}">{{ card.need_here if editable and card.stop and card.need_here else card.need }}</p>
 {% elif card.waiting_for %}<p>Waiting for {{ card.waiting_for|join(", ") }}</p>
 {% elif card.starts %}<p>{{ card.starts }}</p>{% endif %}
 {% if card.need and card.stop and card.stop.since %}<p class="fact">{{ card.stop.since|waited }}</p>{% endif %}

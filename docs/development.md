@@ -5,6 +5,7 @@ Requires [uv](https://docs.astral.sh/uv/).
 ```sh
 uv run t3rig --version
 uv run pytest
+uv run pytest -m browser
 uv run ruff check .
 uv run ruff format --check .
 uv run sphinx-build -W -b html docs docs/_build/html
@@ -16,7 +17,7 @@ merge request. GitHub then runs them again as the independent check, in `.github
 merge rules on GitHub refer to those names, so change them only together.
 
 **To save time, run the tests in parts at the same time,** from the repository's root, since some tests
-read its files. Together these are the whole suite:
+read its files. Together these are all but the browser tests:
 
 ```sh
 uv run pytest -q tests/test_[a-l]*.py &
@@ -27,6 +28,19 @@ wait
 
 Each part prints its own result, in any order, so look for three that passed: `wait` succeeds even if
 one failed.
+
+**The browser tests** in `tests/test_browser.py` check the pages' own scripts in a real browser, on
+[try-outs](#trying-t3rig-out). They take over half a minute, so a plain `pytest` leaves them out.
+Install the browser once, and again after an update of `playwright` in `uv.lock`:
+
+```sh
+uv run playwright install --only-shell chromium   # Into ~/.cache/ms-playwright.
+uv run pytest -m browser
+```
+
+Without the browser they're skipped, and the result says so: "6 skipped" isn't a pass. On GitHub, `test` installs it,
+and fails without it. If the browser itself doesn't start, it may miss system libraries:
+`uv run playwright install-deps chromium` installs them, with `sudo`.
 
 **Tests can't reach the real T3 or its sign-in:** `tests/conftest.py` gives each a home folder of its own, with a
 made-up sign-in and a `t3` that only fails.
@@ -68,7 +82,8 @@ In a script, use a function instead of the alias: `tryout() { uv run python test
   `--line ""` for questions. `--status failed` is a run that broke. This is one that Claude's usage
   limit stopped, with a reset time that's soon: `end one 1 "You've hit your 5-hour limit · resets 3:20pm (Europe/Berlin)" --line ""
   --status failed`. t3rig goes on two minutes after that time.
-- **The operator:** `comment`, also `--on pull`, `line` or `review`, and `move` to a column.
+- **The operator:** `comment`, also `--on pull`, `line` or `review`, `move` to a column, and `label`, which
+  can also put a card in two columns.
 - **Pull requests:** `pull` opens one without a card, from a new branch, which then stands for the card in
   `checks`, `merge` and `comment`. A comment `--on line` blocks the merge until `resolve`. The page "Merge
   requests" shows all of this.

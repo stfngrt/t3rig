@@ -81,6 +81,7 @@ WHY = {  # Why a card is in Needs answer, as the lead is told. Only t3rig's own 
     "questions": "its agent asks questions",
     "approve": "a spec waits for approval",
     "blocked": "its agent is blocked",
+    "findings": "no step is left that can fix a check's findings",
     "missing": "it has changes but no open merge request",
     "incomplete": "its worktree has work that isn't in its merge request",
     "pipeline": "its merge request's pipeline failed again after a fix",
@@ -94,11 +95,21 @@ WHY = {  # Why a card is in Needs answer, as the lead is told. Only t3rig's own 
 GONE = "no longer available"  # In T3's error about a thread that was deleted.
 SETTINGS = ("provider", "model", "effort", "mode")  # Of a task. A thread keeps the ones it got.
 NO_WORKTREE = "lost its worktree"
+NO_FIXER = (
+    "No step is left that can fix these findings: every step of the workflow is a check, and none "
+    "may look again."
+)
 FIXES = {  # Why a waiting merge request goes back to the builder, and what it's told to do.
     "behind": "the default branch moved on. Bring the branch up to date with it",
     "conflict": "it has a conflict with the default branch. Resolve it",
     "pipeline": "its pipeline failed. Fix what failed",
 }
+
+
+class FindingsError(TaskError):
+    """Findings that would be dropped. `why` is a key of `WHY`."""
+
+    why = "findings"
 
 
 def state_file(project: Project) -> Path:
@@ -1287,10 +1298,28 @@ class Scheduler:
         first = run["step"]
         if self.paused() or not self.pass_by(run, flow):
             return False
-        names = " and ".join(dict.fromkeys(flow.steps[first : run["step"]]))
-        why = f"because `reviews` is now {flow.reviews}"
-        self.onward(card, run, flow, f"t3rig: left out {names}, {why}.")
+        to = None
+        if "brief" in run:  # A check's findings, which this one was to deal with.
+            to = self.fixer(run, flow, first)
+            if to is None:
+                raise FindingsError(NO_FIXER)
+            self.go_back(run, to)
+            left_out = flow.steps[first]
+        else:
+            left_out = " and ".join(dict.fromkeys(flow.steps[first : run["step"]]))
+        said = f"t3rig: left out {left_out}, because `reviews` is now {flow.reviews}."
+        if to is not None:
+            said += f" The findings go to {flow.steps[to]}."
+        self.onward(card, run, flow, said)
         return True
+
+    def fixer(self, run: dict, flow: Workflow, step: int) -> int | None:
+        """The step that deals with findings sent back to this one: another if this is a check that
+        may not look any more. None if there are only such checks."""
+        looks = run.get("checked", [])
+        if self.project.used_up(flow, step, looks):
+            step = self.project.not_a_check(flow, step)
+        return None if self.project.used_up(flow, step, looks) else step
 
     def pass_by(self, run: dict, flow: Workflow) -> bool:
         """Point the run past the checks that are used up. Says whether there were any."""
@@ -1430,10 +1459,12 @@ class Scheduler:
         elif outcome == "T3RIG CHANGES" and template.returns_to in flow.steps[:step]:
             self.record(card.id, run, "changes", text)
             self.looked(run, step, template)
-            run["round"] += 1
             back = max(i for i in range(step) if flow.steps[i] == template.returns_to)
-            if self.project.used_up(flow, back, run["checked"]):  # A check that can't look again.
-                back = self.project.not_a_check(flow, back)
+            back = self.fixer(run, flow, back)
+            if back is None:
+                self.finish(card, run, "blocked", f"{summary}\n\n{NO_FIXER}", "findings")
+                return
+            run["round"] += 1
             run["brief"] = (
                 f"{template.name} sent the card back. Its findings are in its last reply on the "
                 "card. Say in your report for each of them how you fixed it, or why you didn't."
@@ -1481,7 +1512,10 @@ class Scheduler:
         if not self.project.worktrees:
             return True
         tree = find_worktree(self.project.cwd, card_branch(card.id))
-        return not tree or not tree.exists() or uncommitted(tree) or ahead(tree) > 0
+        try:
+            return not tree or not tree.exists() or uncommitted(tree) or ahead(tree) > 0
+        except TaskError:  # Without a remote, for example, there's nothing to compare it with.
+            return True
 
     def onward(self, card: Card, run: dict, flow: Workflow, summary: str) -> None:
         """On to the step `run` now points at, to Done, or to the operator's approval."""

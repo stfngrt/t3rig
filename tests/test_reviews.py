@@ -8,6 +8,7 @@ from dataclasses import replace
 import pytest
 from test_merge_requests import (  # noqa: F401
     TASKS,
+    git,
     push_fix,
     replace_scheduler,
     reply,
@@ -423,3 +424,65 @@ def test_a_workflow_of_only_checks_needs_a_look(tmp_path):
     assert load(tmp_path, ", reviews: 1", "[review, audit]") == 1
     with pytest.raises(TaskError, match="all of its steps are checks"):
         load(tmp_path, ", reviews: 0", "[review, audit]")
+
+
+# Findings are never dropped.
+
+
+def audited(r, reviews, *steps):  # noqa: F811
+    """`audit` sends the card back to `review`, which is a check too."""
+    r = looking(r, reviews, steps)
+    audit = replace(r.project.tasks["review"], name="audit", returns_to="review")
+    r.project = replace(r.project, tasks=r.project.tasks | {"audit": audit})
+    worktree(r)
+    return r
+
+
+def test_findings_that_no_step_can_fix_stop_the_card(rig):  # noqa: F811
+    r = audited(rig, 1, "review", "audit")
+    reply(r, "Fine.\nT3RIG DONE")
+    reply(r, "It breaks.\nT3RIG CHANGES")
+    note = r.board.notes["1"][-1]
+    assert states(r) == {"1": "blocked"} and "It breaks." in note
+    assert "No step is left that can fix these findings" in note
+    assert "no step is left that can fix a check's findings" in to_lead(r)[-1]
+
+
+@pytest.mark.parametrize(
+    ("steps", "state"),
+    [(("review", "audit"), "blocked"), (("implement", "review", "audit"), "running")],
+)
+def test_findings_outlast_a_lower_number(rig, steps, state):  # noqa: F811
+    """`review` could look again, but the number drops before it starts."""
+    r = audited(rig, 2, *steps)
+    if "implement" in steps:
+        built(r)
+    reply(r, "Fine.\nT3RIG DONE")
+    reply(r, "It breaks.\nT3RIG CHANGES")
+    assert current(r) == "review" and "thread" not in r.runs["1"]
+    number(r, 1)
+    r = replace_scheduler(r)
+    r.tick()
+    assert states(r) == {"1": state}
+    if state == "running":
+        r.tick()
+        assert current(r) == "implement" and "It breaks." in r.t3.sent[-1][1]
+    else:
+        assert "no step is left that can fix a check's findings" in to_lead(r)[-1]
+
+
+@pytest.mark.parametrize("commits", [True, False])
+@pytest.mark.parametrize("gone", ["remote", "head"])
+def test_a_card_is_done_where_t3rig_cant_compare(rig, commits, gone):  # noqa: F811
+    """Without a remote, or if git doesn't know its default branch, the note is there to be safe."""
+    r = looking(rig, 0, ("implement",))
+    r.project = replace(r.project, merge_requests=False)
+    path = worktree(r)
+    if commits:
+        git(path, "commit", "-q", "--allow-empty", "-m", "work")
+    if gone == "remote":
+        git(r.main, "remote", "remove", "origin")
+    else:
+        git(r.main, "remote", "set-head", "origin", "--delete")
+    reply(r, "Built.\nT3RIG DONE")
+    assert states(r) == {"1": "done"} and NOBODY in to_lead(r)[-1]

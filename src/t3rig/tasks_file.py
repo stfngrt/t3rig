@@ -51,7 +51,8 @@ def data(text: str) -> dict[str, Any]:
 
 def values(raw: dict[str, Any]) -> dict[str, Any]:
     """Every setting that the page can change, by its name, as loading the file gives it. Without
-    the rules, since a file can be from another version of t3rig. None if it's left out."""
+    the rules, since a file can be from another version of t3rig. None if it's left out. Also the
+    `reviews` of a workflow without checks, which count again once it has one."""
 
     def text(value: Any) -> Any:
         return value.strip() if isinstance(value, str) else value
@@ -69,12 +70,16 @@ def values(raw: dict[str, Any]) -> dict[str, Any]:
         for name, flow in raw.get("workflows", {}).items():
             found[f"workflows.{name}.steps"] = list(flow["steps"])
             found[f"workflows.{name}.then"] = text(flow.get("then"))
-            checks = [s for s in flow["steps"] if raw["tasks"][s].get("returns_to")]
-            if checks:
-                found[f"workflows.{name}.reviews"] = reviews_of(flow, checks)
+            found[f"workflows.{name}.reviews"] = reviews_of(flow, checks_of(raw, name))
         return found
     except (AttributeError, KeyError, TypeError) as error:
         raise TaskError("tasks.yaml can't be read: its tasks or workflows are damaged") from error
+
+
+def checks_of(raw: dict[str, Any], flow: str) -> list[str]:
+    """The steps of a workflow that are checks."""
+    steps = raw["workflows"][flow]["steps"]
+    return [step for step in steps if raw["tasks"][step].get("returns_to")]
 
 
 def entries(raw: dict[str, Any]) -> dict[Entry, Any]:

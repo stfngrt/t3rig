@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}Settings{% endblock %}
+
+{% macro shown(value, unset) %}{{ unset if value is none else value }}{% endmacro %}
+
+{% macro field(name, label, unset="", list="") %}
+{% set setting = settings[name] %}
+<div class="setting{% if setting.changed %} changed{% endif %}">
+  <label>{{ label }}
+    {% if not editable %}<b>{{ shown(setting.value, unset) }}</b>
+    {% elif list %}<input name="{{ name }}" value="{{ shown(setting.value, '') }}" placeholder="{{ unset }}" list="{{ list }}" spellcheck="false">
+    {% else %}<input name="{{ name }}" value="{{ shown(setting.value, '') }}" placeholder="{{ unset }}" type="number" min="1" step="1"{% if not unset %} required{% endif %}>{% endif %}
+  </label>
+  {% if setting.changed %}
+  <p>{{ "Changed here, but not used: " ~ setting.problem ~ "." if setting.problem else "Changed here." }} In tasks.yaml: {{ shown(setting.original, unset) }}
+    {%- if editable %} <button type="button" data-back="{{ name }}" aria-label="Go back to tasks.yaml for {{ name }}">Go back to it</button>{% endif %}</p>
+  {% endif %}
+</div>
+{% endmacro %}
+
+{% macro save() %}
+{% if editable %}<div class="save"><button>Save</button> <output aria-live="polite"></output></div>{% endif %}
+{% endmacro %}
+
+{% block main %}
+<header class="top">
+  <h1>Settings</h1>
+  <p class="summary">Changes here are kept on this computer and leave tasks.yaml as it is. They count from the next decision or the next step that starts. Agents at work finish as they are.</p>
+</header>
+{% if problem %}<p class="error">{{ problem }}{% if editable %} The next change you save here replaces it.{% endif %}</p>{% endif %}
+{% for name, values in suggested.items() %}
+<datalist id="{{ name }}">{% for value in values %}<option value="{{ value }}"></option>{% endfor %}</datalist>
+{% endfor %}
+<div class="settings">
+  <form data-settings autocomplete="off">
+    <h2>Cards</h2>
+    {{ field("max_parallel", "Cards worked on at once") }}
+    {{ field("wake_lead_minutes", "Minutes until the lead is woken, while cards are open", "never") }}
+    {{ save() }}
+  </form>
+  <form data-settings autocomplete="off">
+    <h2>Review rounds</h2>
+    {% for name in workflows %}{{ field("workflows." ~ name ~ ".max_review_rounds", name) }}{% endfor %}
+    {{ save() }}
+  </form>
+  {% for name, task in tasks.items() %}
+  <form data-settings autocomplete="off">
+    <h2>{{ name }} <small>{{ task.provider }}</small></h2>
+    {{ field("tasks." ~ name ~ ".model", "Model", "T3's default", "model-" ~ task.provider) }}
+    {{ field("tasks." ~ name ~ ".effort", "Effort", "T3's default", "effort-" ~ task.provider) }}
+    {{ save() }}
+  </form>
+  {% endfor %}
+</div>
+{% endblock %}

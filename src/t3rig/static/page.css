@@ -155,7 +155,7 @@ body:has(.paused) .pause { display: none; }
 .turn .on { margin-left: auto; text-align: right; }
 .empty h1 { font-size: 2rem; margin-bottom: 8px; }
 
-/* Needs you, the archive and the activity log. */
+/* Needs you, the archive, the settings and the activity log. */
 .needs { max-width: 760px; }
 .needs li { padding: 16px 0; border-bottom: 1px solid var(--line); }
 .needs h2 { font-size: 1.125rem; line-height: 1.35; }
@@ -168,6 +168,21 @@ body:has(.paused) .pause { display: none; }
 .month li:first-child a { font-weight: 600; }
 .month li a { text-decoration: none; }
 .month li a:hover { text-decoration: underline; }
+/* The settings. */
+.settings { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; align-items: start; max-width: 1060px; }
+.settings form { padding: 14px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
+.settings h2 { margin-bottom: 8px; font-size: 1rem; }
+.settings h2 small { color: var(--muted); font: .8125rem var(--mono); }
+.setting { padding: 6px 0 6px 10px; border-left: 3px solid transparent; font-size: .9375rem; }
+.setting.changed { border-color: var(--amber); }
+.setting label { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+.setting input { width: 11.5rem; padding: 4px 8px; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; }
+.setting input[type="number"] { width: 5.5rem; }
+.setting p { margin-top: 4px; color: var(--amber); font-size: .8125rem; overflow-wrap: anywhere; }
+.setting p button { margin-left: 4px; padding: 1px 8px; color: var(--text); }
+.save { margin-top: 8px; padding-left: 13px; }
+.save output { margin-left: 6px; color: var(--muted); font-size: .875rem; }
+
 .log { margin-top: 36px; }
 .log ol { margin-top: 8px; max-height: 22rem; overflow-y: auto; font: .8125rem/1.6 var(--mono); }
 .log li { overflow-wrap: anywhere; }

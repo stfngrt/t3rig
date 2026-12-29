@@ -3,6 +3,7 @@
   {%- if name == "paper" %}<path d="M4 5h13v14H6a2 2 0 0 1-2-2zM17 9h3v8a2 2 0 0 1-2 2M7 9h7M7 12.5h7M7 16h4"/>
   {%- elif name == "board" %}<path d="M4 4.5h4.5v15H4zM10 4.5h4.5v9H10zM16 4.5h4v12h-4z"/>
   {%- elif name == "needs" %}<path d="M12 3.5a6 6 0 0 0-6 6V14l-1.8 3h15.6L18 14V9.500a6 6 0 0 0-6-6zM10 20h4"/>
+  {%- elif name == "settings" %}<path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 5a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM9 15a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/>
   {%- else %}<path d="M4 5h16v4H4zM5.500 9v10h13V9M10 13h4"/>{% endif -%}
 </svg>
 {% endmacro %}
@@ -21,7 +22,7 @@
 </head>
 <body hx-ext="sse" sse-connect="/api/stream">
   <nav class="rail" aria-label="Main">
-    {% for key, address, label in [("paper", "/", "Paper"), ("board", "/board", "Board"), ("needs", "/needs", "Needs you"), ("archive", "/archive", "Archive")] %}
+    {% for key, address, label in [("paper", "/", "Paper"), ("board", "/board", "Board"), ("needs", "/needs", "Needs you"), ("archive", "/archive", "Archive"), ("settings", "/settings", "Settings")] %}
     <a href="{{ address }}"{% if here == key %} aria-current="page"{% endif %}>
       {{ icon(key) }}<span>{{ label }}</span>
       {% if key == "needs" %}<span sse-swap="badge">{{ badge|safe }}</span>{% endif %}

@@ -1,4 +1,4 @@
-// Pausing, the side list and the paper's options. Changes carry a header that other websites can't send here.
+// Pausing, the settings, the side list and the paper's options. Changes carry a header that other websites can't send here.
 
 const post = (path, body = {}) =>
   fetch(path, {
@@ -29,6 +29,32 @@ document.addEventListener("change", async (event) => {
   if (!form || !form.reportValidity()) return;
   const response = await post("/api/paper/schedule", { at: form.on.checked ? form.at.value : "" });
   form.querySelector("output").textContent = response.ok ? "Saved" : "Not saved";
+});
+
+// The settings. Only what was edited is sent, so an old page can't undo a newer tasks.yaml.
+const store = async (path, body, output) => {
+  const response = await post(path, body).catch(() => null);
+  if (response?.ok) return location.reload();
+  const detail = response && (await response.json().catch(() => ({}))).detail;
+  const why = typeof detail === "string" ? detail : response ? `t3rig answered ${response.status}` : "can't reach t3rig";
+  output.textContent = `Not saved: ${why}`;
+};
+
+document.addEventListener("submit", (event) => {
+  const form = event.target.closest("[data-settings]");
+  if (!form) return;
+  event.preventDefault();
+  const edited = [...form.querySelectorAll("input")].filter((input) => input.value !== input.defaultValue);
+  const value = (input) => (input.value.trim() === "" ? null : input.type === "number" ? Number(input.value) : input.value);
+  const changes = Object.fromEntries(edited.map((input) => [input.name, value(input)]));
+  const output = form.querySelector("output");
+  if (edited.length) store("/api/settings", { changes }, output);
+  else output.textContent = "Nothing was changed";
+});
+
+document.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-back]");
+  if (button) store("/api/settings/back", { setting: button.dataset.back }, button.form.querySelector("output"));
 });
 
 // A new paper has been written: show it, unless an older one is being read.

@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from t3rig import live
+from t3rig import live, settings
 from t3rig.boards import (
     ADAPTERS,
     Board,
@@ -391,7 +391,8 @@ class Scheduler:
         out: Callable[[str], None] = lambda line: print(line, flush=True),
         code: Merging | None = None,
     ):
-        self.project, self.board, self.t3, self.path, self.out = project, board, t3, path, out
+        self.configured = project  # As tasks.yaml has it. See `project`.
+        self.board, self.t3, self.path, self.out = board, t3, path, out
         self.code: Merging = code or board  # Where the merge requests are: see `code_host`.
         state = load_state(path)
         self.runs: dict[str, dict] = state.get("runs", {})
@@ -444,6 +445,15 @@ class Scheduler:
                 "woken": self.woken,
             },
         )
+
+    @property
+    def project(self) -> Project:
+        """The project with the settings as they are now, which the page can change at any time."""
+        return settings.current(self.configured, self.path)
+
+    @project.setter
+    def project(self, project: Project) -> None:
+        self.configured = project
 
     def paused(self) -> bool:
         """Whether nothing new may start. Asked each time before something would."""
@@ -719,7 +729,8 @@ class Scheduler:
         if not self.spoke:
             self.spoke = moment.isoformat()
             self.save()
-        if moment - datetime.fromisoformat(self.spoke) < timedelta(minutes=every * 2**times):
+        waited = (moment - datetime.fromisoformat(self.spoke)) / timedelta(minutes=1)
+        if waited < every * 2**times:  # As numbers: a timedelta can't hold every setting.
             return
         if not any(c.conflict or c.state not in {None, "done"} for c in self.cards.values()):
             return

@@ -240,6 +240,8 @@ problems, all of them together. The last time, the card is blocked instead of se
 [`check_once`](#check-once) don't count. With `then`, a finished card isn't Done: it waits for your
 approval, labelled for the workflow named there.
 
+Some of these can be changed without a pull request or a restart, on the [Settings page](#settings).
+
 (check-once)=
 ### Checks that run once
 
@@ -476,6 +478,38 @@ Answers from the card to a question round are never shortened. If they're too lo
 to Needs answer, and its thread stays open. Shorten or delete some of the comments and move the card to
 Ready, or answer in T3.
 
+(settings)=
+## Settings
+
+The page "Settings" changes the settings that vary from day to day, and no others:
+
+| Setting | In `tasks.yaml` |
+|---|---|
+| How many cards are worked on at once | `max_parallel` |
+| Each task's model and effort | `tasks.<task>.model`, `tasks.<task>.effort` |
+| Each workflow's review rounds | `workflows.<workflow>.max_review_rounds` |
+| How often the lead is woken while cards are open | `wake_lead_minutes` |
+
+Everything else stays in `tasks.yaml`, such as what agents may do, the provider and the instructions, so
+that a change to it leaves a trace in a pull request. t3rig refuses it here.
+
+- **A change counts** from the next decision or the next step that starts, also after a restart. Agents at
+  work finish as they are. If there are fewer places than cards being worked on, none is stopped: new ones
+  wait. A card that goes back to a step whose model or effort changed gets [a new thread](#same-thread).
+- **`tasks.yaml` is never written.** The changes are only on this computer, not in git, in a
+  [file](#on-this-machine) beside the state. Only what differs is kept, so a later change to `tasks.yaml`
+  still counts for everything else.
+- **The page shows** which settings were changed here, with the value in `tasks.yaml` and a button to go
+  back to it. An empty field is a setting that's left out: T3's default, or never waking the lead.
+- **The rules of `tasks.yaml` count here too:** `effort` needs a model, and more than one place needs
+  worktrees. A refused change says why and saves nothing. As in `tasks.yaml`, t3rig can't tell whether T3
+  knows a model: if it doesn't, the step's card stops in Needs answer.
+- **A change that no longer fits** `tasks.yaml` isn't used, and the page says why. One for a task or
+  workflow that's gone is ignored. If the file is damaged, t3rig goes on with `tasks.yaml`, and the page
+  says so.
+
+Only this machine can change them, as with [the board](#the-pages).
+
 (pausing)=
 ## Pausing
 
@@ -508,8 +542,9 @@ stays changed.
 
 ## The pages
 
-`t3rig run` serves the paper, the board, what needs you and the archive at <http://127.0.0.1:8765/>.
-They update by themselves. Each card on the board shows what the tracker can't: its steps, with links
+`t3rig run` serves the paper, the board, what needs you, the archive and the [settings](#settings) at
+<http://127.0.0.1:8765/>. They update by themselves, except the settings, which show how they were when the
+page was loaded. Each card on the board shows what the tracker can't: its steps, with links
 to their threads. The Ready column is the queue in its order, and its first card says what it waits for,
 such as "Starts when #29 is merged". So does a spec or plan further down that starts before it. `/api/board` has the same data as JSON. Its `paused` is `null`, or
 says `since` when t3rig is [paused](#pausing) and where that came from (`by`). Both are empty if the
@@ -523,7 +558,7 @@ columns" section of its own until you remove one of them in the tracker.
 
 There's no login, so only this machine can change anything. `--host` serves the pages on another
 address of this machine, where anyone who can reach it can read them, and nobody can change the
-board, pause or resume. `--no-page` leaves them out.
+board or the settings, pause or resume. `--no-page` leaves them out.
 
 ## On this machine
 
@@ -544,8 +579,8 @@ If the running-work file is lost, cards in progress are left alone until you che
 move them back to Ready. Each poll that handles its cards without an error writes its time to a `.poll.json`, and the
 update helper writes its decision to an `.update.json`. A `.pause.json` is there while t3rig is
 [paused](#pausing). One that can't be read counts as paused, so damage never starts work, and resuming
-removes it. t3rig ignores what it doesn't know in its JSON
-files, so an older version can read what a newer one wrote. New kinds of run must keep that
+removes it. A `.settings.json` has what was changed on the [Settings page](#settings).
+t3rig ignores what it doesn't know in its JSON files, so an older version can read what a newer one wrote. New kinds of run must keep that
 true, or t3rig can't go back after a failed update.
 
 ## Use GitHub instead

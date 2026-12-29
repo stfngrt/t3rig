@@ -6,8 +6,8 @@
 {% if found.end < found.count %}
 {% set next = [found.count - found.end, found.part]|min %}
 <p class="more-rows"><a class="button" href="{{ address(path, shown=found.end + found.part, **asked) }}"
-  hx-get="{{ address(path ~ "/list", shown=1, start=found.end, **asked) }}" hx-target="closest .more-rows" hx-swap="outerHTML" hx-sync="[data-find]:drop">Show {{ next }} more</a>
-  <span class="fact">{{ found.end }} of {{ found.count }} are shown</span></p>
+  hx-get="{{ address(path ~ "/list", shown=1, after=found.next, **asked) }}" hx-target="closest .more-rows" hx-swap="outerHTML" hx-sync="[data-find]:drop">Show {{ next }} more</a>
+  <span class="fact">{{ found.count }} in all</span></p>
 {% endif %}
 {% endmacro %}
 

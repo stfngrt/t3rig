@@ -18,6 +18,6 @@
 </ul>
 {% else %}
 {% if not found.every %}<p class="none">No card has finished yet. Each one stays here once it’s done, closed or taken off the board.</p>
-{% elif not found.start %}<p class="none">No finished card {% if found.q %}has “{{ found.q }}”{% if found.workflow or found.how %} with this filter{% endif %}{% else %}fits this filter{% endif %}. <a href="/done">Clear the search</a></p>{% endif %}
+{% elif not found.after %}<p class="none">No finished card {% if found.q %}has “{{ found.q }}”{% if found.workflow or found.how %} with this filter{% endif %}{% else %}fits this filter{% endif %}. <a href="/done">Clear the search</a></p>{% endif %}
 {% endfor %}
 {{ more(found, "/done", asked) }}

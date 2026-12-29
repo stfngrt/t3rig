@@ -741,6 +741,8 @@ lists them all, the newest first and 50 at a time.
 - **Cards and merge requests from before** t3rig kept copies are filled in once, a few at a time, for the cards
   t3rig has steps of. The pages say how many are missing. Of those, how and when they ended is only as far as
   t3rig's records say.
+- **Merge requests that ended while t3rig wasn't looking,** such as while it was stopped, are read afterwards:
+  the newest ones, back to where it last read. With `--no-page`, t3rig looks for them once an hour.
 
 t3rig never deletes a copy. The copies only feed these pages: they never start work or count as an approval.
 

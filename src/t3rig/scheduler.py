@@ -447,6 +447,8 @@ class Scheduler:
         # Cards that t3rig finished in this poll, until `finished.follow` has kept them.
         self.ended: dict[str, dict[str, str | None]] = dict(state.get("ended", {}))
         self.unkept = ""  # Why the last poll couldn't keep them.
+        self.last_listing: datetime | None = None  # When the merge requests were last listed,
+        self.unread = False  # and whether some may have ended without being on a list.
         self.unseen: set[str] = set()  # Cards with steps that the last poll knew nothing of.
         # Cards that keep their place until they're merged and live, with whether the last poll
         # missed them. An older t3rig kept none, so then its runs say which.

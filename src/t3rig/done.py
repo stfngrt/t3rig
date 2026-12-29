@@ -103,7 +103,7 @@ def search(state: Path, text: str) -> list[dict[str, Any]]:
         cards = rows(
             db,
             f"""SELECT card, title, workflow, how, ended, request{", body" if words else ""}
-            FROM finished_cards ORDER BY ended DESC, card""",
+            FROM finished_cards ORDER BY ended DESC, card DESC""",
         )
         steps: dict[str, list[tuple[str, str]]] = {}
         if words:
@@ -158,11 +158,12 @@ def cards(
     q: str = "",
     workflow: str = "",
     how: str = "",
-    start: int = 0,
+    after: str = "",
     shown: int = PART,
 ) -> dict[str, Any]:
     """What "Done" lists: this part of the finished cards. `board` has the column of each card
-    that's open: one that was opened again isn't finished just now."""
+    that's open: one that was opened again isn't finished just now. `after` is the last row of the
+    part before, by its `next`: rows can have been added above it since, so its number won't do."""
 
     def over(card: dict[str, Any]) -> bool:
         column = board.get(card["card"], "done")
@@ -173,8 +174,9 @@ def cards(
     found = [card for card in search(state, q) if over(card)] if q else every
     found = [c for c in found if workflow in ("", c["workflow"] or "none")]
     found = [c for c in found if how in ("", c["how"])]
-    end = min(start + max(1, shown), start + MOST)
-    part = found[start:end]
+    last = tuple(after.split(" "))
+    rest = [c for c in found if (c["ended"], c["card"]) < last] if after else found
+    start, part = len(found) - len(rest), rest[: min(max(1, shown), MOST)]
     requests = requests_of(state, [card["card"] for card in part])
     for card in part:
         card["ref"] = card_ref(card["card"])
@@ -186,11 +188,12 @@ def cards(
         if card["merge_request"] is None and card["request"]:
             card["merge_request"] = {"url": card["request"], "state": ""}
     return {
-        "groups": by_day(part, found[start - 1]["ended"] if 0 < start <= len(found) else None),
+        "groups": by_day(part, last[0] or None),
         "count": len(found),
         "every": len(every),
-        "start": start,
-        "end": min(end, len(found)),
+        "after": after,
+        "end": start + len(part),
+        "next": f"{part[-1]['ended']} {part[-1]['card']}" if part else "",
         "q": q,
         "workflow": workflow,
         "how": how,
@@ -201,24 +204,30 @@ def cards(
 
 
 def requests(
-    scheduler: Scheduler, pages: Collection[str], card: str = "", start: int = 0, shown: int = PART
+    scheduler: Scheduler, pages: Collection[str], card: str = "", after: str = "", shown: int = PART
 ) -> dict[str, Any]:
     """The merge requests that have ended, the last one first: all of them, or a card's. `pages`
-    has the cards with a page of their own."""
+    has the cards with a page of their own, and `after` is as in `cards`."""
     runs, closed = dict(scheduler.runs), dict(scheduler.closed)
     # The poll can see a merge before the page that lists them does.
     over = {run["mr"]["iid"] for run in runs.values() if "live" in run} | set(closed.values())
     where = f"({ENDED} OR iid IN (SELECT value FROM json_each(?))) AND ? IN ('', card)"
     values = (json.dumps(sorted(over)), card)
-    order = "ended IS NOT NULL OR state = 'unknown', ended DESC, opened DESC"
-    first = max(0, start - 1)
+    # What has just ended comes first, and what nobody knows the end of last.
+    at = "CASE WHEN ended IS NULL AND state <> 'unknown' THEN '~' ELSE coalesce(ended, '') END"
+    order = f"{at} DESC, coalesce(opened, '') DESC, url DESC"
+    last = after.split(" ") if after else []
+    rest = f"{where} AND ({at}, coalesce(opened, ''), url) < (?, ?, ?)" if after else where
     with database(scheduler.path) as db:
         (count,) = db.execute(
             f"SELECT count(*) FROM merge_requests WHERE {where}", values
         ).fetchone()
-        query = f"SELECT * FROM merge_requests WHERE {where} ORDER BY {order} LIMIT ? OFFSET ?"
-        found = rows(db, query, (*values, min(max(1, shown), MOST) + start - first, first))
-    before, part = (found[0], found[1:]) if start and found else (None, found)
+        (left,) = db.execute(
+            f"SELECT count(*) FROM merge_requests WHERE {rest}", (*values, *last)
+        ).fetchone()
+        query = f"SELECT *, {at} AS place FROM merge_requests WHERE {rest} ORDER BY {order} LIMIT ?"
+        part = rows(db, query, (*values, *last, min(max(1, shown), MOST)))
+    end = part[-1] if part else {}
     for row in part:
         row["ref"] = card_ref(row["card"]) if row["card"] else ""
         row["page"] = f"/cards/{row['card']}" if row["card"] in pages else ""
@@ -232,10 +241,11 @@ def requests(
             request = MergeRequest(row["iid"] or "", row["url"], "merged", "")
             row["label"], row["next"] = fate(scheduler, request, row["card"], None, runs, closed)
     return {
-        "groups": by_day(part, before["ended"] if before else None),
+        "groups": by_day(part, last[0].strip("~") or None if last else None),
         "count": count,
-        "start": start,
-        "end": start + len(part),
+        "after": after,
+        "end": count - left + len(part),
+        "next": f"{end['place']} {end['opened'] or ''} {end['url']}" if end else "",
         "card": card,
         "ref": card_ref(card),
         "part": PART,

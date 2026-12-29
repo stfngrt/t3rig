@@ -249,29 +249,32 @@ def test_a_finished_card_is_found_opened_and_the_list_is_as_it_was(finished, pho
 
 
 def test_finished_cards_work_with_the_keyboard_alone(finished, page):
-    keys = page.keyboard
+    keys, count = page.keyboard, page.locator("#count")
+    search, workflow = page.get_by_label("Search finished cards"), page.get_by_label("Workflow")
+    titles = page.locator(".rows .title")
 
     def tab_to(target):
-        for _ in range(80):
+        for _ in range(150):  # Past two links in each of 50 rows.
             if target.evaluate("target => target === document.activeElement"):
                 return
             keys.press("Tab")
         pytest.fail(f"no way there: {target}")
 
     page.goto(f"{finished}/done")
-    page.wait_for_load_state()
     keys.press("/")
-    expect(page.get_by_label("Search finished cards")).to_be_focused()
+    expect(search).to_be_focused()
     keys.type("nowhere")
     expect(page.get_by_text("No finished card has “nowhere”")).to_be_visible()
     tab_to(page.get_by_role("link", name="Clear the search"))
     keys.press("Enter")
-    expect(page.locator("#count")).to_have_text("120 finished cards")
-    tab_to(page.get_by_label("How it ended"))
-    keys.type("Closed")
-    expect(page.locator("#count")).to_have_text("24 of 120 finished cards")
-    page.goto(f"{finished}/done?shown=50")
-    page.get_by_role("link", name="Show 50 more").focus()
+    expect(count).to_have_text("120 finished cards")
+    keys.press("/")
+    keys.type("number")  # In every title.
+    tab_to(workflow)
+    keys.type("small")
+    expect(count).to_have_text("60 of 120 finished cards")
+
+    tab_to(page.get_by_role("link", name="Show 10 more"))
     held = []
     page.route("**/done/list*", held.append)
     with page.expect_request("**/done/list*"):
@@ -279,12 +282,45 @@ def test_finished_cards_work_with_the_keyboard_alone(finished, page):
     press(f"{finished}/", "pause")  # Another part of the page updates meanwhile.
     expect(page.get_by_role("button", name="Resume")).to_be_visible()
     held[0].continue_()
-    expect(page.locator(".rows .title").nth(50)).to_be_focused()  # Goes on at the new rows.
+    expect(titles.nth(50)).to_be_focused()  # Goes on at the new rows.
+    expect(titles).to_have_count(60)
+    page.unroute("**/done/list*")
+
     keys.press("Enter")
-    fold = page.locator("details.long summary").first
-    tab_to(fold)
+    tab_to(page.locator("details.long summary").first)
     keys.press("Enter")
     expect(page.locator("details.long[open] .said").first).to_be_visible()
+    page.go_back()  # The browser's own key for it doesn't reach a page under test.
+    expect(titles).to_have_count(60)
+    expect(count).to_have_text("60 of 120 finished cards")
+    expect(search).to_have_value("number")
+    expect(workflow).to_have_value("workflow::small")
+
+
+def test_the_next_part_repeats_no_row_when_a_card_finishes_meanwhile(finished, page, tmp_path):
+    page.goto(f"{finished}/done")
+    titles = page.locator(".rows .title")
+    expect(titles).to_have_count(50)
+    titles.nth(45).scroll_into_view_if_needed()
+    [db] = (tmp_path / "one").rglob("*.db")
+    many(db, 1, title="Finished meanwhile")
+    page.get_by_role("link", name="Show 50 more").click()
+    expect(titles).to_have_count(100)
+    assert len(set(titles.evaluate_all("all => all.map(row => row.id)"))) == 100
+
+
+def test_a_long_title_leaves_room_for_where_its_link_leads(finished, phone):
+    phone.goto(f"{finished}/merge-requests")
+    row = phone.locator(".rows li", has_text="Card number 7 with")
+    row.scroll_into_view_if_needed()
+    expect(row.locator(".cut")).to_be_visible()
+    # Not only somewhere on the page: a cut-off text would lie outside its link.
+    inside = """small => {
+      const [own, link] = [small, small.closest("a")].map(it => it.getBoundingClientRect());
+      return own.height > 0 && own.bottom <= link.bottom + 1 && own.right <= link.right + 1;
+    }"""
+    assert row.locator("small").evaluate(inside)
+    assert fits(phone)
 
 
 def test_an_open_list_follows_when_a_card_finishes(go, run, page):  # noqa: F811

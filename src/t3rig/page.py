@@ -53,8 +53,10 @@ FRAGMENTS = (
     *("pause", "summary", "board", "log", "badge", "renew", "needs", "merges", "writing"),
     *("filling_cards", "filling_requests"),
 )
-Start = Annotated[int, Query(ge=0)]  # The first row of a list's part,
-Shown = Annotated[int, Query(ge=1)]  # and how many it has.
+# The last row that's shown, as `done.py` names it.
+AfterCard = Annotated[str, Query(pattern=r"^(\S+ \S+)?$")]
+AfterRequest = Annotated[str, Query(pattern=r"^(\S* \S* \S+)?$")]
+Shown = Annotated[int, Query(ge=1)]  # How many rows a list's part has.
 MARKS = {"done": "✓", "changes": "↩", "blocked": "!", "waiting": "…", "withdrawn": "×"}
 
 
@@ -195,10 +197,9 @@ class BoardServer:
         return found
 
     def fill(self) -> bool:
-        """Get what the copies of finished cards are missing. Blocking: run it in a thread. Not
-        while the polls fail: then these requests would most likely fail too."""
-        ready = self.checked and not self.error
-        return bool(ready and self.beside(lambda: finished.fill(self.scheduler)))
+        """Get what the copies of finished cards are missing. Blocking: run it in a thread. Also
+        while the polls fail: that can be for a reason that has nothing to do with these."""
+        return bool(self.beside(lambda: finished.fill(self.scheduler)))
 
     def show(self) -> None:
         """Show the scheduler's cards as they are now. Safe from any thread."""
@@ -582,9 +583,9 @@ def create_app(server: BoardServer, host: str | None = None) -> FastAPI:
 
         @app.get("/merge-requests/list", response_class=HTMLResponse)
         def merge_requests_list(
-            card: str = "", start: Start = 0, shown: Shown = done.PART
+            card: str = "", after: AfterRequest = "", shown: Shown = done.PART
         ) -> HTMLResponse:
-            found = server.ended_requests(card=card, start=start, shown=shown)
+            found = server.ended_requests(card=card, after=after, shown=shown)
             return listed("ended", found, "/merge-requests", card=card)
 
     def listed(name: str, found: dict[str, Any], path: str, **asked: str) -> HTMLResponse:
@@ -603,10 +604,10 @@ def create_app(server: BoardServer, host: str | None = None) -> FastAPI:
         q: str = "",
         workflow: str = "",
         how: str = "",
-        start: Start = 0,
+        after: AfterCard = "",
         shown: Shown = done.PART,
     ) -> HTMLResponse:
-        found = server.done(q=q, workflow=workflow, how=how, start=start, shown=shown)
+        found = server.done(q=q, workflow=workflow, how=how, after=after, shown=shown)
         return listed("done", found, "/done", q=found["q"], workflow=workflow, how=how)
 
     @app.get("/archive", response_class=HTMLResponse)

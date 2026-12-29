@@ -27,7 +27,7 @@
       {% elif card.starts %}<p class="note">{{ card.starts }}</p>
       {% endif %}
       {% if card.reason %}
-      <details class="reason"><summary>Why it stopped</summary><p class="said">{{ card.reason }}</p></details>
+      <details class="reason"><summary>Why it stopped</summary><div class="said">{{ card.reason|markdown(4) }}</div></details>
       {% endif %}
       {% if movable %}
       <div class="controls">

@@ -62,7 +62,23 @@ button:hover { border-color: var(--muted); }
 button:disabled { opacity: .6; cursor: default; }
 summary { cursor: pointer; }
 .error { color: var(--alarm); overflow-wrap: anywhere; }
-.said { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 24rem; overflow-y: auto; }
+
+/* What an agent wrote, as formatted Markdown. Wide tables and code scroll by themselves. */
+.said { overflow-wrap: anywhere; max-height: 24rem; overflow-y: auto; }
+.said * { margin: 0; }
+.said > * + *, .said :is(li, blockquote) > * + * { margin-top: .6em; }
+.said li > :is(ul, ol), .said li + li { margin-top: .2em; }
+.said :is(h3, h4, h5, h6) { font-size: 1em; font-weight: 700; line-height: 1.35; letter-spacing: 0; }
+.said :is(ul, ol) { padding-left: 1.5em; list-style: disc; }
+.said ol { list-style: decimal; }
+.said blockquote { padding-left: 10px; border-left: 2px solid var(--line); color: var(--muted); }
+.said hr { border: 0; border-top: 1px solid var(--line); }
+.said code { padding: 1px 4px; background: var(--raised); border-radius: 3px; font: .875em var(--mono); }
+.said pre { padding: 8px 10px; background: var(--raised); border-radius: 4px; overflow-x: auto; overflow-wrap: normal; line-height: 1.45; }
+.said pre code { padding: 0; background: none; line-height: inherit; }
+.said table { display: block; overflow-x: auto; overflow-wrap: break-word; border-collapse: collapse; }
+.said :is(th, td) { padding: 4px 8px; border: 1px solid var(--line); text-align: left; vertical-align: top; }
+.said th { background: var(--raised); }
 
 /* The rail and the list of papers. */
 .rail { position: sticky; top: 0; height: 100vh; padding: 10px 6px; border-right: 1px solid var(--line); display: grid; gap: 4px; align-content: start; }
@@ -150,18 +166,18 @@ body:has(.paused) .pause { display: none; }
 .record h3 { font-size: 1rem; letter-spacing: 0; }
 .fact { font-size: .875rem; color: var(--muted); }
 .record details { margin-top: 6px; font-size: .9375rem; }
-.record details p { margin: 6px 0 6px 16px; }
+.record details > :is(p, .said) { margin: 6px 0 6px 16px; }
 .turn { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px 32px; margin-top: 24px; font-size: .9375rem; }
 .turn .on { margin-left: auto; text-align: right; }
 .empty h1 { font-size: 2rem; margin-bottom: 8px; }
 
 /* Needs you, the merge requests, the archive, the settings and the activity log. */
 .needs { max-width: 760px; }
-.needs li { padding: 16px 0; border-bottom: 1px solid var(--line); }
+.needs > li { padding: 16px 0; border-bottom: 1px solid var(--line); }
 .needs h2 { font-size: 1.125rem; line-height: 1.35; }
-.needs li:not(.none) > p:not(.fact) { color: var(--amber); }
-.needs li.waits > p:not(.fact) { color: var(--text); }
-.needs li.failed > p:not(.fact) { color: var(--alarm); }
+.needs > li:not(.none) > p:not(.fact) { color: var(--amber); }
+.needs > li.waits > p:not(.fact) { color: var(--text); }
+.needs > li.failed > p:not(.fact) { color: var(--alarm); }
 .needs li { overflow-wrap: anywhere; }
 .part { max-width: 760px; margin-top: 32px; padding-bottom: 6px; border-bottom: 1px solid var(--strong); font-size: 1rem; }
 .needs details { margin-top: 6px; font-size: .9375rem; }

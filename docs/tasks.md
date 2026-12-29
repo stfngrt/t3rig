@@ -616,6 +616,11 @@ being worked stops its agent. t3rig itself fills In progress and In review. You 
 card's workflow before it starts. A card with two column labels can't be changed here: it's in a "Two
 columns" section of its own until you remove one of them in the tracker.
 
+What an agent wrote is shown as formatted Markdown: "Why it stopped" on the board, "What it said" in "Needs
+you", and what each step said, under a paper's story. Nothing in such a text can act on the page. HTML is
+shown as text, only `http`, `https` and `mailto` links work, and an image is shown as a link to it, so opening a page
+contacts no other server.
+
 There's no login, so only this machine can change anything. `--host` serves the pages on another
 address of this machine, where anyone who can reach it can read them, and nobody can change the
 board or the settings, pause or resume. `--no-page` leaves them out.

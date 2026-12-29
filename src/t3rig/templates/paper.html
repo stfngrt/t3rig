@@ -35,7 +35,7 @@
       <details>
         <summary>{{ step.task }}{% if step.result in marks %} <span title="{{ step.result }}">{{ marks[step.result] }}</span>{% endif %}</summary>
         {% if step.link %}<p><a href="{{ step.link }}">Open its thread</a></p>{% endif %}
-        <p class="said">{{ step.said }}</p>
+        <div class="said">{{ step.said|markdown(4) }}</div>
       </details>
       {% endfor %}
     </div>

@@ -20,6 +20,9 @@ the version is 0.x, a minor version can change behaviour.
   older `.history.jsonl` and `.papers` is added at each start, and those files stay as they are.
   `t3rig paper` now prints the paper's date instead of a file.
 - **Work the board from t3rig's own page:** drag cards, choose workflows and approve specs.
+- **Agents' texts are formatted on t3rig's pages:** why a card stopped, on the board and in "Needs you", and
+  what each step said, in the paper, also in older ones. Headings, lists, tables, code and links are shown as
+  such instead of raw Markdown. HTML in a text is shown as text, and images as links.
 - **`talks`:** a step can ask the operator questions in rounds, in one thread, answered in T3 or on
   the card. This repository's `spec` step uses it.
 - **`lead`** makes a T3 thread the project's lead. t3rig messages it when a card stops or is done,

@@ -5,6 +5,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import time
 import urllib.error
@@ -210,6 +211,47 @@ def test_a_call_can_hang_or_fail(go, tmp_path, program):
     assert call() == 0
     go("fail", "one", program)
     assert call() != 0
+
+
+@pytest.mark.parametrize("what", ["glab", "move"])
+def test_t3rig_stops_while_a_poll_waits_for_a_program_that_hangs(go, tmp_path, what):
+    """A move that was under way is taken up after the restart, without a second comment."""
+    go("start", "one")
+    folder = tmp_path / "one"
+    go("add", "one", "1", "--title", "Say hello", "--label", "workflow::build")
+    page = re.search(r"Pages: (\S+)", go("t3rig", "one", "run"))[1]
+    go("wait", "one", "1", "implement")
+    go("push", "one", "1", "--file", "hello.txt", "--text", "hello")
+    go("hang", "one", what, "1000")
+    go("end", "one", "1", "Built it.")
+
+    def calls():
+        found = set()
+        for pid in tryout.processes(folder):
+            try:
+                if b"/bin/glab" in Path(f"/proc/{pid}/cmdline").read_bytes():
+                    found.add(pid)
+            except OSError:
+                continue  # It ended.
+        return found
+
+    def hangs():
+        before = calls()
+        time.sleep(1)
+        return before & calls()
+
+    assert tryout.until(hangs, 20)
+    pid, began = tryout.runner(folder), time.monotonic()
+    for _ in range(2):  # Under `uv run`, a signal can come twice.
+        os.kill(pid, signal.SIGTERM)
+    assert tryout.until(lambda: pid not in tryout.processes(folder), 12)
+    assert time.monotonic() - began < 8
+    assert "Traceback" not in (folder / "t3rig.log").read_text()
+
+    go("hang", "one", what, "0")
+    assert page in go("t3rig", "one", "run")
+    go("wait", "one", "1", "review")
+    assert go("show", "one", "--full").count("comment: t3rig · implement") == 1
 
 
 def test_nothing_waits_for_good(go, tmp_path):

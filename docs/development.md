@@ -91,7 +91,8 @@ In a script, use a function instead of the alias: `tryout() { uv run python test
   requests" shows all of this.
 - **What goes wrong outside t3rig:** `checks` sets how the pull request's checks ended, and `fail` lets the
   next calls to `glab`, `gh` or `t3` fail, or only sending to or launching a thread. `hang` lets the next
-  calls to `glab`, `gh` or `t3` never answer, until t3rig gives up after a minute. With `git`, both are
+  calls to `glab`, `gh` or `t3` never answer, until t3rig gives up after a minute, and `hang one move` only the
+  next move of a card. With `git`, both are
   about the next `git fetch` in `app`, such as t3rig's when it goes live. T3 refuses a model whose
   name doesn't start with `claude-` or `gpt-`.
 - **Paired devices:** `tryout t3rig one run --host 127.0.0.2` treats that address of this computer as the network

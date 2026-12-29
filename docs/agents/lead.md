@@ -43,8 +43,8 @@ Who does what, and how a planning thread hands its result to you, is in
 | Any other merge into `main`, publishing, releasing | Only when the operator says so, each time |
 
 **Ready is the queue.** Every approved card goes there, and only those. When you move one there for the
-first time, comment with the operator's own yes, quoted. Cards are built in their order in that
-column, so keep it right (`relative_position` in GitLab, or drag them). A card that skips
+first time, comment with the operator's own yes, quoted. Cards are taken in their order in that
+column, except that specs and plans go past builds that wait for a merge, so keep it right (`relative_position` in GitLab, or drag them). A card that skips
 `ready-check` (`small`, `build`, `spec` or `plan`) goes there only once the cards it depends on are
 merged and live: t3rig doesn't read "Blocked by". Moving a card back to Ready with an answer needs no
 new yes.
@@ -143,8 +143,8 @@ message links to; its pipeline is the independent check. t3rig keeps it mergeabl
    checked again, nobody has looked at them: compare each of the review's and try-it's findings with
    the fix and the builder's answer to it, before you ask for the merge. If one isn't fixed, go on as
    under 4.
-2. Bring it to the operator: what it does, what you checked and what you couldn't, and that no new
-   card starts until it's merged, closed or taken away. Merge only when they say so, each time.
+2. Bring it to the operator: what it does, what you checked and what you couldn't, and that until it's
+   merged, closed or taken away, no other card that builds starts, only specs and plans. Merge only when they say so, each time.
    t3rig then goes live, closes the card and removes its worktree.
 3. Point out what's under "Answered by the lead", so they can object.
 4. If they say no, or you find something wrong, comment on the merge request with what to change and

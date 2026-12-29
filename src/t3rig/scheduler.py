@@ -127,6 +127,11 @@ def because(reasons: list[str]) -> str:
     return " and ".join(FIXES[reason].partition(".")[0] for reason in reasons)
 
 
+def by_id(card_id: str) -> tuple[int, str]:
+    """To sort cards by their number."""
+    return len(card_id), card_id
+
+
 def now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
@@ -1612,7 +1617,8 @@ class Scheduler:
             if children := [str(n) for n in run.get("children", [])]:
                 if any(n not in self.cards and n not in self.closed for n in children):
                     raise TaskError("a child issue is missing or closed, check dependencies")
-                if self.paused() or self.full() or not self.children_done(run):
+                builds = self.project.place_from(choice) is not None
+                if self.paused() or self.full(builds=builds) or not self.children_done(run):
                     return
                 del run["children"]
                 run["completed_children"] = children
@@ -1727,9 +1733,9 @@ class Scheduler:
                 self.out(f"{card.ref} is {card.problem}.")
             if self.stopping.is_set():
                 break
-            free = card.id in self.places or not self.full(new=True)
-            if self.queued(card) and free and not self.paused():
-                attempt(self.claim, card)
+            if self.queued(card) and not self.paused():
+                if card.id in self.places or not self.full(new=True, builds=self.builds(card)):
+                    attempt(self.claim, card)
         attempt(self.listen)
         self.notice()
         self.wake()
@@ -1756,11 +1762,22 @@ class Scheduler:
         moved there as an answer."""
         return card.state == "ready" and card.id not in self.runs
 
+    def builds(self, card: Card) -> bool:
+        """Whether the card's workflow builds something to merge, so that it needs a place."""
+        try:
+            return self.project.place_from(self.project.select(card.labels)[0]) is not None
+        except LabelError:
+            return False
+
     def taken(self) -> set[str]:
         """The cards that take a place: those that keep one until they're merged and live, and
-        those an agent works on. Not one that waits for other cards, for the operator or for a
-        place."""
-        return self.places.keys() | {
+        those an agent works on."""
+        return self.places.keys() | self.at_work()
+
+    def at_work(self) -> set[str]:
+        """The cards an agent works on, also between two steps. Not one that waits for other cards,
+        for the operator or for a place."""
+        return {
             i
             for i, r in self.runs.items()
             if "children" not in r
@@ -1778,8 +1795,22 @@ class Scheduler:
             if self.awaits_place(i, run) and not (i in self.cards and self.cards[i].conflict)
         ]
 
-    def full(self, new: bool = False) -> bool:
-        """Whether every place is taken. For a `new` card, those whose builder waits go first."""
+    def ahead(self) -> tuple[list[str], bool]:
+        """What a card that builds nothing to merge waits for: the agents at work, and the builders
+        that get a place before that. Also whether a place is then left for a card in Ready that
+        builds."""
+        parallel, work, places = self.project.parallel, self.at_work(), self.places.keys()
+        # The places still taken once few enough agents are at work for one more.
+        others = max(0, min(len(work), parallel - 1) - len(places & work))
+        left = max(0, parallel - len(places) - others)
+        builders = self.builders()
+        return sorted(work, key=by_id) + builders[:left], left > len(builders)
+
+    def full(self, new: bool = False, builds: bool = True) -> bool:
+        """Whether every place is taken. For a `new` card, those whose builder waits go first. One
+        that builds nothing to merge needs no place, only fewer agents at work than places."""
+        if not builds:
+            return len(self.ahead()[0]) >= self.project.parallel
         ahead = self.taken() | (set(self.builders()) if new else set())
         return len(ahead) >= self.project.parallel
 

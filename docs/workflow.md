@@ -177,7 +177,7 @@ the fixes with the findings, or reads work that nobody reviewed itself, before i
 |---|---|
 | Done | The last step finished, without `merge_requests` or without changes; or the merge is live |
 | Approve | The last step finished, and all the work is in an open merge request |
-| Needs answer | An agent asks in a conversation or ended with `T3RIG BLOCKED`, a spec waits for approval, the merge request is missing or incomplete, a waiting merge request still can't be merged or its pipeline failed again after a fix, going live didn't finish, [a text is too long](tasks.md#long-texts) for T3, or something went wrong: a reply without a valid last line, a failed run other than [at a usage limit](tasks.md#usage-limits), wrong labels or a missing worktree |
+| Needs answer | An agent asks in a conversation or ended with `T3RIG BLOCKED`, a spec waits for approval, a check's findings have no step left to fix them, the merge request is missing or incomplete, a waiting merge request still can't be merged or its pipeline failed again after a fix, going live didn't finish, [a text is too long](tasks.md#long-texts) for T3, or something went wrong: a reply without a valid last line, a failed run other than [at a usage limit](tasks.md#usage-limits), wrong labels or a missing worktree |
 
 Needs answer looks the same in GitLab for all of these. The last comment says which it is. t3rig's
 pages tell questions in a conversation, specs to approve and a failed go-live from the rest.

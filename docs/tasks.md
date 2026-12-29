@@ -163,7 +163,7 @@ It sends nothing when a person moves a card. Each is sent once, also across a re
 can't be sent is tried at every poll until it arrives, unless the card has moved on, and of several
 about where a card is only the newest is sent. The last four are sent again if they stop and come
 back, and one that holds before a lead registers is sent then. A message about Needs answer says
-which it is: questions to answer, a spec to approve, the agent is blocked, it has more than one workflow label or an unknown one, the merge request is missing or
+which it is: questions to answer, a spec to approve, the agent is blocked, no step is left that can fix a check's findings, it has more than one workflow label or an unknown one, the merge request is missing or
 incomplete, a waiting merge request still can't be merged after a fix, going live didn't finish, a
 text for its agent is too long for T3, or something went wrong. One about Approve
 links to the merge request. One about Approve, a spec to approve or Done says if [nobody reviewed the work, or
@@ -275,7 +275,8 @@ workflows:
 | 2 or more | Each check looks again after a fix, up to that many times in all. The findings of its last look are fixed and not looked at again. 2 is the default |
 
 - **Each check counts its own looks.** Once they're used up, the card goes past that check, to the next step.
-  So findings never stop a card.
+  So findings don't stop a card, unless its workflow has only checks and none may look again: then nobody could fix
+  them, and it goes to Needs answer.
 - **After your no** at the [merge request](#merge-requests), every count starts again, since the work is new.
   If the merge request can't be merged, the counts start again only from 2 up. With 1, a check that has looked
   doesn't look at that fix.
@@ -295,7 +296,8 @@ workflows:
 
 It's in the card's comment and the message to the {term}`lead` when the card reaches Approve, waits for a spec's
 approval, or reaches Done with changes. While you decide, it's also on the card's page, in "Needs you" and on the page
-"Merge requests". With `worktrees: false`, t3rig can't tell whether a card in Done has changes, so it always says it.
+"Merge requests". With `worktrees: false`, t3rig can't tell whether a card in Done has changes, so it always says it. The same goes for a card without uncommitted work if the project has no remote, or
+git doesn't know the remote's default branch.
 t3rig writes nothing about it on the merge request itself.
 
 **Older files keep working.** `reviews` has replaced `max_review_rounds` and `check_once`, and can't be used together

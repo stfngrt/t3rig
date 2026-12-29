@@ -81,7 +81,6 @@ WHY = {  # Why a card is in Needs answer, as the lead is told. Only t3rig's own 
     "questions": "its agent asks questions",
     "approve": "a spec waits for approval",
     "blocked": "its agent is blocked",
-    "limit": "the round limit was reached",
     "missing": "it has changes but no open merge request",
     "incomplete": "its worktree has work that isn't in its merge request",
     "pipeline": "its merge request's pipeline failed again after a fix",
@@ -153,6 +152,58 @@ def tried(run: dict, request: MergeRequest) -> list[str]:
         for reason in in_the_way(request)
         if reason in fixed and (reason == "pipeline" or fixed[reason] == request.sha)
     ]
+
+
+def unreviewed(project: Project, records: list[dict[str, Any]], choice: str) -> str:
+    """What the operator should know before they decide about a card's work: that no check has
+    looked at it, or which checks looked before the builder's last change. "" if neither holds.
+    `records` are all of the card's steps, `choice` is the workflow or task that has just ended."""
+
+    def plans(workflow: str | None) -> bool:
+        """Whether its result is approved before the work begins, such as a spec. One that's gone
+        from `tasks.yaml` counts too, since a note too many is better than a missing one."""
+        kind, _, name = (workflow or "").partition("::")
+        flow = project.workflows.get(name)
+        return kind == "workflow" and (flow is None or flow.then is not None)
+
+    stale: dict[str, bool] = {}  # The checks that looked, and whether the work changed since.
+    for record in records:
+        name, workflow, result = record["task"], record["workflow"], record["result"]
+        if workflow != choice and (plans(workflow) or plans(choice)):
+            continue
+        if name not in project.tasks:
+            continue
+        if project.tasks[name].returns_to:
+            if result in {"done", "changes"}:
+                stale[name] = False
+        elif result == "done":
+            flow = project.workflows.get((workflow or "").partition("::")[2])
+            for check in stale:
+                if not (flow and only_follows(project, flow, name, check)):
+                    stale[check] = True
+    if not stale:
+        return "Nobody reviewed this."
+    names = [check for check, changed in stale.items() if changed]
+    if not names:
+        return ""
+    return f"Not checked again: the builder changed something after {' and '.join(names)} ran."
+
+
+def only_follows(project: Project, flow: Workflow, name: str, check: str) -> bool:
+    """Whether this step always comes after the check and isn't the builder, so that its work was
+    never the check's to look at."""
+    if check not in flow.steps or name == flow.steps[project.builder(flow)]:
+        return False
+    return name in flow.steps and check not in flow.steps[flow.steps.index(name) :]
+
+
+def in_comment(note: str) -> str:
+    """What `unreviewed` gives, for the end of a card's comment."""
+    if not note:
+        return ""
+    head, colon, rest = note.partition(":")
+    more = " Compare the changes with the findings." if colon else ""
+    return f"\n\n**{head}{colon}**{rest}{more}"
 
 
 def by_id(card_id: str) -> tuple[int, str]:
@@ -648,7 +699,8 @@ class Scheduler:
         why = run.pop("why", None)
         if target in {"blocked", "done"} or (target == APPROVE and "live" not in run):
             link = run.get("mr", {}).get("url")
-            self.tell_lead(card.id, card.url, target, why, link, bool(run.get("skipped")))
+            self.tell_lead(card.id, card.url, target, why, link, run.get("note", ""))
+        run.pop("note", None)
         if target == "done":
             self.places.pop(card.id, None)
             self.note_end(card.id, "done", run)
@@ -668,17 +720,16 @@ class Scheduler:
         state: str,
         why: str | None = None,
         link: str | None = None,
-        unchecked: bool = False,
+        note: str = "",
     ) -> None:
         """Keep a message that the card is now in this column, in place of an older one. Save it
-        together with the card's move. `deliver` sends it. `unchecked`: see `not_checked`."""
+        together with the card's move. `deliver` sends it. `note` is what `unreviewed` gives."""
         column = self.project.tracker.states[state]
-        reason = f": {WHY[why or 'error']}" if state == "blocked" else ""
+        reason = f": {WHY.get(why, WHY['error'])}" if state == "blocked" else ""
         if state == APPROVE and link:
             reason = f", at its merge request {link}"
-        if state != "blocked" and unchecked:
-            reason = f" with fixes that weren't checked again{reason}"
-        text = f"t3rig: card {card_ref(card_id)} is now in {column}{reason}. {url}"
+        note = f" {note}" if note else ""
+        text = f"t3rig: card {card_ref(card_id)} is now in {column}{reason}.{note} {url}"
         self.mail[f"card:{card_id}"] = {"text": text, "state": state}
 
     def holds(self, key: str, state: str | None, gone: set[str]) -> bool | None:
@@ -1161,6 +1212,8 @@ class Scheduler:
     def check(self, card: Card, run: dict, flow: Workflow) -> None:
         """Look at the step's thread, and act on its reply once it has finished."""
         if "thread" not in run:
+            if self.leave_out(card, run, flow):
+                return
             if not (self.awaits_place(card.id, run) and self.full()):
                 self.start(card, run)
             return
@@ -1227,6 +1280,24 @@ class Scheduler:
                     self.carry_on(card, run, flow)
                 return
         self.settle(card, run, flow, text, outcome, thread.get("status"), turn)
+
+    def leave_out(self, card: Card, run: dict, flow: Workflow) -> bool:
+        """Go past checks that were next, but may not look any more, because someone changed
+        `reviews` since. Says whether there were any."""
+        first = run["step"]
+        if self.paused() or not self.pass_by(run, flow):
+            return False
+        names = " and ".join(dict.fromkeys(flow.steps[first : run["step"]]))
+        why = f"because `reviews` is now {flow.reviews}"
+        self.onward(card, run, flow, f"t3rig: left out {names}, {why}.")
+        return True
+
+    def pass_by(self, run: dict, flow: Workflow) -> bool:
+        """Point the run past the checks that are used up. Says whether there were any."""
+        first = run["step"]
+        left = self.project.upcoming(flow, first, run.get("checked"))
+        run["step"] = left[0] if left else len(flow.steps)
+        return run["step"] != first
 
     def after_limit(self, run: dict) -> None:
         """Tell an agent that a usage limit stopped to go on, once it's time. If sending fails, the
@@ -1342,7 +1413,6 @@ class Scheduler:
         template = self.project.tasks[flow.steps[step]]
         summary = f"t3rig · {template.name} · round {run['round']}\n\n{text[:MAX_REPLY]}"
         summary = unmarked(summary)  # Only t3rig says what's settled.
-        once = template.name in flow.check_once
         if outcome == "T3RIG DONE":
             if template.writes_spec:
                 spec = text.removesuffix(outcome).strip()
@@ -1354,20 +1424,16 @@ class Scheduler:
                 summary = f"t3rig · {template.name} · round {run['round']}\n\n"
                 summary += "The spec is in the description."
             self.record(card.id, run, "done", text)
-            self.checked(run, step, once)
+            self.looked(run, step, template)
             run["step"] += 1
-            while run["step"] in run.get("checked", []):  # The builder has worked since it ran.
-                run["skipped"] = sorted({*run.get("skipped", []), run["step"]})
-                run["step"] += 1
+            self.pass_by(run, flow)
         elif outcome == "T3RIG CHANGES" and template.returns_to in flow.steps[:step]:
             self.record(card.id, run, "changes", text)
-            if not once and run["round"] - run.get("free", 0) >= flow.max_review_rounds:
-                self.finish(card, run, "blocked", summary + "\n\nReview limit reached.", "limit")
-                return
-            self.checked(run, step, once)
+            self.looked(run, step, template)
             run["round"] += 1
-            run["free"] = run.get("free", 0) + once  # A check that runs once has no limit to reach.
             back = max(i for i in range(step) if flow.steps[i] == template.returns_to)
+            if self.project.used_up(flow, back, run["checked"]):  # A check that can't look again.
+                back = self.project.not_a_check(flow, back)
             run["brief"] = (
                 f"{template.name} sent the card back. Its findings are in its last reply on the "
                 "card. Say in your report for each of them how you fixed it, or why you didn't."
@@ -1393,30 +1459,29 @@ class Scheduler:
             return
         self.onward(card, run, flow, summary)
 
-    def checked(self, run: dict, step: int, once: bool) -> None:
-        """This step has run just now. One that runs only `once` is skipped from here on."""
-        run["skipped"] = [i for i in run.get("skipped", []) if i != step]
-        if once:
-            run["checked"] = sorted({*run.get("checked", []), step})
+    def looked(self, run: dict, step: int, template: Template) -> None:
+        """This step has ended with a result. A check has used one of its looks: `checked` has its
+        step once for each. An older t3rig reads that too."""
+        run["checked"] = sorted(run.get("checked", []) + [step] * bool(template.returns_to))
 
     def go_back(self, run: dict, step: int) -> None:
         """Point the run at an earlier step, which goes on in its last thread. A run from a t3rig
         that didn't keep those has none."""
         run["step"] = step
-        run["checked"] = [i for i in run.get("checked", []) if i != step]
         run.setdefault("threads", {}).setdefault(str(step), None)
 
-    def not_checked(self, run: dict) -> str:
-        """For a card's comment: which checks ran before the builder's last change and won't look at
-        it. That holds until they run again, which only a no leads to."""
-        names = list(dict.fromkeys(run["steps"][i] for i in run.get("skipped", [])))
-        if not names:
-            return ""
-        return (
-            f"\n\n**Not checked again:** the builder changed something after "
-            f"{' and '.join(names)} ran, and a check that runs once doesn't look again. "
-            "Compare the changes with the findings."
-        )
+    def note(self, card: Card, run: dict) -> str:
+        """`unreviewed`, for a card whose last step has ended. Kept for the lead's message."""
+        records = self.history.read(cards=[card.id])
+        run["note"] = unreviewed(self.project, records, run["choice"])
+        return in_comment(run["note"])
+
+    def changed(self, card: Card) -> bool:
+        """Whether the card's worktree has work, or t3rig can't tell."""
+        if not self.project.worktrees:
+            return True
+        tree = find_worktree(self.project.cwd, card_branch(card.id))
+        return not tree or not tree.exists() or uncommitted(tree) or ahead(tree) > 0
 
     def onward(self, card: Card, run: dict, flow: Workflow, summary: str) -> None:
         """On to the step `run` now points at, to Done, or to the operator's approval."""
@@ -1428,8 +1493,8 @@ class Scheduler:
             self.save()
             self.hand_in(card, run)
             return
-        if over:
-            summary += self.not_checked(run)
+        if over and (flow.then or self.changed(card)):
+            summary += self.note(card, run)
         if over and flow.then:
             run["then"] = f"workflow::{flow.then}"
             target, why = "blocked", "approve"
@@ -1452,27 +1517,26 @@ class Scheduler:
         iid = self.named(request.iid) if request else None
         if request and (request.state == "closed" or self.closed.get(card.id) == iid):
             request = None  # Not merging, or live since an earlier time this card was worked.
-        unchecked = self.not_checked(run)
         if request and not dirty and (not worktree or contains(worktree, request.sha)):
+            note = self.note(card, run)
             run["mr"] = {"iid": iid, "url": request.url, "was": condition(request)}
             fixing = run.pop("fixing", None)
             if request.state == "merged":
                 self.queue(run)
-                summary += f"\n\nIts merge request is merged already: {request.url}.{unchecked}"
+                summary += f"\n\nIts merge request is merged already: {request.url}.{note}"
                 self.finish(card, run, APPROVE, summary)
                 return
-            note = " after the comments on it" if fixing == "no" else ""
+            back = " after the comments on it" if fixing == "no" else ""
             if fixing and fixing != "no":
-                note = f" after a fix, because {because(fixing)}"
+                back = f" after a fix, because {because(fixing)}"
             ready = self.project.tracker.states["ready"]
             summary += (
-                f"\n\n**Your approval is needed** at its merge request{note}: {request.url}. "
+                f"\n\n**Your approval is needed** at its merge request{back}: {request.url}. "
                 f"Merge it to approve. For changes, comment there and move this card to {ready}."
-                + unchecked
+                + note
             )
             self.finish(card, run, APPROVE, summary)
         elif not request and not dirty and not commits:
-            run.pop("skipped", None)
             self.finish(card, run, "done", summary + "\n\nNothing was changed.")
         elif not request:
             summary += f"\n\nThe branch has changes, but no open merge request{self.where}."
@@ -1535,8 +1599,9 @@ class Scheduler:
             self.rebuild(card, run, flow, reasons)
 
     def rebuild(self, card: Card, run: dict, flow: Workflow, reasons: list[str] | None) -> None:
-        """Send the card back to the builder, with a fresh set of rounds: for these reasons, or
-        without any because the operator said no. Only then do checks that run once run again."""
+        """Send the card back to the builder: for these reasons, or without any because the
+        operator said no. Every check's looks are counted anew, except after a reason if it may
+        look only once."""
         url = run["mr"]["url"]
         if reasons:
             what = ". Also, ".join(FIXES[reason] for reason in reasons)
@@ -1556,13 +1621,11 @@ class Scheduler:
         run.update(
             attempt=uuid4().hex,
             round=1,
-            free=0,
             brief=brief,
             fixing=reasons or "no",
-            checked=[i for i, s in enumerate(flow.steps) if reasons and s in flow.check_once],
         )
-        if not reasons:
-            run["skipped"] = []
+        if not reasons or flow.reviews > 1:
+            run["checked"] = []
         self.go_back(run, step)
         task = flow.steps[step]
         self.finish(card, run, self.project.column(task), f"t3rig: {said}. Back to {task}.")
@@ -1779,8 +1842,9 @@ class Scheduler:
             "round": 1,
             "cwd": str(self.project.cwd),
             "state": "ready",
-            "target": self.project.column(flow.steps[0]),
         }
+        self.pass_by(run, flow)
+        run["target"] = self.project.column(flow.steps[run["step"]])
         self.runs[card.id] = run
         if self.project.place_from(choice) is None:  # Built before, but not with this workflow.
             self.places.pop(card.id, None)
@@ -1932,7 +1996,7 @@ def preview(project: Project, board: Board) -> list[str]:
             continue
         try:
             choice, flow = project.select(card.labels)
-            plan = f"{choice} ({' → '.join(flow.steps)})"
+            plan = f"{choice} ({' → '.join(flow.steps[i] for i in project.upcoming(flow))})"
         except TaskError as exc:
             plan = str(exc)
         lines.append(f"{card.ref} [{project.tracker.states[card.state]}] {card.title}: {plan}")

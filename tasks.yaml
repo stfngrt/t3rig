@@ -25,19 +25,16 @@ workflows:                      # Which one a card gets: "The level" in docs/age
     steps: [implement]
   change:                       # The default. Asks before building.
     steps: [ready-check, implement, review]
-    check_once: [review]        # One review: its findings are fixed, and not looked at again.
-    max_review_rounds: 2        # Without check_once, every check runs again, up to this.
+    reviews: 1                  # Each check looks once: its findings are fixed, and not looked at again.
   careful:                      # A mistake would be costly. Also tries the result.
     steps: [ready-check, implement, review, try-it]
-    check_once: [review, try-it]
-    max_review_rounds: 3
+    reviews: 1
   build:                        # Nothing left to ask: an approved spec, or the lead settled it.
     steps: [implement, review]
-    check_once: [review]
-    max_review_rounds: 2
+    reviews: 1
   spec:                         # A rough idea. Ends with a spec for a person to approve.
     steps: [spec, challenge]
-    max_review_rounds: 2
+    reviews: 1
     then: build
   plan:                         # A goal too big for one card.
     steps: [plan]
@@ -173,7 +170,7 @@ tasks:
       card <n>": you post from the operator's account, and t3rig takes a comment without that line
       for theirs.
       If a check sent the card back, say in your report for each finding how you fixed it, or why you
-      didn't: nobody checks the fixes again before the lead compares them with the findings.
+      didn't: maybe nobody checks the fixes again before the lead compares them with the findings.
       Answer each comment on a line of the pull request too, with what you changed or why you didn't.
       This lists the threads:
       `gh api graphql -F n=<number> -f query='query($n:Int!){repository(owner:"stfngrt",name:"t3rig"){
@@ -212,8 +209,8 @@ tasks:
       means something else on GitHub.
       Compare those questions with the card: none is missing, and none of the lead's answers is
       given as the operator's.
-      You're the only review: the fixes aren't reviewed again, so report everything now. If you
-      review a card again, after the operator said no, check what changed since and what it broke.
+      Report everything now: the fixes may not be reviewed again. If the card was reviewed before,
+      check whether those findings are fixed, what else changed since and what that broke.
       Post your review on the pull request too, in one go, with each problem on the line it's about:
       `gh api repos/stfngrt/t3rig/pulls/<number>/reviews --input <file>`. The file is JSON:
       {"event": "COMMENT", "body": "<your result, short>", "comments": [{"path": "<file>",
@@ -233,8 +230,8 @@ tasks:
     instructions: |
       Use what this card built as the operator would, instead of reading the code: run its commands,
       open its pages, follow its docs. Try what the card promises, then what could go wrong: wrong
-      input, a stop halfway, doing it twice. Fixes aren't tried again, so report everything now. If you
-      try a card again, after the operator said no, try what changed since and what it could have broken.
+      input, a stop halfway, doing it twice. Report everything now: the fixes may not be tried again. If
+      the card was tried before, try what changed since and what that could have broken.
 
       Use the stand-ins in tests/tryout.py, as "Trying t3rig out" in docs/development.md shows: one
       command starts a throwaway project, others play the operator and the agents. Start its name

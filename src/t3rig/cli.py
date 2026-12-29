@@ -10,7 +10,7 @@ from pathlib import Path
 from shutil import which
 from threading import Thread
 
-from t3rig import __version__
+from t3rig import __version__, settings
 from t3rig.boards import TrackerError
 from t3rig.devices import new_code
 from t3rig.finished import fill, keep_filling, look
@@ -158,7 +158,8 @@ def _run(args: argparse.Namespace) -> None:
         for line in board.setup(project.selectors) or ["nothing; it was all there"]:
             print(f"Created {line}")
     elif args.command == "preview":
-        for line in preview(project, board) or ["No cards in the board's columns."]:
+        used = settings.current(project, state_file(project))
+        for line in preview(used, board) or ["No cards in the board's columns."]:
             print(line)
     elif args.command == "lead":
         thread = os.environ.get("T3CODE_THREAD_ID")

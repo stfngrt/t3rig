@@ -7,7 +7,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from t3rig.project import Project, check_effort, check_places, positive, string
+from t3rig.project import Project, check_effort, check_places, check_reviews, positive, string
 from t3rig.state import save_state
 from t3rig.threads import TaskError
 
@@ -37,8 +37,25 @@ def settings(project: Project) -> dict[str, Any]:
     for name, task in project.tasks.items():
         found |= {f"tasks.{name}.model": task.model, f"tasks.{name}.effort": task.effort}
     for name, flow in project.workflows.items():
-        found[f"workflows.{name}.max_review_rounds"] = flow.max_review_rounds
+        if project.has_checks(flow):
+            found[f"workflows.{name}.reviews"] = flow.reviews
     return found
+
+
+def old_name(name: str) -> str:
+    """What an older t3rig kept a workflow's `reviews` as. The other settings have no old name."""
+    where, _, key = name.rpartition(".")
+    return f"{where}.max_review_rounds" if key == "reviews" else ""
+
+
+def counting(project: Project) -> dict[str, str]:
+    """The settings an older t3rig may have kept that still count, with their names of today."""
+    names = {old_name(name): name for name in settings(project)}
+    return {
+        old: name
+        for old, name in names.items()
+        if old and project.workflows[part(name).partition(".")[2]].old_rounds
+    }
 
 
 def part(name: str) -> str:
@@ -58,9 +75,14 @@ def with_part(project: Project, where: str, new: dict[str, Any]) -> Project:
     kind, _, name = where.partition(".")
     fields = {key.rpartition(".")[2]: value for key, value in new.items()}
     if kind == "workflows":
-        rounds = positive(fields["max_review_rounds"], "max_review_rounds")
-        flow = replace(project.workflows[name], max_review_rounds=rounds)
-        return replace(project, workflows=project.workflows | {name: flow})
+        flow = project.workflows[name]
+        if "reviews" in fields:
+            reviews = fields["reviews"]
+        else:
+            reviews = positive(fields["max_review_rounds"], "max_review_rounds")
+        reviews = check_reviews(reviews, name, flow.steps, project.tasks)
+        flows = project.workflows | {name: replace(flow, reviews=reviews)}
+        return replace(project, workflows=flows)
     fields = {key: None if value is None else string(value, key) for key, value in fields.items()}
     task = replace(project.tasks[name], **fields)
     check_effort(name, task.model, task.effort)
@@ -72,7 +94,7 @@ def with_changes(project: Project, changes: dict[str, Any]) -> tuple[Project, di
     for a step or workflow that's gone, or for any other setting, is ignored."""
     problems: dict[str, str] = {}
     parts: dict[str, dict[str, Any]] = {}
-    for name in settings(project).keys() & changes.keys():
+    for name in (settings(project).keys() | counting(project).keys()) & changes.keys():
         parts.setdefault(part(name), {})[name] = changes[name]
     for where, new in parts.items():
         try:
@@ -103,9 +125,10 @@ def change(project: Project, state: Path, new: dict[str, Any]) -> None:
             name: value.strip() if isinstance(value, str) else value for name, value in new.items()
         }
         same = {name for name, value in new.items() if value == known[name]}
+        gone = same | {old_name(name) for name in new}
         save_state(
             settings_file(state),
-            {name: value for name, value in (changes | new).items() if name not in same},
+            {name: value for name, value in (changes | new).items() if name not in gone},
         )
 
 
@@ -117,6 +140,7 @@ def go_back(project: Project, state: Path, name: str) -> None:
         changes = read_changes(state) or {}
         before = with_changes(project, changes)[1]
         changes.pop(name, None)
+        changes.pop(old_name(name), None)
         after = with_changes(project, changes)[1]
         if part(name) in after.keys() - before.keys():
             raise TaskError(after[part(name)])
@@ -128,14 +152,15 @@ def view(project: Project, state: Path) -> dict[str, Any]:
     changes = read_changes(state)
     used, problems = with_changes(project, changes or {})
     values = settings(used)
+    changed = {counting(project).get(name, name) for name in changes or {}}
     return {
         "problem": UNREADABLE if changes is None else "",
         "settings": {
             name: {
                 "value": values[name],
                 "original": original,
-                "changed": name in (changes or {}),
-                "problem": problems.get(part(name), "") if name in (changes or {}) else "",
+                "changed": name in changed,
+                "problem": problems.get(part(name), "") if name in changed else "",
             }
             for name, original in settings(project).items()
         },

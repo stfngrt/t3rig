@@ -427,3 +427,31 @@ def test_a_removed_devices_open_page_asks_for_a_code(go, away, page, phone):  # 
     expect(page.get_by_text("None yet.")).to_be_visible()
     expect(phone.get_by_label("Code")).to_be_visible(timeout=5000)
     expect(phone.get_by_text("Paint it")).to_have_count(0)
+
+
+def test_zero_reviews_are_saved_and_the_card_goes_to_approve_without_one(go, run, page):  # noqa: F811
+    address = run()
+    page.goto(f"{address}/settings")
+    form = page.locator("form", has_text="Review rounds")
+    expect(form).to_contain_text("small No checks")
+    form.get_by_label("change", exact=True).fill("0")
+    form.get_by_role("button", name="Save").click()
+    expect(form.get_by_text("Changed here.")).to_be_visible()
+    page.reload()
+    expect(form.get_by_label("change", exact=True)).to_have_value("0")
+    expect(form.get_by_label("careful", exact=True)).to_have_value("1")
+
+    go("add", "one", "1", "--title", "Say hello", "--label", "workflow::change")
+    go("wait", "one", "1", "ready-check")
+    go("end", "one", "1", "Nothing to ask.")
+    go("wait", "one", "1", "implement")
+    go("push", "one", "1", "--file", "hello.txt", "--text", "hello")
+    go("end", "one", "1", "Built it.")
+    go("wait", "one", "1", "Approve")
+    for path in ("needs", "merge-requests", "cards/1"):
+        page.goto(f"{address}/{path}")
+        expect(page.get_by_text("Nobody reviewed this.").first).to_be_visible()
+    said = go("show", "one", "--full")
+    assert "**Nobody reviewed this.**" in said and "now in Approve, at its merge request" in said
+    assert "Nobody reviewed this. http" in said  # To the lead.
+    assert "review started" not in said

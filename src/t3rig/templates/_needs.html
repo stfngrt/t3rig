@@ -7,6 +7,7 @@
 <li data-unit="{{ card.id }}"{% if card.waits %} class="waits"{% endif %}>
   <h2><a href="/cards/{{ card.id }}">{{ card.title }}</a></h2>
   <p>{{ card.need }}{% if (card.needs_input or card.talking) and card.started_here %}{% for step in card.steps if step.result == "current" and step.link %}: <a href="{{ step.link }}">open its thread</a>{% endfor %}{% endif %}{% if card.merge_request %}: <a href="{{ card.merge_request }}">open the merge request</a>{% endif %}</p>
+  {% if card.unreviewed %}<p><b>{{ card.unreviewed }}</b></p>{% endif %}
   {% if card.stop and card.stop.since %}<p class="fact">{{ card.stop.since|waited }}</p>{% endif %}
   {% if card.reason %}<details><summary>What it said</summary><div class="said">{{ card.reason|markdown(3) }}</div></details>{% endif %}
   {% if card.questions %}<div class="said questions">{{ card.questions|markdown(3) }}</div>

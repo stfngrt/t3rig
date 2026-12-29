@@ -1,4 +1,5 @@
-"""A card goes back to a step in that step's own thread, and a check in `check_once` runs once."""
+"""A card goes back to a step in that step's own thread, and a check looks at a card up to
+`reviews` times. More on that number: test_reviews.py."""
 
 import json
 import shutil
@@ -20,13 +21,11 @@ from t3rig.threads import MAX_MESSAGE
 NOT_AGAIN = "**Not checked again:**"
 
 
-def once(r, *names, steps=("ready-check", "implement", "review"), rounds=2):  # noqa: F811
-    """These checks run only once. `try-it` is a second check."""
+def looking(r, reviews=1, steps=("ready-check", "implement", "review")):  # noqa: F811
+    """Each check may look this often. `try-it` is a second check."""
     tasks = r.project.tasks
     tasks = tasks | {"try-it": replace(tasks["review"], name="try-it")}
-    flow = replace(
-        r.project.workflows["change"], steps=steps, check_once=names, max_review_rounds=rounds
-    )
+    flow = replace(r.project.workflows["change"], steps=steps, reviews=reviews)
     r.project = replace(r.project, tasks=tasks, workflows=r.project.workflows | {"change": flow})
     return r
 
@@ -34,12 +33,12 @@ def once(r, *names, steps=("ready-check", "implement", "review"), rounds=2):  # 
 @pytest.fixture
 def one(rig):  # noqa: F811
     """One review, as in this repository."""
-    return once(rig, "review")
+    return looking(rig)
 
 
 @pytest.fixture
 def careful(rig):  # noqa: F811
-    return once(rig, "review", "try-it", steps=("ready-check", "implement", "review", "try-it"))
+    return looking(rig, steps=("ready-check", "implement", "review", "try-it"))
 
 
 def tasks_run(r):
@@ -84,53 +83,15 @@ def test_a_finding_leads_to_one_fix_and_then_approve(one, restart):
     ]
     assert f"{NOT_AGAIN} the builder changed something after review ran" in r.board.notes["1"][-1]
     assert to_lead(r)[-1] == (
-        "t3rig: card #1 is now in Approve with fixes that weren't checked again, "
-        "at its merge request https://gitlab.example/mr/1. url"
+        "t3rig: card #1 is now in Approve, at its merge request https://gitlab.example/mr/1. "
+        "Not checked again: the builder changed something after review ran. url"
     )
 
 
 def test_a_pass_is_as_before(one):
     build(one)
     assert states(one) == {"1": "approve"} and NOT_AGAIN not in one.board.notes["1"][-1]
-    assert "weren't checked" not in to_lead(one)[-1]
-
-
-def test_without_the_setting_the_review_runs_again(rig):  # noqa: F811
-    r = reviewed(rig)
-    r.tick()
-    push_fix(r)
-    reply(r, "Fixed.\nT3RIG DONE")
-    assert states(r) == {"1": "review"}
-    reply(r, "Still wrong.\nT3RIG CHANGES")
-    assert states(r) == {"1": "blocked"} and "Review limit reached" in r.board.notes["1"][-1]
-
-
-def test_a_check_that_runs_once_reaches_no_limit(rig):  # noqa: F811
-    r = reviewed(once(rig, "review", rounds=1))
-    assert states(r) == {"1": "running"}
-
-
-def test_its_findings_leave_the_other_checks_their_rounds(rig):  # noqa: F811
-    r = once(rig, "review", steps=("ready-check", "implement", "review", "try-it"), rounds=2)
-    r = reviewed(r)
-    for result, state in [("CHANGES", "running"), ("CHANGES", "blocked")]:
-        reply(r, "Fixed.\nT3RIG DONE")
-        r.tick()
-        assert "try-it" in r.t3.launched[-1]["title"]
-        reply(r, f"Try again.\nT3RIG {result}")
-        assert states(r) == {"1": state}
-
-
-def test_checks_share_their_rounds(rig):  # noqa: F811
-    """`max_review_rounds` counts the findings of all checks together."""
-    r = once(rig, steps=("ready-check", "implement", "review", "try-it"), rounds=2)
-    r = reviewed(r)
-    reply(r, "Fixed.\nT3RIG DONE")
-    reply(r, "Fine now.\nT3RIG DONE")
-    r.tick()
-    assert "try-it" in r.t3.launched[-1]["title"]
-    reply(r, "The button does nothing.\nT3RIG CHANGES")
-    assert states(r) == {"1": "blocked"} and "Review limit reached" in r.board.notes["1"][-1]
+    assert "checked again" not in to_lead(one)[-1]
 
 
 def test_the_next_check_still_runs_after_the_fix(careful):
@@ -169,7 +130,7 @@ def test_a_fix_for_the_merge_request_goes_straight_back_to_approve(careful, prob
     assert states(r) == {"1": "approve"}
     said = r.board.notes["1"][-1]
     assert "after a fix, because" in said and "after review and try-it ran" in said
-    assert "with fixes that weren't checked again" in to_lead(r)[-1]
+    assert "changed something after review and try-it ran" in to_lead(r)[-1]
 
 
 def test_unchecked_fixes_are_still_named_after_a_conflict_until_the_review_runs_again(one):
@@ -190,7 +151,7 @@ def test_unchecked_fixes_are_still_named_after_a_conflict_until_the_review_runs_
     assert states(r) == {"1": "review"} and "review" in r.t3.launched[-1]["title"]
     reply(r, "Fine.\nT3RIG DONE")
     assert states(r) == {"1": "approve"} and NOT_AGAIN not in r.board.notes["1"][-1]
-    assert "weren't checked" not in to_lead(r)[-1]
+    assert "checked again" not in to_lead(r)[-1]
 
 
 def test_every_check_runs_again_after_a_no(careful):
@@ -216,7 +177,7 @@ def test_without_merge_requests_done_says_so_too(one):
     r = reviewed(one)
     reply(r, "Fixed.\nT3RIG DONE")
     assert states(r) == {"1": "done"} and NOT_AGAIN in r.board.notes["1"][-1]
-    assert "in Done with fixes that weren't checked again. url" in to_lead(r)[-1]
+    assert "in Done. Not checked again: the builder changed" in to_lead(r)[-1]
 
 
 # The same thread.
@@ -592,7 +553,7 @@ def test_a_new_attempt_gets_new_threads(one):
 
 def test_a_state_file_from_the_version_before_goes_on(rig):  # noqa: F811
     """Its runs have none of the new keys."""
-    r = once(rig, "review")
+    r = looking(rig)
     reviewing(r)
     r.tick()
     state = json.loads(r.path.read_text())

@@ -49,15 +49,6 @@ def blocks(r):
     reply(r, f"{FOREIGN}\nT3RIG BLOCKED")
 
 
-def limits(r):
-    label(r, "workflow::spec")
-    for _ in range(2):
-        r.tick()
-        reply(r, "## Summary\nok\nT3RIG DONE")
-        r.tick()
-        reply(r, f"{FOREIGN}\nT3RIG CHANGES")
-
-
 def breaks(r):
     label(r, "task::research")
     r.tick()
@@ -70,7 +61,6 @@ def breaks(r):
         (asks, "its agent asks questions"),
         (approves, "a spec waits for approval"),
         (blocks, "its agent is blocked"),
-        (limits, "the round limit was reached"),
         (breaks, "something went wrong"),
     ],
 )
@@ -85,4 +75,6 @@ def test_done_needs_no_reason(led):
     label(led, "task::research")
     led.tick()
     reply(led, f"{FOREIGN}\nT3RIG DONE")
-    assert [t for th, t in led.t3.sent if th == "lead"] == ["t3rig: card #1 is now in Done. url"]
+    told = [text for thread, text in led.t3.sent if thread == "lead"]
+    # Without worktrees, t3rig can't tell whether anything was changed.
+    assert told == ["t3rig: card #1 is now in Done. Nobody reviewed this. url"]

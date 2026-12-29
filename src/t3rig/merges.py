@@ -107,6 +107,7 @@ def view(
             or column == "blocked"
             or (column == APPROVE and state in {"comments", "refused"})
         )
+        row |= {"unreviewed": card["unreviewed"] if card and column == APPROVE else ""}
         opened.append(row | {"state": state, "label": LABELS[state], "next": then, "yours": yours})
     opened.sort(key=lambda row: (not row["yours"], datetime.fromisoformat(row["opened"])))
     merged.sort(key=lambda row: (not row["merged"], row["merged"]), reverse=True)

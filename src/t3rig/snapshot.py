@@ -3,13 +3,14 @@
 import json
 from collections.abc import Callable
 from contextlib import suppress
+from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Any
 
 from t3rig.boards import Card, card_ref
 from t3rig.mcp import SignIn
-from t3rig.project import APPROVE
-from t3rig.scheduler import Scheduler, by_id, digest, fingerprint
+from t3rig.project import APPROVE, Project
+from t3rig.scheduler import Scheduler, by_id, digest, fingerprint, unreviewed
 from t3rig.threads import TaskError
 
 CONFLICT = "conflict"  # Stands in for the state of a card with several columns' labels.
@@ -171,7 +172,9 @@ def snapshot(scheduler: Scheduler) -> dict[str, Any]:
     """The board as plain data: every column's cards, each with the steps it has been through."""
     project = scheduler.project
     attempts: dict[str, list[dict]] = {}
+    every: dict[str, list[dict]] = {}
     for record in scheduler.history.read(cards=scheduler.cards):
+        every.setdefault(record["card"], []).append(record)
         steps = attempts.setdefault(record["card"], [])
         if steps and steps[-1]["attempt"] != record["attempt"]:
             steps.clear()  # Only the card's latest attempt.
@@ -197,16 +200,12 @@ def snapshot(scheduler: Scheduler) -> dict[str, Any]:
         working, upcoming = False, []
         if run:
             working = "thread" in run and "target" not in run
-            over = run.get("checked", [])  # Checks that run once, and have.
-            upcoming = [
-                task
-                for i, task in enumerate(run["steps"])
-                if i >= run["step"] and (i == run["step"] or i not in over)
-            ]
+            upcoming = to_come(project, run)
         elif card.state in {None, "ready"} and not card.conflict:
             steps = []
             with suppress(TaskError):
-                upcoming = list(project.select(card.labels)[1].steps)
+                flow = project.select(card.labels)[1]
+                upcoming = [flow.steps[i] for i in project.upcoming(flow)]
         for index, task in enumerate(upcoming):
             current = working and index == 0
             steps.append(
@@ -217,6 +216,10 @@ def snapshot(scheduler: Scheduler) -> dict[str, Any]:
                     "link": run.get("link") if run and current else None,
                 }
             )
+        choice = (run or {}).get("choice") or (records[-1]["workflow"] if records else None)
+        going_live = bool(run) and "live" in run
+        decides = to_approve or card.state == APPROVE and not card.conflict and not going_live
+        note = unreviewed(project, every.get(card.id, []), choice) if decides and choice else ""
         shown = {
             "id": card.id,
             "ref": card.ref,
@@ -249,7 +252,9 @@ def snapshot(scheduler: Scheduler) -> dict[str, Any]:
             if card.state == APPROVE
             else None,
             "merge_request_closed": bool((run or {}).get("closed")),
-            "going_live": bool(run) and "live" in run and card.state == APPROVE,
+            "going_live": going_live and card.state == APPROVE,
+            # Whether the work the person decides about was reviewed, as in the card's comment.
+            "unreviewed": note,
             # Whether its builder is at work, or next.
             "building": run is not None and run["step"] == project.place_from(run["choice"]),
             "waits": False,  # What it needs isn't from the person just now. See `merges.view`.
@@ -265,6 +270,18 @@ def snapshot(scheduler: Scheduler) -> dict[str, Any]:
             {"state": state, "name": name, "cards": columns[state]} for state, name in names.items()
         ],
     }
+
+
+def to_come(project: Project, run: dict) -> list[str]:
+    """The steps of a run from the one it's at, without checks that won't look any more."""
+    steps, at = run["steps"], run["step"]
+    here = steps[at : at + 1] if "thread" in run else []  # It finishes, whatever changed since.
+    try:
+        flow = replace(project.select(frozenset({run["choice"]}))[1], steps=tuple(steps))
+        left = project.upcoming(flow, at + len(here), run.get("checked"))
+    except (TaskError, KeyError):  # Gone from `tasks.yaml`: the next poll stops the card.
+        return steps[at:]
+    return here + [steps[i] for i in left]
 
 
 def need(card: dict[str, Any], state: str | None) -> str:

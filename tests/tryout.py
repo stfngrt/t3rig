@@ -54,10 +54,10 @@ merge_requests: true
 go_live: {run: echo "$T3RIG_CARD $T3RIG_AFTER" >> ../live.txt, check: test -s ../live.txt}
 workflows:
   small: {steps: [implement]}
-  change: {steps: [ready-check, implement, review], check_once: [review]}
-  careful: {steps: [ready-check, implement, review, try-it], check_once: [review, try-it]}
-  build: {steps: [implement, review], check_once: [review]}
-  spec: {steps: [spec, challenge], then: build}
+  change: {steps: [ready-check, implement, review], reviews: 1}
+  careful: {steps: [ready-check, implement, review, try-it], reviews: 1}
+  build: {steps: [implement, review], reviews: 1}
+  spec: {steps: [spec, challenge], reviews: 1, then: build}
 tasks:
   ready-check: {provider: claude-code, mode: auto, talks: true, instructions: Ask first.}
   implement: {provider: claude-code, mode: auto, instructions: Build it.}

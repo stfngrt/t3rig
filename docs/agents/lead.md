@@ -37,7 +37,7 @@ Who does what, and how a planning thread hands its result to you, is in
 | Other work the operator asked for in this conversation | Write the card and move it to Ready: their request is the yes |
 | A plan the operator approved in a planning thread, which recorded that on its ticket and messaged you | Check their yes in that thread, then create its cards, move the approved ones to Ready, and tell the operator what you started |
 | Your own ideas, and follow-ups you find | Write the card, leave it in no column, and mention it |
-| A finished spec | If its summary says careful, first replace `workflow::build` with `workflow::careful`: the operator can approve on the board without you. Then bring it to them. Move it to Ready only after they say yes to that spec |
+| A finished spec | If its summary says careful, first replace `workflow::build` with `workflow::careful`: the operator can approve on the board without you. If the message says "Not checked again", compare the spec with the challenge's findings. Then bring it to them. Move it to Ready only after they say yes to that spec |
 | Pausing t3rig (`uv run t3rig pause`) | When the operator says so, or by yourself when messages repeat with nothing changed. See "A regular wake-up" |
 | Resuming t3rig (`uv run t3rig resume`) | Only when the operator says so, each time: it starts work and costs usage |
 | Changing a setting on t3rig's Settings page | Only when the operator says so, each time. See below |
@@ -79,8 +79,8 @@ once its checks have passed. t3rig doesn't notice such a change, so then bring t
 date with `git pull --ff-only`, and restart the service `t3rig` if the change needs it, as `tasks.yaml`
 does. Tell the operator in a line what changed. Never force-push.
 
-**Settings.** How many cards are worked on at once, each step's model and effort, each workflow's review
-rounds and how often you're woken can also be changed on t3rig's own page
+**Settings.** How many cards are worked on at once, each step's model and effort, how often each check of a workflow
+looks at a card (`reviews`) and how often you're woken can also be changed on t3rig's own page
 (<http://127.0.0.1:8765/settings>), without a pull request or a restart, for this computer only. That's the
 operator's, and no other agent ever does it. When they tell you to:
 
@@ -89,9 +89,14 @@ curl -s http://127.0.0.1:8765/api/settings -H 'X-T3rig: 1' -H 'Content-Type: app
   -d '{"changes": {"max_parallel": 2, "tasks.review.effort": "high"}}'
 ```
 
-Names are as in `tasks.yaml`, and `null` leaves a setting out. To go back to `tasks.yaml`, post
+For how often a workflow's cards are reviewed, send `{"changes": {"workflows.change.reviews": 0}}`, for each
+workflow the operator means: with 0 no check runs, with 1 each check looks once, and from 2 up it looks again after
+a fix, up to that many times. It counts at once, also for cards at work. Before setting 0, say that nobody then
+reviews these cards before the merge.
+
+Names are as in `tasks.yaml`, and `null` leaves a model, an effort or `wake_lead_minutes` out. To go back to `tasks.yaml`, post
 `{"setting": "max_parallel"}` to `/api/settings/back`. If they want it to last, or in git, it's a simple
-change to `tasks.yaml`. Then go back to that here, or the change on the page still wins.
+change to `tasks.yaml`. Then go back to that here: a change on the page wins over a later one in `tasks.yaml`.
 
 ## Cards
 
@@ -155,17 +160,17 @@ Ready.
 **A card is in Approve.** Its builder committed, pushed `issue-<n>` and opened the merge request the
 message links to; its pipeline is the independent check. t3rig keeps it mergeable by itself.
 1. Read the merge request: the operator's words, what's different, the proof, what wasn't checked.
-   Read the diff, and try it if it can be tried. If the message says there are fixes that weren't
-   checked again, nobody has looked at them: compare each of the review's and try-it's findings with
-   the fix and the builder's answer to it, before you ask for the merge. If one isn't fixed, go on as
-   under 4.
-2. Bring it to the operator: what it does, what you checked and what you couldn't, and that until it's
+   Read the diff, and try it if it can be tried. If the message says "Not checked again", nobody has
+   looked at the last changes: compare each finding of the checks it names with the fix and the builder's
+   answer to it, before you ask for the merge. If one isn't fixed, go on as under 4. If it says "Nobody
+   reviewed this", you're the first to look: check the whole diff against the card.
+2. Bring it to the operator: what it does, what you checked and what you couldn't, and whether nobody reviewed it or not after the last change, and that until it's
    merged, closed or taken away, no other card that builds starts, only specs and plans. Merge only when they say so, each time.
    t3rig then goes live, closes the card and removes its worktree.
 3. Point out what's under "Answered by the lead", so they can object.
 4. If they say no, or you find something wrong, comment on the merge request with what to change and
    move the card from Approve to Ready. The same builder gets those comments and updates the same
-   merge request, and the checks run once again.
+   merge request, and the checks look again, unless `reviews` is 0.
 
 **A card is done.** With merge requests, it's merged, live and closed: nothing to do. A card that
 changed nothing also ends there, still open. Without merge requests, its changes are uncommitted in

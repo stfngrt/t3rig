@@ -52,7 +52,6 @@ tasks:
 workflows:
   feature:
     steps: [implement, review]
-    max_review_rounds: 2
-    # check_once: [review]    # Its findings are fixed, and not looked at again.
+    reviews: 2            # How often each check may look at a card. 0 leaves the checks out.
   project:
     steps: [plan]

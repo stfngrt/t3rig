@@ -4,12 +4,12 @@
 
 {% macro shown(value, unset) %}{{ unset if value is none else value }}{% endmacro %}
 
-{% macro field(name, label, unset="", list="") %}
+{% macro field(name, label, unset="", list="", least=1) %}
 {% set setting = settings[name] %}
 <div class="setting{% if setting.changed %} changed{% endif %}">
   <label>{{ label }}
     {% if list %}<input name="{{ name }}" value="{{ shown(setting.value, '') }}" placeholder="{{ unset }}" list="{{ list }}" spellcheck="false">
-    {% else %}<input name="{{ name }}" value="{{ shown(setting.value, '') }}" placeholder="{{ unset }}" type="number" min="1" step="1"{% if not unset %} required{% endif %}>{% endif %}
+    {% else %}<input name="{{ name }}" value="{{ shown(setting.value, '') }}" placeholder="{{ unset }}" type="number" min="{{ least }}" step="1"{% if not unset %} required{% endif %}>{% endif %}
   </label>
   {% if setting.changed %}
   <p>{{ "Changed here, but not used: " ~ setting.problem ~ "." if setting.problem else "Changed here." }} In tasks.yaml: {{ shown(setting.original, unset) }}
@@ -49,7 +49,11 @@
   </form>
   <form data-settings autocomplete="off">
     <h2>Review rounds</h2>
-    {% for name in workflows %}{{ field("workflows." ~ name ~ ".max_review_rounds", name) }}{% endfor %}
+    <p class="fact">How often each check of a workflow may look at a card: with 0 none runs, with 1 its findings are fixed and not looked at again, and from 2 up it looks again after a fix, up to that many times.</p>
+    {% for name in workflows %}
+    {% if "workflows." ~ name ~ ".reviews" in settings %}{{ field("workflows." ~ name ~ ".reviews", name, least=0) }}
+    {% else %}<div class="setting"><label>{{ name }} <span class="fact">No checks</span></label></div>{% endif %}
+    {% endfor %}
     {{ save() }}
   </form>
   {% for name, task in tasks.items() %}

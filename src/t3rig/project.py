@@ -31,6 +31,7 @@ class LabelError(TaskError):
         self.why = why
 
 
+OLD_KEYS = ("max_review_rounds", "check_once")  # Of a workflow. `reviews` has replaced them.
 TASK_KEYS = {
     "provider",
     "model",
@@ -65,9 +66,9 @@ class Template:
 @dataclass(frozen=True)
 class Workflow:
     steps: tuple[str, ...]
-    max_review_rounds: int
+    reviews: int  # How often each of its checks may look at a card. With 0, none runs.
     then: str | None = None  # The workflow that follows, once a person approves.
-    check_once: tuple[str, ...] = ()  # Checks that don't look again after their findings are fixed.
+    old_rounds: bool = False  # `reviews` is from `max_review_rounds`, or from leaving that out.
 
 
 @dataclass(frozen=True)
@@ -105,9 +106,32 @@ class Project:
         return bool(code) and code.address.casefold() != self.tracker.address.casefold()
 
     def builder(self, flow: Workflow) -> int:
-        """The step that builds: the one the workflow's last check returns to, or the first."""
+        """The step that builds: the one the workflow's last check returns to, or the first. If
+        that's a check, which can be left out, it's the last step before it that isn't one."""
         checks = [self.tasks[s].returns_to for s in flow.steps if self.tasks[s].returns_to]
-        return flow.steps.index(checks[-1]) if checks and checks[-1] in flow.steps else 0
+        step = flow.steps.index(checks[-1]) if checks and checks[-1] in flow.steps else 0
+        return self.not_a_check(flow, step)
+
+    def not_a_check(self, flow: Workflow, step: int) -> int:
+        """This step, or if it's a check, the last one before it that isn't, or else the first in
+        the workflow. A workflow with only checks has none."""
+        others = [i for i, s in enumerate(flow.steps) if not self.tasks[s].returns_to]
+        if step in others or not others:
+            return step
+        return max((i for i in others if i < step), default=others[0])
+
+    def has_checks(self, flow: Workflow) -> bool:
+        return any(self.tasks[s].returns_to for s in flow.steps)
+
+    def used_up(self, flow: Workflow, step: int, looks: list[int]) -> bool:
+        """Whether this step is a check that may not look any more. `looks` has each step that has
+        looked, once for each time."""
+        return bool(self.tasks[flow.steps[step]].returns_to) and looks.count(step) >= flow.reviews
+
+    def upcoming(self, flow: Workflow, step: int = 0, looks: list[int] | None = None) -> list[int]:
+        """The steps still to run from this one on, without the checks that are `used_up`."""
+        steps = range(step, len(flow.steps))
+        return [i for i in steps if not self.used_up(flow, i, looks or [])]
 
     def place_from(self, choice: str) -> int | None:
         """The step from which a card with this workflow keeps its place until it's merged and
@@ -159,6 +183,15 @@ def string(value: Any, where: str) -> str:
 def positive(value: Any, where: str) -> int:
     if type(value) is not int or value < 1:
         raise TaskError(f"{where} must be a positive integer")
+    return value
+
+
+def check_reviews(value: Any, name: str, steps: tuple[str, ...], tasks: dict[str, Template]) -> int:
+    """A workflow's `reviews`, by its rules."""
+    if type(value) is not int or value < 0:
+        raise TaskError(f"{name}: reviews must be a whole number, 0 or more")
+    if not value and all(tasks[s].returns_to for s in steps):
+        raise TaskError(f"{name}: reviews can't be 0, because all of its steps are checks")
     return value
 
 
@@ -276,7 +309,7 @@ def load_project(path: Path) -> Project:
     workflows = {}
     definitions = mapping(data["workflows"], "workflows") if "workflows" in data else {}
     for name, value in definitions.items():
-        flow = mapping(value, name, {"steps", "max_review_rounds", "then", "check_once"})
+        flow = mapping(value, name, {"steps", "reviews", "then", *OLD_KEYS})
         steps = flow.get("steps")
         if (
             not isinstance(steps, list)
@@ -289,11 +322,15 @@ def load_project(path: Path) -> Project:
             not isinstance(s, str) or s not in steps or not tasks[s].returns_to for s in once
         ):
             raise TaskError(f"{name}: check_once must list steps that have returns_to")
+        if "reviews" in flow and (old := [key for key in OLD_KEYS if key in flow]):
+            raise TaskError(f"{name}: reviews replaces {' and '.join(old)}, so leave that out")
+        rounds = positive(flow.get("max_review_rounds", 2), "max_review_rounds")
+        all_once = bool(once) and all(s in once for s in steps if tasks[s].returns_to)
         workflows[name] = Workflow(
             tuple(steps),
-            positive(flow.get("max_review_rounds", 2), "max_review_rounds"),
+            check_reviews(flow.get("reviews", 1 if all_once else rounds), name, steps, tasks),
             string(flow["then"], "then") if "then" in flow else None,
-            tuple(once),
+            old_rounds="reviews" not in flow and not all_once,
         )
     for name, flow in workflows.items():
         if flow.then and (flow.then not in workflows or flow.then == name):

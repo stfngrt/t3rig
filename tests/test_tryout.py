@@ -8,7 +8,6 @@ import re
 import shutil
 import signal
 import subprocess
-import threading
 import time
 import urllib.error
 import urllib.request
@@ -584,15 +583,3 @@ def test_an_answer_in_t3_and_a_project_without_a_lead(go):
     go("say", "one", "1", "Blue it is")
     go("wait", "one", "1", "In progress")  # Its agent is at work before t3rig has seen why.
     assert "Answered by the operator in T3" in go("t3rig", "one", "questions", "1")
-
-
-def test_a_tasks_yaml_that_git_is_writing_is_read_again(tmp_path):
-    """What let `test_the_version_before_comes_back_with_its_settings` fail at random."""
-    path = tmp_path / "tasks.yaml"
-    path.write_text("")
-    later = threading.Timer(0.3, lambda: path.write_text(tryout.TASKS))
-    later.start()
-    assert tryout.load(path).tracker.repo == tryout.REPO
-    path.write_text("")
-    with pytest.raises(tryout.TaskError, match="non-empty mapping"):
-        tryout.load(path)

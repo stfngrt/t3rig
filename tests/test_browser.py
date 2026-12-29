@@ -177,10 +177,10 @@ def test_an_answer_thats_out_of_date_is_locked_until_its_question_is_back(go, as
     expect(box).not_to_be_editable()
     expect(send).to_be_hidden()
     expect(box).to_have_value("Gren")
-    expect(page.get_by_text("the card has moved on")).to_be_visible()
+    expect(page.get_by_text("it isn't asked any more")).to_be_visible()
     go("label", "one", "1", "Done", "--remove")
     expect(box).to_be_editable()
-    expect(page.get_by_text("the card has moved on")).to_be_hidden()
+    expect(page.get_by_text("it isn't asked any more")).to_be_hidden()
     expect(box).to_have_value("Gren")
     send.click()
     expect(page.locator("[data-sent]")).to_contain_text("Sent 1 answer")
@@ -657,7 +657,8 @@ def test_the_lead_asks_to_merge_and_a_paired_phone_says_yes(go, phone):  # noqa:
     pair(go, phone)
     expect(phone.get_by_role("link", name="open the merge request")).to_be_visible()
     said = go("t3rig", "one", "ask", "--card", "1", typed=MERGE)
-    go("t3rig", "one", "ask", typed=MERGE.replace("May I merge", "Without a card: may I read"))
+    general = MERGE.replace("May I merge", "Without a card: may I read")
+    alone = go("t3rig", "one", "ask", typed=general)
     merge = phone.get_by_role("group", name="May I merge")
     expect(merge.get_by_text("From the lead: it goes live.")).to_be_visible()
     expect(phone.get_by_text("Without a card: may I read")).to_be_visible()
@@ -675,6 +676,14 @@ def test_the_lead_asks_to_merge_and_a_paired_phone_says_yes(go, phone):  # noqa:
     stored = go("t3rig", "one", "questions", "--id", number)
     device = re.search(r"Answered by the operator on (.+), 20", stored)[1]
     assert "> Yes, merge it" in stored and device == "Linux, Chrome"
+    # What's chosen stays readable when its question is taken back.
+    other = phone.get_by_role("group", name="Without a card")
+    other.get_by_text("No, not yet").tap()
+    go("t3rig", "one", "withdraw", re.search(r"has the id (\d+)", alone)[1])
+    expect(other.get_by_text("or it isn't asked any more")).to_be_visible()
+    expect(other.get_by_role("radio", name="No, not yet")).to_be_checked()
+    expect(other.get_by_role("textbox")).to_be_hidden()  # Nothing was written.
+    assert fits(phone)
     phone.goto(phone.url.replace("/needs", "/cards/1"))
     phone.get_by_text("From the lead, round 1").tap()
     expect(phone.get_by_text(f"You, on {device}")).to_be_visible()

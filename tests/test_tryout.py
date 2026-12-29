@@ -264,6 +264,14 @@ def test_a_card_goes_through_a_workflow_made_on_the_page(go):
     assert tryout.until(lambda: ask(page, "api/settings/remove", **remove)[0] == 200, 10)
 
 
+def test_a_tasks_yaml_that_git_is_writing_is_read_again(tmp_path, monkeypatch):
+    path = tmp_path / "app" / "tasks.yaml"
+    path.parent.mkdir()
+    path.write_text("")
+    monkeypatch.setattr(tryout.time, "sleep", lambda _: path.write_text(tryout.TASKS))
+    assert "Ready" in tryout.StandIns(tmp_path).columns()
+
+
 @pytest.mark.parametrize("program", ["glab", "git"])
 def test_a_call_can_hang_or_fail(go, tmp_path, program):
     go("start", "one")

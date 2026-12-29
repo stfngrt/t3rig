@@ -32,7 +32,8 @@ def cookie_name(state: Path) -> str:
 
 class Guard:
     """`host` is the network address, as a browser writes it, and `code_page` what's shown there
-    without pairing. `opened` notes a request, by its method and path, for as long as it's open."""
+    without pairing. `opened` notes a request while it's open: its method and path,
+    and its address here."""
 
     def __init__(
         self,
@@ -41,7 +42,7 @@ class Guard:
         cookie: str,
         code_page: str,
         host: str | None,
-        opened: Callable[[str], AbstractContextManager[None]],
+        opened: Callable[..., AbstractContextManager[None]],
     ) -> None:
         self.opened = opened
         self.app, self.devices, self.cookie, self.code_page = app, devices, cookie, code_page
@@ -54,7 +55,7 @@ class Guard:
             await send({"type": "websocket.close"})
         else:
             path = scope.get("raw_path", b"").decode("ascii", "replace")  # Escaped, so one line.
-            with self.opened(f"{scope['method']} {path[:100]}"):
+            with self.opened(f"{scope['method']} {path[:100]}", at=scope.get("server")):
                 await self.answer(scope, receive, send)
 
     async def answer(self, scope: Scope, receive: Receive, send: Send) -> None:

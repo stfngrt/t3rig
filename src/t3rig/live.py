@@ -1,6 +1,6 @@
 """Going live: after a merge, bring the project's main folder up to date and run the project's
 command there, under the operator's account and without a sandbox. t3rig never overwrites or sets
-aside anything in that folder."""
+aside anything in that folder, except for the settings in tasks.yaml: see folder.py."""
 
 import os
 import re
@@ -12,6 +12,8 @@ from pathlib import Path
 from threading import Event
 from typing import Any
 
+from t3rig import folder
+from t3rig.threads import TaskError
 from t3rig.worktrees import _git, default_branch
 
 TIMEOUT_SECONDS = 30 * 60
@@ -20,42 +22,43 @@ END_SECONDS = 3  # Between asking a command to stop and killing it.
 OUTPUT = 3000  # Characters of a command's output that go on the card.
 
 
-def unready(main: Path) -> str | None:
-    """Why the main folder can't be brought up to date, or None."""
+def unready(main: Path, tasks: Path | None) -> str | None:
+    """Why the main folder can't be brought up to date, or None. Its tasks.yaml may have changes."""
     branch = default_branch(main)
     if not branch:
         return "it has no remote default branch (origin/HEAD)"
     if _git(main, "branch", "--show-current") != branch:
         return f"it isn't on the default branch, {branch}"
-    status = _git(main, "status", "--porcelain")
-    if status is None:
+    changed = folder.dirty(main, tasks)
+    if changed is None:
         return "git can't read it"
-    if status:
+    if changed:
         return "it has changes that aren't committed"
     return None
-
-
-def head(main: Path) -> str:
-    return _git(main, "rev-parse", "HEAD") or ""
 
 
 class Stopped(Exception):
     """A command was stopped before it ended. Its text says why."""
 
 
-def update(main: Path, stopping: Event) -> str | None:
-    """Fetch, and fast-forward the main folder to the remote's default branch. Nothing else. Says
-    why that didn't work, or None. git's own words stay out: they can hold an address."""
+def update(
+    main: Path, stopping: Event, tasks: Path | None, state: Path, before: str
+) -> tuple[str | None, list[str]]:
+    """Fetch, and fast-forward the main folder to the remote's default branch, with the changes in
+    its tasks.yaml. Says why that didn't work, or None, and what the lead should know. git's own
+    words stay out: they can hold an address."""
     try:
         fetch = ["git", "-C", str(main), "fetch", "--quiet", "origin"]
         code, _ = finish(fetch, stopping, FETCH_SECONDS)
     except Stopped as stopped:
-        return f"`git fetch` was stopped {stopped}"
+        return f"`git fetch` was stopped {stopped}", []
     if code != 0:
-        return "`git fetch` failed"
-    if _git(main, "merge", "--ff-only", "--quiet", f"origin/{default_branch(main)}") is None:
-        return "it couldn't be fast-forwarded"
-    return None
+        return "`git fetch` failed", []
+    target = _git(main, "rev-parse", f"origin/{default_branch(main)}") or ""
+    try:
+        return folder.merge(main, tasks, state, target, before)
+    except TaskError as error:
+        return str(error), []
 
 
 def run(command: str, main: Path, env: dict[str, str], stopping: Event) -> tuple[bool, str]:

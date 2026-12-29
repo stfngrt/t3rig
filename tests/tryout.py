@@ -10,6 +10,7 @@ its name. It needs Linux, for /proc.
 
 import argparse
 import http.server
+import io
 import json
 import os
 import re
@@ -19,6 +20,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tarfile
 import tempfile
 import threading
 import time
@@ -32,6 +34,8 @@ from typing import Any
 from t3rig.cli import build_parser
 from t3rig.mcp import ACCESS_LEVELS
 from t3rig.project import load_project
+from t3rig.scheduler import state_file
+from t3rig.settings import settings_file
 from t3rig.threads import MAX_MESSAGE, TaskError, is_busy, length
 
 REPO = "example/app"  # The only one the stand-ins know.
@@ -68,6 +72,35 @@ tasks:
   challenge: {provider: claude-code, mode: auto, returns_to: spec, comments: false,
               instructions: Check the spec.}
   paper: {provider: claude-code, mode: auto, instructions: Write the paper.}
+"""
+REPOSITORY = Path(__file__).resolve().parents[1]
+SERVICE = "t3rig"  # The only one that the stand-in for systemd knows. It's never the real one.
+RESTART_SECONDS = 10  # As in the real service: when systemd starts it again after a crash.
+HELPER_SECONDS = 10  # How long t3rig.update waits here for a new version's first poll.
+ITSELF = """\
+go_live: {run: uv run python -m t3rig.update start --service t3rig,
+          check: uv run python -m t3rig.update status}
+"""
+# Put into a version of t3rig, so that it starts and serves its page, but never polls.
+NEVER_POLLS = """
+
+def _fails(self):
+    raise TrackerError("this version never polls")
+
+
+Scheduler.work = _fails
+"""
+# `systemctl` and `systemd-run`, which this file answers, and `uv run` with the t3rig in `app`.
+SYSTEM = """\
+#!/bin/sh
+unset PYTHONPATH
+exec '{python}' '{file}' {name} '{folder}' "$@"
+"""
+UV = """\
+#!/bin/sh
+[ "$1 $2" = "run python" ] || {{ echo "the stand-in for uv doesn't know $*" >&2; exit 1; }}
+shift 2
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH='{source}' exec '{python}' "$@"
 """
 # `glab`, `gh` and `t3`, and for `git` the remote's side of a fetch. Plain sockets, because t3rig
 # starts many of these and they load faster.
@@ -120,6 +153,25 @@ def until(holds: Callable[[], Any], seconds: float) -> Any:
 
 
 # --- The stand-ins: one server for each try-out.
+
+
+def put_version(folder: Path, version: str, broken: bool = False) -> None:
+    """Put t3rig's own code into the folder: a commit's, or for "." this checkout's as it is."""
+    source = folder / "src" / "t3rig"
+    shutil.rmtree(source, ignore_errors=True)
+    if version == ".":
+        ignored = shutil.ignore_patterns("__pycache__")
+        shutil.copytree(REPOSITORY / "src" / "t3rig", source, ignore=ignored)
+    else:
+        command = ["git", "-C", str(REPOSITORY), "archive", version, "src/t3rig"]
+        packed = subprocess.run(command, capture_output=True, timeout=30)
+        if packed.returncode:
+            raise Refused(f"there's no version {version}: {packed.stderr.decode().strip()}")
+        with tarfile.open(fileobj=io.BytesIO(packed.stdout)) as archive:
+            archive.extractall(folder, filter="data")
+    if broken:
+        with (source / "scheduler.py").open("a") as code:
+            code.write(NEVER_POLLS)
 
 
 class StandIns:
@@ -526,12 +578,21 @@ class StandIns:
         )
         return f"commented on {pull['html_url']}"
 
-    def push(self, card: str, file: str | None, text: str | None) -> str:
+    def push(
+        self,
+        card: str,
+        file: str | None,
+        text: str | None,
+        version: str | None = None,
+        broken: bool = False,
+    ) -> str:
         """What a builder does: commit in the card's worktree, push, and open the pull request."""
         threads = self.of(card)
         if not threads:
             raise Refused(f"card {card} has no worktree yet")
         tree, count = Path(threads[-1]["worktreePath"]), self.next()
+        if version:
+            put_version(tree, version, broken)
         path = tree / (file or f"card-{card}.txt")
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(f"{text or f'Change {count}'}\n")
@@ -769,6 +830,15 @@ def environment(folder: Path) -> dict[str, str]:
     }
 
 
+def program(folder: Path) -> tuple[list[str], dict[str, str]]:
+    """The t3rig of this try-out with its environment: this checkout's, or the one in `app`."""
+    source = folder / "app" / "src"
+    if not source.exists():
+        return [str(Path(sys.executable).parent / "t3rig")], environment(folder)
+    own = {"PYTHONPATH": str(source), "PYTHONDONTWRITEBYTECODE": "1"}
+    return [sys.executable, "-m", "t3rig"], environment(folder) | own
+
+
 def processes(folder: Path) -> list[int]:
     """Every running process of this try-out, by the mark in its environment."""
     found, mark = [], f"{MARK}={folder}".encode()
@@ -836,7 +906,7 @@ def log_end(path: Path) -> str:
     return "\n".join(path.read_text(errors="replace").splitlines()[-10:]) if path.exists() else ""
 
 
-def start(name: str, tasks: Path | None, port: int | None) -> str:
+def start(name: str, tasks: Path | None, port: int | None, itself: str | None) -> str:
     folder = place(name)
     if port == REAL_PORT:
         raise Refused(f"port {REAL_PORT} is the real t3rig's")
@@ -858,7 +928,13 @@ def start(name: str, tasks: Path | None, port: int | None) -> str:
         git(folder, "clone", "-q", "remote.git", "app")
         git(app, "config", "user.name", "Try-out")
         git(app, "config", "user.email", "tryout@example.invalid")
-        (app / "tasks.yaml").write_text(tasks.read_text() if tasks else TASKS)
+        text = tasks.read_text() if tasks else TASKS
+        if itself:
+            put_version(app, itself)
+            (app / ".gitignore").write_text("__pycache__/\n")
+            if not tasks:
+                text = re.sub("^go_live: .*\n", ITSELF, text, flags=re.MULTILINE)
+        (app / "tasks.yaml").write_text(text)
         (app / "AGENTS.md").write_text("The rules of the try-out's project.\n")
         git(app, "checkout", "-q", "-B", "main")
         git(app, "add", "-A")
@@ -885,6 +961,12 @@ def start(name: str, tasks: Path | None, port: int | None) -> str:
             fields = {"name": program, "port": server, "life": LIFE_SECONDS}
             path.write_text(PROGRAM.format(python=sys.executable, **fields))
             path.chmod(0o755)
+        for name_ in ("systemctl", "systemd-run"):
+            fields = {"python": sys.executable, "file": Path(__file__).resolve()}
+            (bin_ / name_).write_text(SYSTEM.format(name=name_, folder=folder, **fields))
+            (bin_ / name_).chmod(0o755)
+        (bin_ / "uv").write_text(UV.format(python=sys.executable, source=app / "src"))
+        (bin_ / "uv").chmod(0o755)
         origin = f"http://127.0.0.1:{server}"
         userdata = Path(env["T3CODE_HOME"]) / "userdata"
         userdata.mkdir(parents=True)
@@ -918,12 +1000,13 @@ def t3rig(folder: Path, args: list[str], more: dict[str, str] | None = None) -> 
     check_tasks(own, folder)
     stays = wanted.command == "run" and not wanted.once
     log = folder / ("t3rig.log" if stays else "command.log")
+    command, env = program(folder)
     began = log.stat().st_size if stays and log.exists() else 0
     with log.open("a" if stays else "w") as out:
         process = subprocess.Popen(
-            [str(Path(sys.executable).parent / "t3rig"), *args],
+            [*command, *args],
             cwd=folder / "app",
-            env=environment(folder) | (more or {}),
+            env=env | (more or {}),
             stdin=subprocess.DEVNULL,
             stdout=out,
             stderr=subprocess.STDOUT,
@@ -962,6 +1045,95 @@ def runner(folder: Path) -> int | None:
         if found and int(found[1]) in processes(folder):
             return int(found[1])
     return None
+
+
+# systemd, for a t3rig that updates itself.
+
+
+def unit(folder: Path) -> None:
+    """t3rig as systemd runs it as a service: started again after a crash, until it's stopped."""
+    stopping = threading.Event()
+    signal.signal(signal.SIGTERM, lambda *_: stopping.set())
+    port = (folder / "page.port").read_text()
+    while not stopping.is_set():
+        command, env = program(folder)
+        with (folder / "t3rig.log").open("a") as out:
+            process = subprocess.Popen(
+                [*command, "run", "--port", port, "--interval", "1"],
+                cwd=folder / "app",
+                env=env,
+                stdin=subprocess.DEVNULL,
+                stdout=out,
+                stderr=subprocess.STDOUT,
+            )
+        while process.poll() is None and not stopping.wait(0.05):
+            pass
+        if stopping.is_set():
+            process.terminate()
+            process.wait(STOP_SECONDS)
+        elif process.returncode in (0, 128 + signal.SIGTERM, -signal.SIGTERM):
+            return
+        stopping.wait(RESTART_SECONDS)
+
+
+def service(folder: Path, what: str) -> str:
+    """What `systemctl` does. As the real one, it doesn't wait for a start to work."""
+    file = folder / "unit.pid"
+
+    def running() -> int | None:
+        pid = int(file.read_text()) if file.exists() else None
+        return pid if pid in processes(folder) else None
+
+    if what in ("stop", "restart") and (pid := running()):
+        send(pid, signal.SIGTERM)
+        if not until(lambda: running() is None, STOP_SECONDS):
+            raise Refused(f"the service didn't stop in {STOP_SECONDS} s")
+    if what in ("start", "restart") and not running():
+        file.write_text(str(detached(folder, [sys.executable, __file__, "unit", str(folder)])))
+    return f"the service {'runs' if running() else 'is stopped'}. Its log: {folder / 't3rig.log'}"
+
+
+def detached(folder: Path, command: list[str], env: dict[str, str] | None = None) -> int:
+    with (folder / "system.log").open("a") as out:
+        process = subprocess.Popen(
+            command,
+            cwd=folder / "app",
+            env=env or environment(folder),
+            stdin=subprocess.DEVNULL,
+            stdout=out,
+            stderr=out,
+            start_new_session=True,
+        )
+    return process.pid
+
+
+def system(name: str, folder: Path, args: list[str]) -> str:
+    """`systemctl` and `systemd-run`, as t3rig.update calls them."""
+    if name == "systemctl":
+        if args[:1] != ["--user"] or args[2:] != [SERVICE] or args[1] not in SERVICE_VERBS:
+            raise Refused(f"the stand-in for systemctl doesn't know {args}")
+        return service(folder, args[1])
+    command = args[next(i for i, x in enumerate(args) if not x.startswith("--")) :]
+    if command[1:4] != ["-m", "t3rig.update", "run"]:
+        raise Refused(f"the stand-in for systemd-run doesn't know {args}")
+    detached(folder, [*command, f"--wait={HELPER_SECONDS}"], program(folder)[1])
+    return "started"
+
+
+SERVICE_VERBS = ("start", "stop", "restart")
+
+
+def older_settings(folder: Path, text: str) -> str:
+    """Write the file in which an older t3rig kept what was changed on its Settings page."""
+    try:
+        json.loads(text)
+    except ValueError as error:
+        raise Refused(f"that isn't JSON: {error}") from None
+    name = state_file(load_project(folder / "app" / "tasks.yaml")).name
+    path = settings_file(folder / "state" / "t3rig" / name)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    return f"wrote {path}"
 
 
 def halt(folder: Path, hard: bool) -> str:
@@ -1003,6 +1175,15 @@ def parser() -> argparse.ArgumentParser:
         "--tasks", type=Path, help="its tasks.yaml, for example/app (default: a small one)"
     )
     new.add_argument("--port", type=int, help="its page's port (default: a free one)")
+    new.add_argument(
+        "--itself",
+        metavar="VERSION",
+        help="its project is t3rig, at this commit, or . for this checkout: `service` runs that",
+    )
+    system = add("service", "Start or stop its t3rig as a service, which can update itself.")
+    system.add_argument("what", choices=(*SERVICE_VERBS, "status"))
+    kept = add("older-settings", "Write the file that an older t3rig kept its settings in.")
+    kept.add_argument("text", help="JSON, such as '{\"max_parallel\": 2}'")
     run = add("t3rig", "Run a t3rig command in it. `run` without --once stays running.")
     run.add_argument("args", nargs=argparse.REMAINDER)
     stop = add("halt", "Stop the t3rig that runs in it, but not the try-out.")
@@ -1021,6 +1202,8 @@ def parser() -> argparse.ArgumentParser:
     push = add("push", "As the builder: commit, push and open the pull request.", "card")
     push.add_argument("--file", help="the file to write (default: card-<card>.txt)")
     push.add_argument("--text", help="what to write in it (default: something new)")
+    push.add_argument("--version", help="also t3rig's code, for --itself: a commit, or .")
+    push.add_argument("--broken", action="store_true", help="that version never polls")
     pull = add("pull", "As the lead: open a pull request without a card.", "branch")
     pull.add_argument("--title", default="", help="default: the branch")
     add("resolve", "Resolve the comments on the lines of a card's pull request.", "card")
@@ -1064,8 +1247,9 @@ def carry_out(command: str, name: str, **args: Any) -> tuple[str, int]:
     if command == "t3rig":
         said, code = t3rig(folder, args["args"])
         return said or (folder / "command.log").read_text().strip(), code
-    if command in ("halt", "wait"):
-        return {"halt": halt, "wait": wait}[command](folder, **args), 0
+    own = {"halt": halt, "wait": wait, "service": service, "older-settings": older_settings}
+    if command in own:
+        return own[command](folder, **args), 0
     does = {
         "pull": "pull_without_card",
         "checks": "end_checks",
@@ -1081,7 +1265,13 @@ def main(argv: list[str] | None = None) -> int:
     if argv[:1] == ["serve"]:  # Started by `start`.
         serve(Path(argv[1]))
         return 0
+    if argv[:1] == ["unit"]:  # Started by `service`.
+        unit(Path(argv[1]))
+        return 0
     try:
+        if argv[:1] in (["systemctl"], ["systemd-run"]):  # Called by t3rig.update.
+            print(system(argv[0], Path(argv[1]), argv[2:]))
+            return 0
         said, code = carry_out(**vars(parser().parse_args(argv)))
     except (Refused, TaskError, OSError, subprocess.TimeoutExpired) as error:
         print(f"error: {error}", file=sys.stderr)

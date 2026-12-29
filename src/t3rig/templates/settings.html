@@ -6,14 +6,21 @@
 
 {% macro field(name, label, unset="", list="", least=1) %}
 {% set setting = settings[name] %}
-<div class="setting{% if setting.changed %} changed{% endif %}">
+<div class="setting{% if setting.uncommitted or setting.differs or setting.gone %} changed{% endif %}">
   <label>{{ label }}
-    {% if list %}<input name="{{ name }}" value="{{ shown(setting.value, '') }}" placeholder="{{ unset }}" list="{{ list }}" spellcheck="false">
-    {% else %}<input name="{{ name }}" value="{{ shown(setting.value, '') }}" placeholder="{{ unset }}" type="number" min="{{ least }}" step="1"{% if not unset %} required{% endif %}>{% endif %}
+    <input name="{{ name }}" value="{{ shown(setting.value, '') }}" placeholder="{{ unset }}" data-seen="{{ setting.file|tojson|forceescape }}"
+      {%- if list %} list="{{ list }}" spellcheck="false">
+      {%- else %} type="number" min="{{ least }}" step="1"{% if not unset %} required{% endif %}>
+      {%- endif %}
   </label>
-  {% if setting.changed %}
-  <p>{{ "Changed here, but not used: " ~ setting.problem ~ "." if setting.problem else "Changed here." }} In tasks.yaml: {{ shown(setting.original, unset) }}
-     <button type="button" data-back="{{ name }}" aria-label="Go back to tasks.yaml for {{ name }}">Go back to it</button></p>
+  {% if setting.gone %}
+  <p>It isn't in tasks.yaml any more. That counts from t3rig's next start.</p>
+  {% elif setting.differs %}
+  <p>tasks.yaml has another value: {{ shown(setting.file, unset) }}.{% if not unmoved %} That counts from t3rig's next start, or once you save it here.{% endif %}</p>
+  {% endif %}
+  {% if setting.uncommitted %}
+  <p>Not in git yet. In git: {{ shown(setting.git, unset) }}
+     <button type="button" data-back="{{ name }}" data-seen="{{ setting.file|tojson|forceescape }}" aria-label="Go back to git's value for {{ name }}">Go back</button></p>
   {% endif %}
 </div>
 {% endmacro %}
@@ -25,9 +32,10 @@
 {% block main %}
 <header class="top">
   <h1>Settings</h1>
-  <p class="summary">Changes here are kept on this computer and leave tasks.yaml as it is. They count from the next decision or the next step that starts. Agents at work finish as they are.</p>
+  <p class="summary">Changes here are written into tasks.yaml in the project's main folder. Putting them into git is up to you. They count from the next decision or the next step that starts. Agents at work finish as they are.</p>
 </header>
-{% if problem %}<p class="error">{{ problem }} The next change you save here replaces it.</p>{% endif %}
+{% if problem %}<p class="error">Nothing can be saved here now. {{ problem }}</p>{% endif %}
+{% if unmoved %}<p class="error">What was changed here before isn't in tasks.yaml yet, but counts all the same. {{ unmoved }}. Saving a setting tries again.</p>{% endif %}
 {% for name, values in suggested.items() %}
 <datalist id="{{ name }}">{% for value in values %}<option value="{{ value }}"></option>{% endfor %}</datalist>
 {% endfor %}

@@ -268,3 +268,106 @@ def test_nothing_waits_for_good(go, tmp_path):
     assert re.search("aren't running", go("show", "one", fails=True))
     go("stop", "one")
     assert not (tmp_path / "one").exists()
+
+
+# t3rig goes live with a new version of itself.
+
+BEFORE = "2d5d045842e6ac0a8cc7a03f2a862e4b3727c289"  # The last that kept settings beside its state.
+OLDER = {"max_parallel": 2} | {f"workflows.{x}.max_review_rounds": 1 for x in ("change", "small")}
+
+
+@pytest.fixture
+def itself(go, tmp_path):
+    """A service with the version before, with the settings it keeps, and a card for this one."""
+    known = subprocess.run(["git", "cat-file", "-e", BEFORE], cwd=REPOSITORY, capture_output=True)
+    if known.returncode:  # A shallow clone, as in GitHub's checks.
+        fetch = ["git", "fetch", "-q", "--depth=1", "origin", BEFORE]
+        subprocess.run(fetch, cwd=REPOSITORY, check=True, timeout=60)
+    go("start", "one", "--itself", BEFORE)
+    go("older-settings", "one", json.dumps(OLDER))
+    go("service", "one", "start")
+    go("add", "one", "1", "--title", "A new version", "--label", "workflow::small")
+    go("wait", "one", "1", "implement")
+    app = tmp_path / "one" / "app"
+
+    def update(*broken):
+        tasks = (app / "tasks.yaml").read_text()
+        go("push", "one", "1", "--version", ".", *broken, "--file", "tasks.yaml",
+           "--text", tasks.replace("Use it.", "Use it well.").rstrip())  # fmt: skip
+        go("end", "one", "1", "Built it.")
+        go("wait", "one", "1", "Approve")
+        go("merge", "one", "1")
+
+    return app, update
+
+
+def of_state(app, name):
+    (found,) = (app.parent / "state" / "t3rig").glob(f"*{name}")
+    return found
+
+
+def status(app):
+    return subprocess.run(
+        ["git", "status", "--porcelain"], cwd=app, capture_output=True, text=True, check=True
+    ).stdout
+
+
+def test_this_version_takes_over_from_the_one_before(go, itself):
+    app, update = itself
+    update()
+    go("wait", "one", "1", "closed", "--limit", "60")
+    text = (app / "tasks.yaml").read_text()
+    assert "max_parallel: 2" in text and "Use it well." in text
+    assert status(app) == " M tasks.yaml\n"
+    assert json.loads(of_state(app, ".settings.moved.json").read_text()) == OLDER
+    assert not list((app.parent / "state" / "t3rig").glob("*.settings.json"))
+
+    # A card whose merge changes tasks.yaml too, now with this version on both sides.
+    page = f"http://127.0.0.1:{(app.parent / 'page.port').read_text()}/api/settings"
+    body = json.dumps({"changes": {"max_parallel": 3}, "seen": {"max_parallel": 2}}).encode()
+    headers = {"X-T3rig": "1", "Content-Type": "application/json"}
+    urllib.request.urlopen(urllib.request.Request(page, body, headers), timeout=10).close()
+    go("add", "one", "2", "--label", "workflow::small")
+    go("wait", "one", "2", "implement")
+    committed = subprocess.run(
+        ["git", "show", "HEAD:tasks.yaml"], cwd=app, capture_output=True, text=True, check=True
+    ).stdout
+    go("push", "one", "2", "--file", "tasks.yaml",
+       "--text", committed.replace("Build it.", "Build it well.").rstrip())  # fmt: skip
+    go("end", "one", "2", "Built it.")
+    go("wait", "one", "2", "Approve")
+    go("merge", "one", "2")
+    go("wait", "one", "2", "closed", "--limit", "60")
+    text = (app / "tasks.yaml").read_text()
+    assert "max_parallel: 3" in text and "Build it well." in text
+
+
+def test_the_version_before_comes_back_with_its_settings(go, itself):
+    app, update = itself
+    before = (app / "tasks.yaml").read_bytes()
+    update("--broken")
+    said = go("wait", "one", "1", "Needs answer", "--limit", "60")
+    assert "Needs answer" in said
+    assert (app / "tasks.yaml").read_bytes() == before and status(app) == ""
+    assert json.loads(of_state(app, ".settings.json").read_text()) == OLDER
+    assert "Written into tasks.yaml: max_parallel is 2" in (app.parent / "t3rig.log").read_text()
+    assert "so the previous one runs again" in go("show", "one", "--full")
+    assert not (app / "src" / "t3rig" / "folder.py").exists()
+
+
+def test_the_stand_ins_for_systemd_know_only_their_own(go, tmp_path):
+    go("start", "one")
+    folder = tmp_path / "one"
+    for command in (
+        ["systemctl", "--user", "restart", "other"],
+        ["systemctl", "restart", "t3rig"],
+        ["systemd-run", "--user", "true"],
+        ["uv", "sync"],
+    ):
+        result = subprocess.run(
+            command, env=tryout.environment(folder), capture_output=True, text=True, timeout=20
+        )
+        assert result.returncode == 1 and "stand-in" in result.stderr
+        assert shutil.which(command[0], path=tryout.environment(folder)["PATH"]).startswith(
+            str(folder)
+        )

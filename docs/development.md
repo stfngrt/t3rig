@@ -38,7 +38,7 @@ uv run playwright install --only-shell chromium   # Into ~/.cache/ms-playwright.
 uv run pytest -m browser
 ```
 
-Without the browser they're skipped, and the result says so: "15 skipped" isn't a pass. On GitHub, `test` installs it,
+Without the browser they're skipped, and the result says so: "16 skipped" isn't a pass. On GitHub, `test` installs it,
 and fails without it. If the browser itself doesn't start, it may miss system libraries:
 `uv run playwright install-deps chromium` installs them, with `sudo`.
 
@@ -104,6 +104,12 @@ In a script, use a function instead of the alias: `tryout() { uv run python test
 - **Its project** is in `app` in its folder, with a small `tasks.yaml` that has this repository's
   workflows. Change that one, or start with another: `start --tasks <file>`. A card's worktree is there
   too, for git by hand, such as `git merge origin/main` when its pull request is behind.
+- **t3rig updates itself:** `start one --itself 2d5d045` makes a project that is t3rig at that commit, or with `.` as
+  it is in this checkout. `service one start` runs it as systemd would, again after a crash, too.
+  `push one 1 --version .` puts this checkout's t3rig into the card's pull request, and once that's merged the service
+  updates itself. With `--broken` that version never polls, so the one before comes back. The helper waits 10 seconds here
+  instead of a minute. `older-settings one '{"max_parallel": 2}'` writes the file in which older versions kept the
+  page's settings. `systemctl`, `systemd-run` and `uv` are stand-ins: they never reach the real service.
 - **Nothing waits for good:** each command gives up after a limit and says where things are. A forgotten
   try-out stops itself after four hours; `stop` still removes its folder.
 - **It can't reach the real ones.** Its T3 sign-in and T3's address are in its own folder. It refuses port 8765, t3rig's real state folder and a `tasks.yaml` for
@@ -195,8 +201,9 @@ Work on t3rig goes through t3rig, on <https://gitlab.com/stfngrt/t3rig/-/boards>
   checkout and restarts the systemd user service `t3rig` through the helper `t3rig.update`, which
   brings back the previous version if the new one doesn't start or doesn't poll within a minute. Until a change is live, t3rig works with
   the old code and the old `tasks.yaml`. It stops if the main checkout has changes or isn't on `main`,
-  so keep it clean.
+  so keep it clean. Only `tasks.yaml` may have changes: the Settings page
+  [writes them](tasks.md#live-settings), and they stay.
 - **After a simple change, the lead updates and restarts by hand,** since t3rig notices only the
-  merge requests of cards: pull in the main checkout, then restart the service.
+  merge requests of cards: `uv run python -m t3rig.update pull` in the main checkout, then restart the service.
 - **Tasks start from `origin`'s default branch,** so keep `origin` pointed at the repository you merge
   to, on GitHub.

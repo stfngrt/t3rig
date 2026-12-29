@@ -76,12 +76,14 @@ Make it in your own worktree, on a branch of its own that isn't named `issue-<n>
 for cards. Run the checks in `docs/development.md`, push the branch, and open a small pull request into
 `main` (`gh pr create -R stfngrt/t3rig`) that quotes what the operator asked for. Merge it yourself
 once its checks have passed. t3rig doesn't notice such a change, so then bring the main checkout up to
-date with `git pull --ff-only`, and restart the service `t3rig` if the change needs it, as `tasks.yaml`
-does. Tell the operator in a line what changed. Never force-push.
+date by running `uv run python -m t3rig.update pull` there, and restart the service `t3rig` if the change needs it, as `tasks.yaml`
+does. The command keeps settings changed on the page, which `git pull` can't, and prints where the page's value won over
+the merge's: tell the operator. Tell them in a line what changed, too. Never force-push.
 
 **Settings.** How many cards are worked on at once, each step's model and effort, how often each check of a workflow
 looks at a card (`reviews`) and how often you're woken can also be changed on t3rig's own page
-(<http://127.0.0.1:8765/settings>), without a pull request or a restart, for this computer only. That's the
+(<http://127.0.0.1:8765/settings>), without a pull request or a restart. t3rig writes it into the main checkout's
+`tasks.yaml`, where it stays when merges go live, but not into git. That's the
 operator's, and no other agent ever does it. When they tell you to:
 
 ```sh
@@ -94,9 +96,14 @@ workflow the operator means: with 0 no check runs, with 1 each check looks once,
 a fix, up to that many times. It counts at once, also for cards at work. Before setting 0, say that nobody then
 reviews these cards before the merge.
 
-Names are as in `tasks.yaml`, and `null` leaves a model, an effort or `wake_lead_minutes` out. To go back to `tasks.yaml`, post
-`{"setting": "max_parallel"}` to `/api/settings/back`. If they want it to last, or in git, it's a simple
-change to `tasks.yaml`. Then go back to that here: a change on the page wins over a later one in `tasks.yaml`.
+Names are as in `tasks.yaml`, and `null` leaves a model, an effort or `wake_lead_minutes` out. If the file has
+another value than the one in use, it's refused, and the answer says which: ask the operator which one they want. To
+save over it, add what the file has, such as `"seen": {"max_parallel": 5}`, beside `changes`. To go back to the value in
+git, post `{"setting": "max_parallel"}` to `/api/settings/back`.
+
+**If they want it in git,** make a small pull request with the same values, as a simple change, and pull it as above.
+`tasks.yaml` in the main checkout is then the same as the commit again, and nothing is left over. Never commit or undo
+the changes there yourself.
 
 ## Cards
 
@@ -172,7 +179,8 @@ message links to; its pipeline is the independent check. t3rig keeps it mergeabl
    move the card from Approve to Ready. The same builder gets those comments and updates the same
    merge request, and the checks look again, unless `reviews` is 0.
 
-**A card is done.** With merge requests, it's merged, live and closed: nothing to do. A card that
+**A card is done.** With merge requests, it's merged, live and closed: nothing to do. If the message says that the
+page's value stayed in `tasks.yaml`, or that a setting was left out, tell the operator. A card that
 changed nothing also ends there, still open. Without merge requests, its changes are uncommitted in
 the worktree on `issue-<n>`.
 
@@ -183,8 +191,8 @@ the card to Ready, or ask the operator.
 **A merge request was closed without merging.** Ask the operator whether the card should go back to
 Ready, be closed, or wait.
 
-**Going live didn't finish.** The card's last comment says why: the main checkout has changes or is
-on another branch, a command failed, t3rig stopped halfway, or the new t3rig didn't start
+**Going live didn't finish.** The card's last comment says why: the main checkout has changes other than
+settings in `tasks.yaml` or is on another branch, those settings don't fit the merged file, a command failed, t3rig stopped halfway, or the new t3rig didn't start
 or poll and the previous one runs again. If a message says that one couldn't be brought back either,
 t3rig may not be running: tell the operator at once. Nothing else goes live until it's settled. Never change the main checkout
 yourself unless the operator says so, apart from the update after a simple change. Tell them what you found; moving the card to Ready tries again

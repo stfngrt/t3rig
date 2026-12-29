@@ -34,6 +34,7 @@ class Stand:
     def decide(self):
         return decide(
             self.restart,
+            lambda: self.done.append("stop"),
             self.polled_since,
             lambda: self.done.append("restore"),
             lambda text: self.done.append(f"tell: {text}"),
@@ -51,8 +52,8 @@ def test_a_new_version_that_polls_is_kept():
 def test_a_new_version_that_doesnt_poll_within_a_minute_is_brought_back():
     stand = Stand(polls_after=None)
     assert stand.decide() == "restored"
-    assert stand.done[:3] == ["restart", "restore", "restart"]
-    assert stand.done[3].startswith("tell: t3rig: its new version didn't poll")
+    assert stand.done[:4] == ["restart", "stop", "restore", "restart"]
+    assert stand.done[4].startswith("tell: t3rig: its new version didn't poll")
 
 
 def test_a_poll_that_comes_too_late_doesnt_count():
@@ -71,8 +72,8 @@ def test_a_restart_that_fails_brings_the_previous_version_back():
 
     stand.restart = restart
     assert stand.decide() == "restored"
-    assert stand.done[:2] == ["restore", "restart"]
-    assert stand.done[2].startswith("tell: t3rig: its new version couldn't be started")
+    assert stand.done[:3] == ["stop", "restore", "restart"]
+    assert stand.done[3].startswith("tell: t3rig: its new version couldn't be started")
 
 
 def test_the_lead_hears_when_the_previous_version_doesnt_come_back_either():

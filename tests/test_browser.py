@@ -387,7 +387,7 @@ def test_a_paired_phone_does_what_the_page_here_does(go, away, phone):  # noqa: 
     phone.goto(f"{away}/settings")
     phone.get_by_label("Cards worked on at once").fill("3")
     phone.locator("form", has_text="Cards worked on").get_by_role("button", name="Save").tap()
-    expect(phone.get_by_text("Changed here.")).to_be_visible()
+    expect(phone.get_by_text("Not in git yet.")).to_be_visible()
     for path in (
         "/",
         "/board",
@@ -436,7 +436,7 @@ def test_zero_reviews_are_saved_and_the_card_goes_to_approve_without_one(go, run
     expect(form).to_contain_text("small No checks")
     form.get_by_label("change", exact=True).fill("0")
     form.get_by_role("button", name="Save").click()
-    expect(form.get_by_text("Changed here.")).to_be_visible()
+    expect(form.get_by_text("Not in git yet.")).to_be_visible()
     page.reload()
     expect(form.get_by_label("change", exact=True)).to_have_value("0")
     expect(form.get_by_label("careful", exact=True)).to_have_value("1")
@@ -455,3 +455,43 @@ def test_zero_reviews_are_saved_and_the_card_goes_to_approve_without_one(go, run
     assert "**Nobody reviewed this.**" in said and "now in Approve, at its merge request" in said
     assert "Nobody reviewed this. http" in said  # To the lead.
     assert "review started" not in said
+
+
+def test_a_setting_is_saved_in_tasks_yaml_survives_a_merge_and_goes_back(go, run, page, tmp_path):  # noqa: F811
+    address, tasks = run(), tmp_path / "one" / "app" / "tasks.yaml"
+    committed = tasks.read_text()
+    page.goto(f"{address}/settings")
+    cards = page.locator("form", has_text="Cards worked on")
+    cards.get_by_label("Cards worked on at once").fill("3")
+    cards.get_by_role("button", name="Save").click()
+    expect(cards.get_by_text("Not in git yet. In git: 1")).to_be_visible()
+    assert "max_parallel: 3" in tasks.read_text()
+
+    # Someone changes the same setting in the file, while the page is open.
+    tasks.write_text(tasks.read_text().replace("max_parallel: 3", "max_parallel: 5"))
+    cards.get_by_label("Cards worked on at once").fill("4")
+    cards.get_by_role("button", name="Save").click()
+    expect(cards.get_by_text("max_parallel is 5 there")).to_be_visible()
+    page.reload()
+    expect(cards.get_by_text("tasks.yaml has another value: 5.")).to_be_visible()
+    cards.get_by_label("Cards worked on at once").fill("4")
+    cards.get_by_role("button", name="Save").click()
+    expect(cards.get_by_label("Cards worked on at once")).to_have_value("4")
+    expect(cards.get_by_text("another value")).to_have_count(0)
+
+    go("add", "one", "1", "--label", "workflow::small")
+    go("wait", "one", "1", "implement")
+    merged = committed.replace("Use it.", "Use it well.")
+    go("push", "one", "1", "--file", "tasks.yaml", "--text", merged.rstrip())
+    go("end", "one", "1", "Built it.")
+    go("wait", "one", "1", "Approve")
+    go("merge", "one", "1")
+    go("wait", "one", "1", "closed")
+    text = tasks.read_text()
+    assert "max_parallel: 4" in text and "Use it well." in text
+
+    page.reload()
+    page.get_by_role("button", name="Go back to git's value for max_parallel").click()
+    expect(cards.get_by_label("Cards worked on at once")).to_have_value("1")
+    expect(page.get_by_text("Not in git yet")).to_have_count(0)
+    assert tasks.read_text() == merged

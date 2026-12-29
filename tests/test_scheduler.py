@@ -4,11 +4,12 @@ from pathlib import Path
 
 import pytest
 
-from t3rig.boards import ADAPTERS, Card, Comment, TrackerError
+from t3rig.boards import Card, Comment, TrackerError
 from t3rig.cli import main
 from t3rig.page import BoardServer
 from t3rig.project import load_project
 from t3rig.scheduler import HANDOVER, Scheduler, lead_file, poll, state_file, with_spec
+from t3rig.services import TRACKERS
 from t3rig.state import load_state, save_state
 from t3rig.t3 import T3Error
 from t3rig.threads import MemoryT3, TaskError
@@ -221,7 +222,8 @@ def test_config_and_isolation(tmp_path):
 def test_preview_and_setup(monkeypatch, capsys):
     board = FakeBoard()
     board.setup = lambda selectors: selectors
-    monkeypatch.setitem(ADAPTERS, "gitlab", lambda config: board)
+    gitlab = replace(TRACKERS["gitlab"], connect=lambda config: board)
+    monkeypatch.setitem(TRACKERS, "gitlab", gitlab)
     assert main(["preview", str(EXAMPLE)]) == 0
     assert "#1 [Ready] Title: workflow::feature (implement → review)" in capsys.readouterr().out
     assert board.rows["1"].state == "ready" and board.notes["1"] == ["user comment"]
@@ -777,7 +779,8 @@ def test_this_repository_asks_before_building_and_skips_it_after_a_spec(monkeypa
     for card, name in [("2", "build"), ("3", "small"), ("4", "careful")]:
         labels = frozenset({f"workflow::{name}"})
         board.rows[card] = replace(board.rows["1"], id=card, labels=labels)
-    monkeypatch.setitem(ADAPTERS, "gitlab", lambda config: board)
+    gitlab = replace(TRACKERS["gitlab"], connect=lambda config: board)
+    monkeypatch.setitem(TRACKERS, "gitlab", gitlab)
     assert main(["preview"]) == 0
     out = capsys.readouterr().out
     assert "#1 [Ready] Title: workflow::change (ready-check → implement → review)" in out

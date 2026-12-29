@@ -1,15 +1,15 @@
 """Load tasks.yaml: the tracker, the kinds of task, and the workflows that chain them."""
 
 import re
-from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
 import yaml
 
-from t3rig.boards import ADAPTERS, CODE_HOSTS, BoardConfig
+from t3rig.boards import BoardConfig, Service
 from t3rig.mcp import ACCESS_LEVELS
+from t3rig.services import CODE_HOSTS, TRACKERS
 from t3rig.threads import PROVIDERS, TaskError
 
 STATES = {
@@ -93,14 +93,16 @@ class Project:
     code: BoardConfig | None = None  # Where the code is, if `tasks.yaml` says. It has no states.
 
     @property
-    def code_host(self) -> BoardConfig:
-        """The host and repository of the code and its merge requests."""
-        return self.code or self.tracker
+    def code_host(self) -> BoardConfig | None:
+        """The host and repository of the code and its merge requests. None if t3rig doesn't know
+        it, because the tracker hosts no code and there's no `code`. `merge_requests` needs it."""
+        return self.code or (self.tracker if self.tracker.kind in CODE_HOSTS else None)
 
     @property
     def apart(self) -> bool:
         """Whether the code lives in another repository than the board, or on another host."""
-        return self.code_host.address.casefold() != self.tracker.address.casefold()
+        code = self.code_host
+        return bool(code) and code.address.casefold() != self.tracker.address.casefold()
 
     def builder(self, flow: Workflow) -> int:
         """The step that builds: the one the workflow's last check returns to, or the first."""
@@ -176,33 +178,28 @@ def with_approve(states: dict[str, str], label: str | None) -> dict[str, str]:
     return rest | ({APPROVE: label} if label else {}) | {"done": states["done"]}
 
 
-def repository(data: dict, where: str, kinds: Iterable[str]) -> tuple[str, str, str | None]:
-    """The `kind`, `repo` and `host` of the tracker or the code."""
+def repository(data: dict, where: str, kinds: dict[str, Service]) -> BoardConfig:
+    """The tracker or the code, without the states. Its service checks the settings."""
     kind = string(data.get("kind"), f"{where}.kind")
     if kind not in kinds:
         raise TaskError(f"unknown {where} {kind}, choose from {sorted(kinds)}")
     repo = string(data.get("repo"), f"{where}.repo")
-    if kind in CODE_HOSTS and (
-        not re.fullmatch(r"[\w.-]+(?:/[\w.-]+)+", repo)
-        or (kind == "github" and repo.count("/") != 1)
-        or set(repo.split("/")) & {".", ".."}
-    ):
-        raise TaskError(f"expected {where}.repo like owner/repo")
-    return kind, repo, string(data["host"], f"{where}.host") if "host" in data else None
+    host = string(data["host"], f"{where}.host") if "host" in data else None
+    project = string(data["project_id"], "project_id") if "project_id" in data else None
+    config = BoardConfig(kind, repo, {}, project, host)
+    if problem := kinds[kind].problem(config, where):
+        raise TaskError(problem)
+    return config
 
 
 def code_config(raw: Any) -> BoardConfig:
     data = mapping(raw, "code", {"kind", "repo", "host"})
-    kind, repo, host = repository(data, "code", CODE_HOSTS)
-    return BoardConfig(kind, repo, {}, host=host)
+    return repository(data, "code", CODE_HOSTS)
 
 
 def board_config(raw: Any) -> BoardConfig:
     data = mapping(raw, "tracker", {"kind", "repo", "states", "project_id", "host"})
-    kind, repo, host = repository(data, "tracker", ADAPTERS)
-    project = string(data["project_id"], "project_id") if "project_id" in data else None
-    if project and kind != "github":
-        raise TaskError("project_id selects a GitHub Project")
+    config = repository(data, "tracker", TRACKERS)
     states = STATES.copy()
     if "states" in data:
         for key, value in mapping(data["states"], "states", {*STATES, APPROVE}).items():
@@ -212,7 +209,7 @@ def board_config(raw: Any) -> BoardConfig:
         "," in v or v.startswith(("task::", "workflow::")) for v in states.values()
     ):
         raise TaskError("states must be distinct names without commas or task/workflow prefixes")
-    return BoardConfig(kind, repo, states, project, host)
+    return replace(config, states=states)
 
 
 def load_project(path: Path) -> Project:
@@ -320,6 +317,9 @@ def load_project(path: Path) -> Project:
         raise TaskError("merge_requests must be true or false")
     if merge_requests and not worktrees:
         raise TaskError("merge_requests needs worktrees, for each card's branch")
+    if merge_requests and "code" not in data and tracker.kind not in CODE_HOSTS:
+        name = TRACKERS[tracker.kind].name
+        raise TaskError(f"merge_requests needs `code`, because {name} hosts no code")
     if not merge_requests:
         if APPROVE in tracker.states:
             raise TaskError("states.approve is the column for merge requests: set merge_requests")
@@ -327,7 +327,7 @@ def load_project(path: Path) -> Project:
         states = with_approve(tracker.states, APPROVE_LABEL)
         if len({x.casefold() for x in states.values()}) != len(states):
             raise TaskError("states must be distinct names: name the approve column")
-        tracker = BoardConfig(tracker.kind, tracker.repo, states, tracker.project_id, tracker.host)
+        tracker = replace(tracker, states=states)
     go_live = None
     if "go_live" in data:
         live = mapping(data["go_live"], "go_live", {"run", "check"})

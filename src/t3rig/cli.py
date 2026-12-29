@@ -7,9 +7,10 @@ from collections.abc import Sequence
 from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
+from shutil import which
 
 from t3rig import __version__
-from t3rig.boards import ADAPTERS, TrackerError
+from t3rig.boards import TrackerError
 from t3rig.mcp import ACCESS_LEVELS, login
 from t3rig.merges import look_up
 from t3rig.page import HOST, serve
@@ -17,6 +18,7 @@ from t3rig.paper import gather, publish
 from t3rig.pause import pause, read_pause, resume, when
 from t3rig.project import Project, load_project
 from t3rig.scheduler import Scheduler, code_host, lead_file, poll, preview, state_file
+from t3rig.services import CODE_HOSTS, TRACKERS
 from t3rig.state import import_files, load_state, save_state, single_runner
 from t3rig.t3 import T3Error
 from t3rig.threads import T3Code, TaskError
@@ -82,6 +84,21 @@ def wrong_origin(project: Project) -> str | None:
     return f"`code` is {wanted}, but this checkout's `origin` is {found or 'not a known address'}"
 
 
+def missing_programs(project: Project) -> list[str]:
+    """What to do for each service in use whose program isn't on the PATH. Contacts nothing."""
+    logins: dict[tuple[str, str], dict[str, str]] = {}  # By service, then by address.
+    for services, config in ((TRACKERS, project.tracker), (CODE_HOSTS, project.code_host)):
+        service = services[config.kind] if config else None
+        if service and service.program and not which(service.program):
+            found = logins.setdefault((service.name, service.program), {})
+            found.setdefault(config.host or service.host, f"`{service.sign_in(config.host)}`")
+    return [
+        f"{name} needs `{program}`, which isn't installed. "
+        f"Then sign in with {' and '.join(found.values())}"
+        for (name, program), found in logins.items()
+    ]
+
+
 def origin_of_pause(state: Path) -> str:
     """Where this command runs, for the pages to say who paused."""
     thread = os.environ.get("T3CODE_THREAD_ID")
@@ -109,10 +126,10 @@ def _run(args: argparse.Namespace) -> None:
         _login(args.access)
         return
     project = load_project(args.project)
-    board = ADAPTERS[project.tracker.kind](project.tracker)
+    board = TRACKERS[project.tracker.kind].connect(project.tracker)
     if args.command == "check":
         print(f"Valid project for {project.tracker.kind} {project.tracker.repo}")
-        if warning := wrong_origin(project):
+        for warning in filter(None, [wrong_origin(project), *missing_programs(project)]):
             print(f"warning: {warning}", file=sys.stderr)
     elif args.command == "setup":
         for line in board.setup(project.selectors) or ["nothing; it was all there"]:

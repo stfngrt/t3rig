@@ -9,12 +9,12 @@ import pytest
 from fastapi.testclient import TestClient
 from test_scheduler import EXAMPLE
 
-from t3rig.boards import ADAPTERS
 from t3rig.cli import main
 from t3rig.page import BoardServer, create_app
 from t3rig.paper import gather
 from t3rig.project import load_project
 from t3rig.scheduler import Scheduler, lead_file, poll_file
+from t3rig.services import TRACKERS
 from t3rig.state import save_state
 from t3rig.threads import MemoryT3
 
@@ -63,7 +63,7 @@ class Tracker:
 @pytest.fixture(params=["gitlab", "github"])
 def tracker(request, monkeypatch):
     tracker = Tracker(request.param)
-    monkeypatch.setattr("t3rig.boards.run_json", tracker)
+    monkeypatch.setattr("t3rig.services.forge.run_json", tracker)
     return tracker
 
 
@@ -72,7 +72,7 @@ def runner(tracker, tmp_path):
     project = load_project(EXAMPLE)
     config = replace(project.tracker, kind=tracker.kind)
     project = replace(project, tracker=config, cwd=tmp_path, parallel=1, worktrees=False)
-    board = ADAPTERS[tracker.kind](config)
+    board = TRACKERS[tracker.kind].connect(config)
     runner = Scheduler(project, board, MemoryT3(provider="codex"), tmp_path / "runs.json")
     save_state(lead_file(runner.path), {"thread": "lead"})
     runner.t3.put("lead", threadId="lead")
@@ -209,6 +209,7 @@ def test_the_server_refuses_to_change_it(runner, tracker, action, body):
 def test_the_paper_and_preview_list_it(runner, tracker, monkeypatch, capsys):
     facts = gather(runner, datetime.now().astimezone())
     assert [(x["title"], x["need"]) for x in facts["needs"]] == [("Title 1", f"I{NOTE}")]
-    monkeypatch.setitem(ADAPTERS, "gitlab", lambda config: runner.board)
+    gitlab = replace(TRACKERS["gitlab"], connect=lambda config: runner.board)
+    monkeypatch.setitem(TRACKERS, "gitlab", gitlab)
     assert main(["preview", str(EXAMPLE)]) == 0
     assert f"#1 [Ready, Done] Title 1: i{NOTE}" in capsys.readouterr().out

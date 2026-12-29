@@ -17,8 +17,9 @@ edit issues, labels and boards.
    t3rig login --access auto-accept-edits
    ```
 
-3. Create the board. This adds a board named `t3rig` with a column per state, and the labels, where
-   they're missing. It changes nothing that exists.
+3. Check the file and create the board. `t3rig check` contacts nothing. It warns if a program such as
+   `glab` is missing, and says how to sign in. `t3rig setup` adds a board named `t3rig` with a column
+   per state, and the labels, where they're missing. It changes nothing that exists.
 
    ```sh
    t3rig check
@@ -214,7 +215,8 @@ in the checkout itself, one card at a time.
 
 `code`, also at the top level, says where the code and its merge requests are if that's not where the
 board is. It takes `kind` (`github` or `gitlab`), `repo` and, for your own server, `host`. See
-[code on another host](#code-elsewhere).
+[code on another host](#code-elsewhere). With a tracker that hosts no code, `merge_requests` needs it, and
+without it the [paper](#the-daily-paper) shows changes without links.
 
 Each entry in `tasks` takes:
 
@@ -232,7 +234,7 @@ Each entry in `tasks` takes:
 | `talks: true` | A reply without an ending line is a {term}`question round`: see below |
 
 At the top level, `merge_requests: true` makes finished work wait at its merge request (it needs
-worktrees), and `go_live` takes `run`, the command that brings a merged change into use, and
+worktrees, and `code` if the tracker hosts none), and `go_live` takes `run`, the command that brings a merged change into use, and
 `check`, one that says whether it worked. `go_live` needs `merge_requests`. See below.
 
 A workflow has `steps`, and `max_review_rounds` (default 2): how many times its checks may find
@@ -649,7 +651,38 @@ add its node ID as `project_id` (from `gh project view NUMBER --owner OWNER --fo
 its **Status** options in `states`; `setup` doesn't create those. With `merge_requests`, that includes
 one for `approve`. If only the code is on GitHub, see [code on another host](#code-elsewhere).
 
-## Add another tracker
+(add-a-service)=
+## Add a service
 
-Implement `Board` in `src/t3rig/boards.py` and register it in `ADAPTERS`. Its `comments` must leave out
-those from people without access. Merge requests stay on GitLab or GitHub, named in `code`.
+A service is GitLab, GitHub or a later one. It can be a {term}`tracker`, a {term}`code host` or both, and
+only its own file knows how it works. Services are part of t3rig: it doesn't load plug-ins from other
+packages.
+
+**The two contracts** are in `src/t3rig/boards.py`. Their docstrings say what each method must do.
+
+| | `Board`, for a tracker | `Merging`, for a code host |
+|---|---|---|
+| Reads | `cards`, `comments`, `comment_url`, `own_comments` | `merge_request`, `merge_requests`, `merge_request_notes`, `own_remarks`, `commit_url` |
+| Changes | `comment`, `move`, `update`, `close`, `setup` | Nothing |
+
+- **Every method is needed.** Only two may do less: `setup` may create nothing, and `move` may refuse to
+  put a card in no column. It then raises `TrackerError`, says what to do instead and changes nothing.
+- **Never an incomplete list:** if a page of it can't be read, raise `TrackerError`. A card that's
+  missing from `cards` stops the work on it.
+- **Only comments from people with access:** if the service can't say who that is, raise `TrackerError`.
+  [Whose comments reach agents](permissions.md#who-reaches-agents) depends on this alone.
+- **A card's id** is letters, digits, `.`, `_` and `-`, such as `42` or `APP-12`. Its branch is
+  `issue-<id>` on every code host. A merge request from a fork never counts for a card.
+- **Every card and comment has a link** of its own, to any address you can open.
+
+**To add one:**
+
+1. Write `src/t3rig/services/<service>.py` with a class for the contract, or for both. If the service has
+   a paged REST API behind a command-line program, `Forge` in `forge.py` has what GitLab and GitHub share.
+2. Describe it there in a `Service`: its name, its default address, the check of its settings, the
+   program it needs with the command to sign in, if any, and how to connect.
+3. Register it under its `kind` in `src/t3rig/services/__init__.py`: in `TRACKERS`, in `CODE_HOSTS`, or in
+   both.
+4. Add a stand-in for it to `TRACKER_SET` or `CODE_HOST_SET` in `tests/test_services.py`. Every service has
+   to pass the same tests. `tests/memory_tracker.py` is the smallest example of a tracker.
+5. Add it to these pages, and to [who has access](permissions.md#who-reaches-agents).

@@ -9,6 +9,8 @@
 <p>{{ item.summary }}</p>
 {% endmacro %}
 
+{% macro linked(url, text) %}{% if url %}<a href="{{ url }}">{{ text }}</a>{% else %}{{ text }}{% endif %}{% endmacro %}
+
 {% block main %}
 {% if not day %}
 <section class="sheet empty">
@@ -27,7 +29,7 @@
     <h2>What it’s based on</h2>
     {% for id in story.about %}{% set record = records[id] %}
     <div class="record">
-      <h3><a href="{{ record.url }}">{{ record.title }}</a></h3>
+      <h3>{{ linked(record.url, record.title) }}</h3>
       <p class="fact">{% if record.landed %}Change {{ id }}, landed {{ record.landed[11:16] }}{% else %}Card {{ id }}, then in {{ record.column }}{% endif %}</p>
       {% for step in record.steps or [] %}
       <details>
@@ -59,7 +61,7 @@
     {%- if needs|length > 3 %} and <a href="/needs">{{ needs|length - 3 }} more</a>{% endif %}</p>
   {% endif %}
   {% if words and words.risk %}
-  <p class="line"><span class="kicker risk">At risk</span> <a href="{{ records[words.risk.about[0]].url }}">{{ words.risk.text }}</a></p>
+  <p class="line"><span class="kicker risk">At risk</span> {{ linked(records[words.risk.about[0]].url, words.risk.text) }}</p>
   {% endif %}
 
   {% if stories %}
@@ -79,7 +81,7 @@
   <div class="foot">
     {% if words.briefs %}
     <section><h3>In brief</h3>
-      <ul>{% for brief in words.briefs %}<li><a href="{{ records[brief.about[0]].url }}">{{ brief.text }}</a></li>{% endfor %}</ul>
+      <ul>{% for brief in words.briefs %}<li>{{ linked(records[brief.about[0]].url, brief.text) }}</li>{% endfor %}</ul>
     </section>
     {% endif %}
     {% if words.next %}<section><h3>Next</h3><p>{{ words.next }}</p></section>{% endif %}

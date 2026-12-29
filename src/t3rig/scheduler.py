@@ -16,7 +16,6 @@ from uuid import uuid4
 
 from t3rig import live, settings
 from t3rig.boards import (
-    ADAPTERS,
     Board,
     Card,
     Comment,
@@ -29,6 +28,7 @@ from t3rig.boards import (
 from t3rig.limits import goes_on_at
 from t3rig.pause import read_pause
 from t3rig.project import APPROVE, LabelError, Project, Template, Workflow
+from t3rig.services import CODE_HOSTS, TRACKERS
 from t3rig.state import History, load_state, save_state
 from t3rig.t3 import T3Error
 from t3rig.threads import (
@@ -109,12 +109,13 @@ def state_file(project: Project) -> Path:
     return root / "t3rig" / f"tasks-{key}.json"
 
 
-def code_host(project: Project, board: Board) -> Merging:
-    """Where the merge requests are. A GitLab board lists its own comments and those on its merge
-    requests in one go, so then it's the board itself."""
-    if project.tracker.kind == "gitlab" and not project.apart:
-        return board
-    return ADAPTERS[project.code_host.kind](project.code_host)
+def code_host(project: Project, board: Board) -> Merging | None:
+    """Where the merge requests are: the board itself if it lists its own comments and those on its
+    merge requests in one go. None if the tracker hosts no code and `code` is missing."""
+    code = project.code_host
+    if code is None or (TRACKERS[project.tracker.kind].one_list and not project.apart):
+        return board if code else None
+    return CODE_HOSTS[code.kind].connect(code)
 
 
 def poll_file(state: Path) -> Path:
@@ -419,7 +420,8 @@ class Scheduler:
     ):
         self.configured = project  # As tasks.yaml has it. See `project`.
         self.board, self.t3, self.path, self.out = board, t3, path, out
-        self.code: Merging = code or board  # Where the merge requests are: see `code_host`.
+        # Where the merge requests are: see `code_host`. If there's no such place, it isn't asked.
+        self.code: Merging = code or board
         state = load_state(path)
         self.runs: dict[str, dict] = state.get("runs", {})
         self.history = History(path)
@@ -502,6 +504,11 @@ class Scheduler:
         """The id of a merge request, or of a comment on one, as it's kept: with its repository if
         that isn't the board's, so equal numbers from two hosts are told apart."""
         return f"{self.project.code_host.address}:{key}" if self.project.apart else key
+
+    def merge_request(self, card: Card) -> MergeRequest | None:
+        """The newest one from the card's branch. None too if `code` was taken out of `tasks.yaml`
+        and the tracker hosts none: a card can still be on its way to a merge request then."""
+        return self.code.merge_request(card_branch(card.id)) if self.project.code_host else None
 
     @property
     def where(self) -> str:
@@ -1104,7 +1111,7 @@ class Scheduler:
         prompt: the merge request's link, the comments with their ids, and how the run then
         remembers it: `seen` is the newest whole number, and `seen_code` has every other id, since
         those have no order."""
-        request = self.code.merge_request(card_branch(card.id))
+        request = self.merge_request(card)
         if not request or self.closed.get(card.id) == self.named(request.iid):
             return "", [], {}
         notes = [(self.named(i), body) for i, body in self.code.merge_request_notes(request.iid)]
@@ -1399,7 +1406,7 @@ class Scheduler:
         worktree = find_worktree(self.project.cwd, branch)
         dirty = bool(worktree) and uncommitted(worktree)
         commits = ahead(worktree) if worktree else 0
-        request = self.code.merge_request(branch)
+        request = self.merge_request(card)
         iid = self.named(request.iid) if request else None
         if request and (request.state == "closed" or self.closed.get(card.id) == iid):
             request = None  # Not merging, or live since an earlier time this card was worked.
@@ -1445,7 +1452,7 @@ class Scheduler:
         if held and not self.paused():
             self.rebuild(card, run, flow, None)
             return
-        request = self.code.merge_request(card_branch(card.id))
+        request = self.merge_request(card)
         if request is None or self.named(request.iid) != run["mr"]["iid"]:
             if held:
                 return

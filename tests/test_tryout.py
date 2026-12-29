@@ -1,0 +1,124 @@
+"""The try-outs' stand-ins, in `tryout.py`: one card from Ready to live, through the real `t3rig`
+command and real git, so that they can't fall behind the code unnoticed."""
+
+import os
+import re
+import shutil
+import time
+import urllib.request
+from pathlib import Path
+
+import pytest
+import tryout
+
+REPOSITORY = Path(__file__).parents[1]
+
+
+@pytest.fixture
+def go(tmp_path, monkeypatch, capsys):
+    """Runs a command as a tester would, and returns what it printed."""
+    monkeypatch.setenv("T3RIG_TRYOUTS", str(tmp_path))
+    names = set()
+
+    def go(command, name, *args, fails=False):
+        names.add(name)
+        code = tryout.main([command, name, *args])
+        said = capsys.readouterr()
+        assert (code != 0) == fails, said.out + said.err
+        return said.out + said.err
+
+    yield go
+    for name in names:
+        if (tmp_path / name).exists():
+            tryout.main(["stop", name])
+
+
+def press(page, button):
+    """Pause or resume from the page: a t3rig command would take a second to start. Resuming polls
+    at once, so it also saves waiting for the next poll."""
+    request = urllib.request.Request(f"{page}api/{button}", b"", {"X-T3rig": "1"})
+    with urllib.request.urlopen(request, timeout=10):
+        pass
+
+
+def test_a_card_goes_from_ready_to_live(go, tmp_path):
+    go("start", "one")
+    assert "already" in go("start", "one", fails=True)
+    go("start", "two")  # Side by side: nothing below may show up there.
+    go("add", "two", "1", "--title", "Another card")
+    go("add", "one", "1", "--title", "Say hello", "--label", "workflow::build")
+    page = re.search(r"Pages: (\S+)", go("t3rig", "one", "run"))[1]
+
+    go("wait", "one", "1", "implement")
+    go("push", "one", "1", "--file", "hello.txt", "--text", "hello")
+    press(page, "pause")
+    go("end", "one", "1", "Built it.")
+    assert "at work" not in go("wait", "one", "1", "In review")
+    go("comment", "one", "1", "Is it polite?", "--on", "pull")
+    press(page, "resume")
+    go("wait", "one", "1", "review")
+    go("end", "one", "1", "Looks right.")
+    press(page, "resume")
+    go("wait", "one", "1", "Approve")
+    go("merge", "one", "1")
+    press(page, "resume")
+    go("wait", "one", "1", "closed")
+
+    folder = tmp_path / "one"
+    assert (folder / "app" / "hello.txt").read_text() == "hello\n"
+    assert (folder / "live.txt").read_text().startswith("1 ")
+    shown = go("show", "one", "--full")
+    assert "card 1: Say hello [closed, Done, workflow::build]" in shown
+    assert "Looks right." in shown and "t3rig: Live." in shown
+    assert "t3rig: card #1 is now in Approve" in shown  # To the lead.
+    assert "the operator commented on the merge request of card #1" in shown
+    other = go("show", "two")
+    assert "card 1: Another card [Ready]" in other and "T1" not in other
+
+    go("stop", "one")
+    assert not folder.exists() and tryout.processes(folder) == []
+    assert "Another card" in go("show", "two")
+    assert "no try-out" in go("show", "one", fails=True)
+
+
+def test_it_cant_reach_the_real_ones(go, tmp_path, monkeypatch):
+    real = REPOSITORY / "tasks.yaml"
+    assert "example/app" in go("start", "one", "--tasks", str(real), fails=True)
+    assert "8765" in go("start", "one", "--port", "8765", fails=True)
+    assert "names" in go("start", "../one", fails=True)
+    with monkeypatch.context() as patch:
+        patch.setenv("XDG_STATE_HOME", str(tmp_path))
+        patch.setenv("T3RIG_TRYOUTS", str(tmp_path / "t3rig"))
+        assert "real state" in go("start", "one", fails=True)
+    assert list(tmp_path.iterdir()) == []  # A refused one leaves nothing behind.
+
+    go("start", "one")
+    assert "8765" in go("t3rig", "one", "run", "--port", "8765", fails=True)
+    assert "own tasks.yaml" in go("t3rig", "one", "check", str(real), fails=True)
+    tasks = tmp_path / "one" / "app" / "tasks.yaml"
+    kept = tasks.read_text()
+    tasks.write_text(f"cwd: {REPOSITORY}\n{kept}")
+    assert "own folder" in go("t3rig", "one", "run", "--once", fails=True)
+    shutil.copy(real, tasks)
+    assert "example/app" in go("t3rig", "one", "run", "--once", fails=True)
+    home = tryout.environment(tmp_path / "one")
+    assert all(
+        home[key].startswith(str(tmp_path / "one"))
+        for key in ("HOME", "PATH", "XDG_STATE_HOME", "XDG_CONFIG_HOME", "T3CODE_HOME")
+    )
+
+
+def test_nothing_waits_for_good(go, tmp_path):
+    go("start", "one")
+    go("add", "one", "1")
+    began = time.monotonic()
+    said = go("wait", "one", "1", "Approve", "--limit", "0.3", fails=True)
+    assert "card 1 is in Ready" in said and time.monotonic() - began < 5
+    assert "at work" in go("end", "one", "1", "Done.", fails=True)
+
+    # A crash of the stand-ins themselves: every command says so, and `stop` still cleans up.
+    (pid,) = tryout.processes(tmp_path / "one")
+    os.kill(pid, 9)
+    assert re.search("aren't running", go("show", "one", fails=True))
+    go("stop", "one")
+    assert not (tmp_path / "one").exists()

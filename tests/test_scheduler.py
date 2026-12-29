@@ -64,7 +64,8 @@ class FakeBoard:
 
 @pytest.fixture
 def runner(tmp_path):
-    project = replace(load_project(EXAMPLE), cwd=tmp_path, parallel=1, worktrees=False)
+    (tmp_path / "tasks.yaml").write_text(EXAMPLE.read_text())  # The Settings page writes it.
+    project = replace(load_project(tmp_path / "tasks.yaml"), parallel=1, worktrees=False)
     return Scheduler(project, FakeBoard(), MemoryT3(provider="codex"), tmp_path / "runs.json")
 
 

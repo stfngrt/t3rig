@@ -518,7 +518,7 @@ class BoardServer:
         )
 
     def settings(self) -> str:
-        view = settings.view(self.scheduler.configured, self.scheduler.path)
+        view = settings.view(self.scheduler)
         shown = {"devices": self.devices.listed(), "network": self.network}
         return self.page("settings", **view, **shown, sign_in=read_sign_in())
 
@@ -693,23 +693,27 @@ def create_app(server: BoardServer, host: str | None = None) -> FastAPI:
         except T3Error as error:
             raise HTTPException(502, str(error)) from error
 
-    def set_up(action: Callable[..., None], what: Any) -> dict[str, Any]:
-        """Change the settings. Takes no lock that a poll holds, so it works at once."""
-        scheduler = server.scheduler
+    def set_up(action: Callable[..., None], *what: Any) -> dict[str, bool]:
+        """Change the settings. Takes no lock that a poll holds, so it works at once, or within
+        seconds while the main folder is being updated."""
         try:
-            action(scheduler.configured, scheduler.path, what)
+            with server.changing("saving the settings"):
+                action(server.scheduler, *what)
         except TaskError as error:
             raise HTTPException(400, str(error)) from error
         server.poll_soon()
-        return {"changed": settings.read_changes(scheduler.path)}
+        return {"saved": True}
+
+    Changes = Annotated[dict[str, Any], Body()]
+    Seen = Annotated[dict[str, Any] | None, Body()]  # The values in tasks.yaml that a page showed.
 
     @app.post("/api/settings")
-    def change_settings(changes: Annotated[dict[str, Any], Body(embed=True)]) -> dict[str, Any]:
-        return set_up(settings.change, changes)
+    def change_settings(changes: Changes, seen: Seen = None) -> dict[str, bool]:
+        return set_up(settings.change, changes, seen)
 
     @app.post("/api/settings/back")
-    def go_back(setting: Annotated[str, Body(embed=True)]) -> dict[str, Any]:
-        return set_up(settings.go_back, setting)
+    def go_back(setting: Annotated[str, Body()], seen: Seen = None) -> dict[str, bool]:
+        return set_up(settings.go_back, setting, seen)
 
     @app.post("/api/devices/remove")
     def remove_device(id: Annotated[int, Body(embed=True)]) -> dict[str, bool]:

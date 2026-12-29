@@ -38,7 +38,9 @@ const refusal = async (response) => {
   return typeof detail === "string" ? detail : `t3rig answered ${response.status}`;
 };
 
-// The settings. Only what was edited is sent, so an old page can't undo a newer tasks.yaml.
+// The settings. Only what was edited is sent, with the values in tasks.yaml that the page showed, so an
+// old page can't undo a newer tasks.yaml.
+const seen = (elements) => Object.fromEntries(elements.map((x) => [x.name || x.dataset.back, JSON.parse(x.dataset.seen)]));
 const store = async (path, body, output) => {
   const response = await post(path, body).catch(() => null);
   if (response?.ok) return location.reload();
@@ -74,13 +76,13 @@ document.addEventListener("submit", (event) => {
   const value = (input) => (input.value.trim() === "" ? null : input.type === "number" ? Number(input.value) : input.value);
   const changes = Object.fromEntries(edited.map((input) => [input.name, value(input)]));
   const output = form.querySelector("output");
-  if (edited.length) store("/api/settings", { changes }, output);
+  if (edited.length) store("/api/settings", { changes, seen: seen(edited) }, output);
   else output.textContent = "Nothing was changed";
 });
 
 document.addEventListener("click", (event) => {
   const button = event.target.closest("[data-back]");
-  if (button) store("/api/settings/back", { setting: button.dataset.back }, button.form.querySelector("output"));
+  if (button) store("/api/settings/back", { setting: button.dataset.back, seen: seen([button]) }, button.form.querySelector("output"));
 });
 
 // Removing a paired device.

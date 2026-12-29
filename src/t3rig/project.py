@@ -1,6 +1,7 @@
 """Load tasks.yaml: the tracker, the kinds of task, and the workflows that chain them."""
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -92,6 +93,7 @@ class Project:
     go_live: GoLive | None = None  # Run after a merge. Without it, the merge is the end.
     wake_lead: int | None = None  # Minutes without a message before the lead is woken.
     code: BoardConfig | None = None  # Where the code is, if `tasks.yaml` says. It has no states.
+    source: Path | None = None  # Its tasks.yaml, which the Settings page writes.
 
     @property
     def code_host(self) -> BoardConfig | None:
@@ -195,6 +197,13 @@ def check_reviews(value: Any, name: str, steps: tuple[str, ...], tasks: dict[str
     return value
 
 
+def reviews_of(flow: dict[str, Any], checks: list[str]) -> Any:
+    """What a workflow with these checks has as `reviews`, also from the keys before it."""
+    once = flow.get("check_once") or []
+    all_once = bool(once) and all(step in once for step in checks)
+    return flow.get("reviews", 1 if all_once else flow.get("max_review_rounds", 2))
+
+
 def check_effort(name: str, model: str | None, effort: str | None) -> None:
     if effort and not model:
         raise TaskError(f"{name}: effort needs a model")
@@ -247,8 +256,17 @@ def board_config(raw: Any) -> BoardConfig:
 
 def load_project(path: Path) -> Project:
     try:
-        raw = yaml.safe_load(path.read_text())
-    except (OSError, yaml.YAMLError) as exc:
+        return parse_project(path.read_bytes().decode(), path)
+    except (OSError, UnicodeError) as exc:
+        raise TaskError(f"cannot load {path}: {exc}") from exc
+
+
+def parse_project(text: str, path: Path, there: Callable[[Path], bool] = Path.exists) -> Project:
+    """The project that this text would give as the file at `path`, by all the rules. `there` says
+    whether a file or folder that it names exists."""
+    try:
+        raw = yaml.safe_load(text)
+    except yaml.YAMLError as exc:
         raise TaskError(f"cannot load {path}: {exc}") from exc
     data = mapping(
         raw,
@@ -268,7 +286,7 @@ def load_project(path: Path) -> Project:
         },
     )
     cwd = (path.parent / string(data.get("cwd", "."), "cwd")).resolve()
-    if not cwd.is_dir():
+    if not there(cwd) or cwd.is_file():
         raise TaskError(f"missing project directory {cwd}")
     tasks = {}
     for name, value in mapping(data.get("tasks"), "tasks").items():
@@ -290,7 +308,7 @@ def load_project(path: Path) -> Project:
             raise TaskError("skills must list paths to Markdown files")
         skills = tuple((path.parent / string(f, "skill")).resolve() for f in files)
         for skill in skills:
-            if not skill.is_file():
+            if not there(skill) or skill.is_dir():
                 raise TaskError(f"missing skill {skill}")
         tasks[name] = Template(
             name,
@@ -324,13 +342,13 @@ def load_project(path: Path) -> Project:
             raise TaskError(f"{name}: check_once must list steps that have returns_to")
         if "reviews" in flow and (old := [key for key in OLD_KEYS if key in flow]):
             raise TaskError(f"{name}: reviews replaces {' and '.join(old)}, so leave that out")
-        rounds = positive(flow.get("max_review_rounds", 2), "max_review_rounds")
-        all_once = bool(once) and all(s in once for s in steps if tasks[s].returns_to)
+        positive(flow.get("max_review_rounds", 2), "max_review_rounds")
+        checks = [s for s in steps if tasks[s].returns_to]
         workflows[name] = Workflow(
             tuple(steps),
-            check_reviews(flow.get("reviews", 1 if all_once else rounds), name, steps, tasks),
+            check_reviews(reviews_of(flow, checks), name, steps, tasks),
             string(flow["then"], "then") if "then" in flow else None,
-            old_rounds="reviews" not in flow and not all_once,
+            old_rounds="reviews" not in flow and not (once and set(checks) <= set(once)),
         )
     for name, flow in workflows.items():
         if flow.then and (flow.then not in workflows or flow.then == name):
@@ -387,4 +405,5 @@ def load_project(path: Path) -> Project:
         go_live,
         wake_lead,
         code_config(data["code"]) if "code" in data else None,
+        path.absolute(),
     )

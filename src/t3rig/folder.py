@@ -1,0 +1,444 @@
+"""Bring the project's main folder to a newer commit and back, with the changes in its tasks.yaml
+that aren't committed, such as those from the Settings page.
+
+Before anything changes, a record beside the state has the file as it was, and what it has to be at
+each commit the folder can end up at. So a stop at any moment loses nothing: `finish` writes the
+right one. The record also lets `restore` bring back the version before."""
+
+import json
+import subprocess
+from collections.abc import Callable, Iterator
+from contextlib import suppress
+from pathlib import Path
+from typing import Any
+
+from t3rig import tasks_file
+from t3rig.project import parse_project
+from t3rig.settings import counting, listed, old_name, settings, settings_file, shown, with_changes
+from t3rig.tasks_file import by_hand, data, edit, in_git, locked, part, read, values, write
+from t3rig.threads import TaskError
+from t3rig.worktrees import _git
+
+
+def record_file(state: Path) -> Path:
+    return state.with_suffix(".folder.json")
+
+
+def replaced_file(state: Path) -> Path:
+    """The last tasks.yaml that t3rig replaced with another one, for a person."""
+    return state.with_suffix(".replaced.yaml")
+
+
+def load(state: Path) -> dict[str, Any]:
+    try:
+        return json.loads(record_file(state).read_text())
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as error:
+        raise TaskError(f"can't read {record_file(state)}: {error}") from error
+
+
+def keep(state: Path, record: dict[str, Any]) -> None:
+    write(record_file(state), json.dumps(record, indent=2).encode())
+
+
+def head(main: Path) -> str:
+    return _git(main, "rev-parse", "HEAD") or ""
+
+
+def text_of(path: Path) -> str | None:
+    """A file's text, or None if there's none."""
+    return read(path) if path.exists() else None
+
+
+def statuses(main: Path) -> list[str] | None:
+    """What git says has changed: two letters, a space and the path from the repository's top."""
+    command = ["git", "-C", str(main), "status", "--porcelain", "-z"]
+    result = subprocess.run(command, capture_output=True, text=True, errors="surrogateescape")
+    return result.stdout.split("\0")[:-1] if result.returncode == 0 else None
+
+
+def edited(name: str) -> set[str]:
+    """How `statuses` has a file that was only edited, whether it's staged or not."""
+    return {f"{how} {name}" for how in (" M", "M ", "MM")}
+
+
+def dirty(main: Path, path: Path | None) -> bool | None:
+    """Whether anything but tasks.yaml has changes that aren't committed. None if git can't tell."""
+    found, place = statuses(main), path and in_git(path, main)
+    if found is None:
+        return None
+    mine: set[str] = set()
+    if place:
+        left = tasks_file.beside(Path(place[1])).as_posix()  # From a crash while it was written.
+        mine = edited(place[1]) | {f"?? {left}"}
+    return bool(set(found) - mine)
+
+
+# Forwards.
+
+
+def merge(
+    main: Path, path: Path | None, state: Path, target: str, before: str
+) -> tuple[str | None, list[str]]:
+    """Fast-forward the main folder to the commit `target`. `before` is the one that `restore` may
+    go back to. Returns why it didn't work, or None, and what the lead should know."""
+    with locked(state):
+        finish(state)
+        previous, now = load(state), head(main)
+        old = previous
+        if path is None:
+            return (None if forward(main, target) else NOT_FORWARD), []
+        goes_on = bool(old) and (old["before"], old["after"]) == (before, now)
+        if goes_on and now == target:
+            return None, old["notes"]  # Done already, before a stop or a command that failed.
+        own, place, notes, pending = read(path), in_git(path, main), [], False
+        result: str | None = own
+        if place and now != target:
+            top, name = place
+            merged = tasks_file.blob(top, target, name)
+            changed = bool(edited(name) & set(statuses(main) or []))
+            if changed:
+                startable(own, tasks_file.blob(top, "HEAD", name) or "", path)
+            if merged != tasks_file.blob(top, "HEAD", name):
+                result = merged
+                pending = changed
+            if pending:
+                if merged is None:
+                    raise TaskError(
+                        "the merge removes tasks.yaml, which has changes that aren't committed"
+                    )
+                committed = tasks_file.blob(top, "HEAD", name) or ""
+                there = at_commit(top, target)
+                result, notes = combine(committed, own, merged, path, there, replaced_file(state))
+        record = {
+            "main": str(main),
+            "path": str(path),
+            "before": before,
+            "after": target,
+            "old": own,
+            "mode": path.stat().st_mode & 0o7777,
+            "settings": text_of(settings_file(state)),
+            "older": False,
+            "result": result,
+            "notes": notes,
+        }
+        if place and now != before:
+            # An earlier try got here. What to go back to stays, with what was saved since.
+            if goes_on:
+                record |= {"mode": old["mode"], "notes": old["notes"] + notes}
+            else:
+                texts = [tasks_file.blob(place[0], x, place[1]) or own for x in (before, "HEAD")]
+                old = record | {"old": texts[0], "result": texts[1]}
+            earlier = as_before(old, own, at_commit(place[0], before))
+            record |= {"old": earlier[0], "settings": earlier[1]}
+            record["notes"] += earlier[2]
+        if pending:
+            write(replaced_file(state), own.encode())
+            record["pending"] = {now: {str(path): own}, target: {str(path): result}}
+        keep(state, record)
+        if pending:
+            _git(place[0], "checkout", "--quiet", "HEAD", "--", place[1])
+        try:
+            worked = forward(main, target)
+        finally:
+            finish(state)
+        if not worked:
+            keep(state, previous) if previous else record_file(state).unlink()
+            return NOT_FORWARD, []
+        return None, record["notes"]
+
+
+def startable(own: str, committed: str, path: Path) -> None:
+    """Fails if t3rig couldn't start with a tasks.yaml that was changed by hand: going live may
+    restart it. Not if the committed one breaks a rule too, maybe only for this version."""
+    try:
+        parse_project(own, path)
+    except TaskError as error:
+        with suppress(TaskError):
+            parse_project(committed, path)
+            committed = ""
+        if not committed:
+            raise TaskError(
+                f"tasks.yaml has changes that aren't committed, and t3rig can't use it: {error}"
+            ) from error
+
+
+NOT_FORWARD = "it couldn't be fast-forwarded"
+
+
+def forward(main: Path, target: str) -> bool:
+    return _git(main, "merge", "--ff-only", "--quiet", target) is not None
+
+
+def at_commit(top: Path, commit: str) -> Callable[[Path], bool]:
+    """Whether a file or folder will be there at this commit: in it, or on disk and not in git."""
+
+    def there(path: Path) -> bool:
+        if path == top.resolve() or not path.is_relative_to(top.resolve()):
+            return path.exists()
+        name = path.relative_to(top.resolve()).as_posix()
+        if _git(top, "cat-file", "-e", f"{commit}:{name}") is not None:
+            return True
+        return path.exists() and _git(top, "cat-file", "-e", f"HEAD:{name}") is None
+
+    return there
+
+
+def combine(
+    committed: str,
+    own: str,
+    merged: str,
+    path: Path,
+    there: Callable[[Path], bool],
+    saved: Path,
+) -> tuple[str, list[str]]:
+    """The merged tasks.yaml with the settings that differ from the last commit, and what the lead
+    should know. Fails if something else differs, since that would be lost."""
+    raw = [data(text) for text in (committed, own, merged)]
+    before, mine, new = map(values, raw)
+    if found := [x for x in by_hand(raw[0], raw[1]) if x in by_hand(raw[1], raw[2])]:
+        more = f" and {len(found) - 5} more" if len(found) > 5 else ""
+        raise TaskError(
+            "the merge changes tasks.yaml, which also has changes that aren't committed and that "
+            f"aren't settings of the page: {', '.join(found[:5])}{more}. Commit them or take them "
+            "out"
+        )
+    changed = [name for name in mine if name not in before or mine[name] != before[name]]
+    notes = []
+    if gone := [name for name in changed if name not in new]:
+        was = listed({name: mine[name] for name in gone})
+        notes.append(
+            f"The merge took out what these settings belong to, so they're left out: {was}."
+        )
+    lines = {}
+    for name in changed:
+        if name in gone or mine[name] == new[name]:
+            continue
+        lines[name] = tasks_file.written(raw[1], name)
+        if new[name] != before.get(name):
+            notes.append(
+                "The page and the merge both changed a setting in tasks.yaml, and the page's value "
+                f"stays: {listed({name: mine[name]})}, and the merge's is {shown(new[name])}."
+            )
+    result = edit(merged, lines) if lines else merged
+    try:
+        parse_project(result, path, there)
+    except TaskError as error:
+        try:
+            parse_project(merged, path, there)
+        except TaskError:
+            pass  # Alone it breaks one too, maybe only for this version. The new one will see.
+        else:
+            raise TaskError(
+                f"the merged tasks.yaml with the settings from the page breaks a rule: {error}"
+            ) from error
+    kept = {name: tasks_file.written(raw[1], name) for name in changed if name in before}
+    same = False
+    with suppress(TaskError):
+        same = sorted(edit(committed, kept).splitlines()) == sorted(own.splitlines())
+    if not same:
+        notes.append(
+            "Comments or the layout of tasks.yaml were changed by hand, and the merge's replaced "
+            f"them. The file from before is {saved.name}, beside t3rig's state."
+        )
+    return result, notes
+
+
+# After a stop.
+
+
+def finish(state: Path) -> None:
+    """Carry an update on that a stop interrupted: write the files that belong to the commit the
+    folder is at. Hold the lock."""
+    record = load(state)
+    if not (pending := record.get("pending")):
+        return
+    if not (now := head(Path(record["main"]))):
+        raise TaskError(f"git can't read {record['main']}, where an update was interrupted")
+    files = pending.get(now)
+    if files is None:
+        print(
+            "t3rig was stopped while it updated the main folder, which has changed since. The "
+            f"tasks.yaml from before is {replaced_file(state)}",
+            flush=True,
+        )
+    for file, text in (files or {}).items():
+        path, own = Path(file), file == record["path"]
+        mode = record["mode"] if own else 0o600
+        if text is None:
+            path.unlink(missing_ok=True)
+        elif not path.exists() or (path.read_bytes(), path.stat().st_mode & 0o7777) != (
+            text.encode(),
+            mode,
+        ):
+            write(path, text.encode(), mode)
+    del record["pending"]
+    keep(state, record)
+
+
+def finish_all(path: Path, folder: Path) -> None:
+    """`finish` for the project whose tasks.yaml this is, before anything is read from it: which
+    state file is its own is only known from there. `folder` has all of t3rig's state."""
+    for file in folder.glob("*.folder.json"):
+        state = file.with_name(file.name.removesuffix(".folder.json") + ".json")
+        with locked(state):
+            record: dict[str, Any] = {}
+            with suppress(TaskError):  # A damaged one is said when it's needed.
+                record = load(state)
+            if record and Path(record["path"]).resolve() == path.resolve():
+                finish(state)
+
+
+# Back.
+
+
+def note_older(main: Path, state: Path, before: str, after: str) -> None:
+    """Record what an older t3rig, which has no such record, went live from. It kept its settings in
+    a file of its own, which the new version is about to move, and changed no tasks.yaml."""
+    path = main / "tasks.yaml"
+    with locked(state):
+        if (place := in_git(path, main)) is None:
+            raise TaskError("the last commit has no tasks.yaml in the main folder")
+        old = tasks_file.blob(place[0], before, place[1])
+        record = {
+            "main": str(main),
+            "path": str(path),
+            "before": before,
+            "after": after,
+            "old": old,
+            "mode": path.stat().st_mode & 0o7777,
+            "settings": text_of(settings_file(state)),
+            "older": True,
+            "result": read(path),
+            "notes": [],
+        }
+        keep(state, record)
+
+
+def restore(main: Path, state: Path, before: str) -> list[str]:
+    """Bring the main folder back to the commit `before`, with tasks.yaml as it was, and with the
+    settings that were saved since. t3rig mustn't be running. Returns what the lead should know."""
+    with locked(state):
+        finish(state)
+        record = load(state)
+        if not record or record["before"] != before:
+            reset(main, before)
+            return []
+        path, own, now = Path(record["path"]), None, head(main)
+        if path.exists():
+            write(replaced_file(state), path.read_bytes())
+            with suppress(TaskError):
+                own = read(path)
+        place = in_git(path, main)
+        there = at_commit(place[0], before) if place else Path.exists
+        old, separate, notes = as_before(record, own, there, replaced_file(state))
+        beside = str(settings_file(state))
+        here = {beside: text_of(settings_file(state))} | ({str(path): own} if own else {})
+        # In this order, as it can be the same commit.
+        pending = {now: here} | {before: {str(path): old, beside: separate}}
+        keep(state, record | {"pending": pending})
+        try:
+            if place:
+                run_git(place[0], "checkout", "--quiet", "HEAD", "--", place[1])
+            reset(main, before)
+        finally:
+            finish(state)
+        record_file(state).unlink()
+        return notes
+
+
+def reset(main: Path, commit: str) -> None:
+    run_git(main, "reset", "--quiet", "--keep", commit)
+
+
+def run_git(folder: Path, *args: str) -> None:
+    subprocess.run(["git", "-C", str(folder), *args], check=True, capture_output=True)
+
+
+def as_before(
+    record: dict[str, Any],
+    own: str | None,
+    there: Callable[[Path], bool],
+    saved: Path | None = None,
+) -> tuple[str, str | None, list[str]]:
+    """The tasks.yaml from before the update and the older t3rig's file of settings, with what was
+    saved on the page since, and what the lead should know. `own` is the file as it is now, or None
+    if it can't be read."""
+    old, separate, notes = record["old"], record["settings"], []
+    if saved:
+        where = f"The file from after the merge is {saved.name}, beside t3rig's state."
+    try:
+        after, now = data(record["result"] or ""), data(own or "")
+        since = dict(changed_since(record, after, values(now)))
+        if saved and by_hand(after, now):
+            notes.append(
+                f"Changes made by hand in tasks.yaml after the merge were taken out. {where}"
+            )
+    except TaskError:
+        if saved:
+            notes.append(
+                f"tasks.yaml couldn't be read, so changes since the merge are out. {where}"
+            )
+        return old, separate, notes
+    parts: dict[str, dict[str, Any]] = {}
+    for name, value in since.items():
+        parts.setdefault(part(name), {})[name] = value
+    for new in parts.values():
+        try:
+            if record["older"] or separate is not None:  # There, these win over tasks.yaml.
+                separate = with_separate(old, separate, new, Path(record["path"]), there)
+            else:
+                lines = {name: tasks_file.written(now, name) for name in new}
+                text = edit(old, lines)
+                parse_project(text, Path(record["path"]), there)
+                old = text
+        except TaskError as error:
+            notes.append(
+                f"Saved after the merge, but it doesn't fit the version before: {listed(new)}. "
+                f"{error}."
+            )
+    return old, separate, notes
+
+
+def changed_since(
+    record: dict[str, Any], after: dict[str, Any], now: dict[str, Any]
+) -> Iterator[tuple[str, Any]]:
+    """The settings that differ from what they were right after the update, when the older t3rig's
+    own file still counted or had just been moved."""
+    then = values(after)
+    with suppress(TaskError, ValueError):
+        project = parse_project(record["result"], Path(record["path"]), lambda path: True)
+        changes = json.loads(record["settings"] or "{}")
+        then |= settings(with_changes(project, changes)[0])
+    for name, value in now.items():
+        if name in then and value != then[name]:
+            yield name, value
+
+
+def with_separate(
+    old: str,
+    separate: str | None,
+    new: dict[str, Any],
+    path: Path,
+    there: Callable[[Path], bool],
+) -> str:
+    """The older t3rig's file of settings with these too."""
+    project = parse_project(old, path, there)
+    known, before = settings(project), counting(project)
+    try:
+        changes = json.loads(separate or "{}")
+    except ValueError:
+        changes = {}
+    for name, value in new.items():
+        if name not in known:
+            raise TaskError(f"tasks.yaml has no {name} there")
+        changes.pop(name, None)
+        if old_name(name) in before:
+            changes.pop(old_name(name), None)
+        if value != known[name]:
+            changes[name] = value
+    if problems := with_changes(project, changes)[1]:
+        for where in {part(name) for name in new} & problems.keys():
+            raise TaskError(problems[where])
+    return json.dumps(changes, indent=2)

@@ -66,9 +66,12 @@ the version is 0.x, a minor version can change behaviour.
   the same states. Its number, and the paper, now leave out cards in Approve that only have to wait, such as
   for running tests.
 - **A Settings page:** change how many cards are worked on at once, each step's model and effort, each
-  workflow's `reviews` and how often the lead is woken, without a pull request or a restart. The
-  changes are kept on this computer and leave `tasks.yaml` as it is. The page shows what was changed, and
-  goes back to `tasks.yaml` with a button. All other settings stay in `tasks.yaml` only.
+  workflow's `reviews` and how often the lead is woken, without a pull request or a restart. t3rig writes the change
+  into `tasks.yaml` and leaves everything else in the file as it is. The page says what isn't in git yet, and goes back to
+  git's value with a button. All other settings can only be changed in the file. Until now, the changes
+  were in a file of their own: the first start of `t3rig run` moves them into `tasks.yaml`.
+- **Settings that aren't committed stay when a merge goes live,** also if it changes `tasks.yaml` too, and when t3rig goes
+  back to the version before. `python -m t3rig.update pull` does the same for a merge without a card.
 - **A model or effort that T3 doesn't know stops only its card,** in Needs answer with T3's reason. t3rig
   used to try again at every poll, and the card held up the others.
 - **This repository's lead answers question rounds first,** and passes on what it can't. The merge request

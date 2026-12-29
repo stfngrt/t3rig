@@ -52,6 +52,8 @@ they still arrive.
 - `go_live` commands run in the project's main folder under your account, without a sandbox, after
   every merge. Whoever can merge decides what they run.
 - Anyone who can move a card to Ready can start agent work.
+- Anyone who can use the pages, paired devices too, can change the [settings on the page](tasks.md#settings), which t3rig
+  writes into `tasks.yaml`. Nothing else in the file can be changed there, such as `mode` or `go_live`.
 - Anyone who can use the pages can set a workflow's [review rounds](tasks.md#reviews) to 0. Its cards then reach
   Approve without a review, and t3rig says so there. Merging stays with whoever may merge on the code host.
 - t3rig's pages work only on this computer and on [paired devices](tasks.md#paired-devices), and other

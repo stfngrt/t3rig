@@ -471,11 +471,14 @@ With `go_live`, after a merge t3rig brings the project's {term}`main folder` up 
 and fast-forwarding its default branch, and runs `go_live.run` there, then `go_live.check` if there is
 one. Both run under your account, without a sandbox, one card at a time, in the order the merges were
 seen, for up to 30 minutes each. They get the card's id in `T3RIG_CARD`, the main folder's commits
-before the first try and after the update in `T3RIG_BEFORE` and `T3RIG_AFTER`, and t3rig's state file in `T3RIG_STATE`.
+before the first try and after the update in `T3RIG_BEFORE` and `T3RIG_AFTER`, t3rig's state file in `T3RIG_STATE`, and
+the path of `tasks.yaml` in `T3RIG_TASKS`.
 Without `go_live`, the merge is the end.
 
 - **If the main folder has changes, or isn't on the default branch,** t3rig stops before touching it
   and says so on the card. It never overwrites or sets anything aside.
+- **Only `tasks.yaml` may have changes that aren't committed,** since the [Settings page](#settings) writes them. See
+  [below](#live-settings).
 - **If fetching takes longer than a minute,** t3rig stops it, so a connection that hangs can't hold up the
   other cards. That's a failed go-live, as below.
 - **If going live fails,** the card goes to Needs answer, with the end of the command's output, and
@@ -493,9 +496,29 @@ For a project that runs t3rig itself, as this one does, the go-live command can'
 service it runs in and see what happens. `python -m t3rig.update start --service <name>` starts a
 helper in a systemd user unit of its own, which restarts that service and waits up to a minute for
 one successful poll by the new version: one that handled every card without an error. If none comes,
-or the restart itself fails, it brings back the previous version in the main
-folder, restarts that and tells the lead. The change stays merged. `python -m t3rig.update status`,
+or the restart itself fails, it stops the service, brings back the previous version in the main
+folder, starts that and tells the lead. The change stays merged. `python -m t3rig.update status`,
 as the check command, then says which it was, so going live stops as for any other failure.
+
+(live-settings)=
+**Changes in `tasks.yaml` that aren't committed** stay when a merge goes live, if the file is in the main folder's git:
+
+- **If the merge doesn't change `tasks.yaml`,** the file stays as it is. One that was broken by hand stops going live.
+- **If it does,** the file becomes the merged one, with the [page's settings](#settings) that differed from the last
+  commit set again. If the merge changed the same setting, the page's value stays, and the message to the lead
+  about Done says so. It also names a setting that's left out because the merge took out its task, its workflow or that
+  workflow's checks.
+- **If something else in it was changed by hand,** such as an instruction, going live stops and names it,
+  unless the merge has the same change. Comments and layout are no reason to stop: the merge's replace them.
+- **If the result would break a rule,** going live stops, and the folder is as before.
+- **Going back** to the previous version of t3rig brings back `tasks.yaml` as it was, with the settings saved since the
+  merge set again. The message to the lead names what no longer fits.
+- **A stop at any moment loses nothing:** the file is saved beside the state first, and the next start of `t3rig run`
+  carries on. The last file that t3rig replaced stays there as `.replaced.yaml`.
+
+**For a merge without a card,** which t3rig doesn't notice, `python -m t3rig.update pull` in the main folder brings it up to
+date in the same way and says what it decided. `git pull` refuses if `tasks.yaml` has changes that aren't committed and the merge
+changes it too. The command restarts nothing, and refuses while a card is going live.
 
 ## How a step ends
 
@@ -593,28 +616,32 @@ The page "Settings" changes the settings that vary from day to day, and no other
 It also shows the [T3 sign-in](permissions.md): its {term}`access level`, until when it lasts and a button to
 renew it at that level.
 
-Everything else stays in `tasks.yaml`, such as what agents may do, the provider and the instructions, so
+Everything else can only be changed in the file, such as what agents may do, the provider and the instructions, so
 that a change to it leaves a trace in a pull request. t3rig refuses it here.
 
 - **A change counts** from the next decision or the next step that starts, also after a restart. Agents at
   work finish as they are. If there are fewer places than cards being worked on, none is stopped: new ones
   wait. A card that goes back to a step whose model or effort changed gets [a new thread](#same-thread).
-- **`tasks.yaml` is never written.** The changes are only on this computer, not in git, in a
-  [file](#on-this-machine) beside the state. Only what differs is kept, so a later change to `tasks.yaml`
-  still counts for everything else.
-- **The page shows** which settings were changed here, with the value in `tasks.yaml` and a button to go
-  back to it. An empty field is a setting that's left out: T3's default, or never waking the lead. A workflow
+- **It's written into `tasks.yaml`** in the project's {term}`main folder`, the one place for settings. Only the lines concerned
+  change: comments, order and quotes stay. An emptied setting's line goes, and a comment behind it stays. Saving
+  "Review rounds" replaces `max_review_rounds` and `check_once`.
+- **t3rig doesn't commit it.** A setting that differs from the last commit says "Not in git yet", with the
+  value in git and "Go back", which writes that one. Whether a change goes into git is your decision. Until then
+  it stays in the file, also when [a merge goes live](#live-settings). Without git, or if the file isn't in it, nothing is said.
+- **A change you make in the file by hand** counts at the next start. Until then the page shows the value in use, and
+  says that the file has another one. Saving keeps your other changes. If the same setting changed since
+  the page was loaded, saving is refused and the page says so.
+- **An empty field** is a setting that's left out: T3's default, or never waking the lead. A workflow
   without checks has "No checks" instead of a field.
-- **A number saved here as `max_review_rounds`,** before there was `reviews`, still replaces that key's value. It has
-  no effect where the workflow in `tasks.yaml` has `reviews`, or every check is in `check_once`. Saving "Review rounds"
-  for the workflow drops it.
 - **The rules of `tasks.yaml` count here too:** `effort` needs a model, and more than one place needs
   worktrees, and a workflow with only checks can't have 0 reviews. A refused change says why and saves nothing. As in `tasks.yaml`, t3rig can't tell whether T3
   knows a model or effort. If T3 refuses it when a step starts, the card stops in Needs answer with T3's
   reason. Correct the setting, then move the card to Ready.
-- **A change that no longer fits** `tasks.yaml` isn't used, and the page says why. One for a task or
-  workflow that's gone is ignored. If the file is damaged, t3rig goes on with `tasks.yaml`, and the page
-  says so.
+- **If the file can't be changed,** the page says why and nothing is saved: it's read-only or broken, or the value is shared
+  through a YAML anchor. Then change it by hand.
+- **Changes from an older t3rig,** which kept them in a file of their own, are written into `tasks.yaml` at the first start of
+  `t3rig run`. Those that no longer count or fit are left out, and its output names them. If `tasks.yaml` can't be written, they
+  go on counting, and the page says why.
 
 Below them are the [paired devices](#paired-devices), if t3rig has a network address.
 
@@ -813,7 +840,10 @@ If the running-work file is lost, cards in progress are left alone until you che
 move them back to Ready. Each poll that handles its cards without an error writes its time to a `.poll.json`, and the
 update helper writes its decision to an `.update.json`. A `.pause.json` is there while t3rig is
 [paused](#pausing). One that can't be read counts as paused, so damage never starts work, and resuming
-removes it. A `.settings.json` has what was changed on the [Settings page](#settings). A `.page.json` has the network
+removes it. A `.settings.json` is from an older t3rig, which kept there what was
+changed on the [Settings page](#settings). Once that's [in `tasks.yaml`](#settings), it's called `.settings.moved.json`. A
+`.folder.json` has what the last update of the main folder started from, to carry it on after a stop or to go back, and
+`.replaced.yaml` is the last `tasks.yaml` that t3rig [replaced](#live-settings). A `.page.json` has the network
 address, for `t3rig pair`.
 t3rig ignores what it doesn't know in its JSON files, so an older version can read what a newer one wrote. New kinds of run must keep that
 true, or t3rig can't go back after a failed update.

@@ -16,6 +16,11 @@ from typing import Any
 from t3rig.threads import TaskError
 
 
+def state_folder() -> Path:
+    root = os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state"
+    return Path(root) / "t3rig"
+
+
 def load_state(path: Path) -> dict[str, Any]:
     try:
         return json.loads(path.read_text())

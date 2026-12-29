@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from t3rig import finished, live, settings
+from t3rig import finished, folder, live, settings
 from t3rig.boards import (
     Board,
     Card,
@@ -29,7 +29,7 @@ from t3rig.limits import goes_on_at
 from t3rig.pause import read_pause
 from t3rig.project import APPROVE, LabelError, Project, Template, Workflow
 from t3rig.services import CODE_HOSTS, TRACKERS
-from t3rig.state import History, load_state, save_state
+from t3rig.state import History, load_state, save_state, state_folder
 from t3rig.t3 import T3Error
 from t3rig.threads import (
     MAX_MESSAGE,
@@ -116,8 +116,7 @@ def state_file(project: Project) -> Path:
     config = project.tracker
     identity = (config.kind, config.host, config.repo, config.project_id)
     key = hashlib.sha256(repr(identity).encode()).hexdigest()[:20]
-    root = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
-    return root / "t3rig" / f"tasks-{key}.json"
+    return state_folder() / f"tasks-{key}.json"
 
 
 def code_host(project: Project, board: Board) -> Merging | None:
@@ -530,6 +529,7 @@ class Scheduler:
         self.listed: set[str] = set()  # The cards of the last poll.
         self.clock: Callable[[], datetime] = lambda: datetime.now(UTC)
         self.show: Callable[[], None] = lambda: None  # Has the pages show what's going live.
+        self.unmoved = ""  # Why `settings.move` couldn't write an older t3rig's settings.
         self.stopping = threading.Event()  # Set once t3rig was told to stop, by the page server.
 
     def save(self) -> None:
@@ -734,7 +734,8 @@ class Scheduler:
         note: str = "",
     ) -> None:
         """Keep a message that the card is now in this column, in place of an older one. Save it
-        together with the card's move. `deliver` sends it. `note` is what `unreviewed` gives."""
+        together with the card's move. `deliver` sends it. `note` is what `unreviewed` gives, or
+        what going live did to tasks.yaml."""
         column = self.project.tracker.states[state]
         reason = f": {WHY.get(why, WHY['error'])}" if state == "blocked" else ""
         if state == APPROVE and link:
@@ -1702,17 +1703,19 @@ class Scheduler:
         state, config, main = run["live"], self.project.go_live, self.project.cwd
         if config and state["phase"] in {"queued", "update"}:
             state["phase"] = "update"
-            if problem := live.unready(main):
+            if problem := live.unready(main, self.configured.source):
                 return self.stop_live(card, run, f"the main folder {main} isn't ready: {problem}")
-            state.setdefault("before", live.head(main))
+            state.setdefault("before", folder.head(main))
             self.save()
-            if problem := live.update(main, self.stopping):
+            source, before = self.configured.source, state["before"]
+            problem, notes = live.update(main, self.stopping, source, self.path, before)
+            if problem:
                 return self.stop_live(
                     card, run, f"the main folder {main} couldn't be brought up to date: {problem}"
                 )
             if self.stopping.is_set():
                 return False  # Nothing has run yet, so the next start updates again.
-            state.update(after=live.head(main), phase="running")
+            state.update(after=folder.head(main), notes=notes, phase="running")
             self.save()
             self.out(f"{card.ref} going live")
             ok, output = live.run(config.run, main, self.live_env(card, run), self.stopping)
@@ -1740,14 +1743,15 @@ class Scheduler:
         return True
 
     def live_env(self, card: Card, run: dict) -> dict[str, str]:
-        """What a go-live command is told: the card, and the main folder's commits before the
-        first try and after the update."""
+        """What a go-live command is told: the card, the main folder's commits before the first try
+        and after the update, t3rig's state file and tasks.yaml."""
         state = run["live"]
         return {
             "T3RIG_CARD": card.id,
             "T3RIG_BEFORE": state.get("before", ""),
             "T3RIG_AFTER": state.get("after", ""),
             "T3RIG_STATE": str(self.path),
+            "T3RIG_TASKS": str(self.configured.source),
         }
 
     def stop_live(self, card: Card, run: dict, reason: str) -> bool:
@@ -1782,7 +1786,7 @@ class Scheduler:
         self.note_end(card.id, finished.by_t3rig(self), run)
         del self.runs[card.id]
         self.places.pop(card.id, None)
-        self.tell_lead(card.id, card.url, "done")
+        self.tell_lead(card.id, card.url, "done", note=" ".join(run["live"].get("notes", [])))
         self.save()
         self.out(f"{card.ref} → done, closed")
 
@@ -1845,7 +1849,8 @@ class Scheduler:
         del self.runs[card_id]
         self.places.pop(card_id, None)
         if closed:
-            self.tell_lead(card_id, run["live"]["url"], "done")
+            note = " ".join(run["live"].get("notes", []))
+            self.tell_lead(card_id, run["live"]["url"], "done", note=note)
         self.save()
         self.out(f"{card_ref(card_id)} {'→ done, closed' if closed else 'withdrawn'}")
 

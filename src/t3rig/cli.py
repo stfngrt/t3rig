@@ -14,6 +14,7 @@ from t3rig import __version__, settings
 from t3rig.boards import TrackerError
 from t3rig.devices import new_code
 from t3rig.finished import fill, keep_filling, look
+from t3rig.folder import finish_all
 from t3rig.guard import HOST
 from t3rig.mcp import ACCESS_LEVELS, login
 from t3rig.merges import look_up
@@ -23,7 +24,7 @@ from t3rig.pause import pause, read_pause, resume, when
 from t3rig.project import Project, load_project
 from t3rig.scheduler import Scheduler, code_host, lead_file, poll, preview, state_file
 from t3rig.services import CODE_HOSTS, TRACKERS
-from t3rig.state import import_files, load_state, running, save_state, single_runner
+from t3rig.state import import_files, load_state, running, save_state, single_runner, state_folder
 from t3rig.t3 import T3Error
 from t3rig.threads import T3Code, TaskError
 from t3rig.worktrees import origin
@@ -148,6 +149,8 @@ def _run(args: argparse.Namespace) -> None:
     if args.command == "login":
         _login(args.access)
         return
+    if args.command == "run":  # Before anything is read from the file.
+        finish_all(args.project, state_folder())
     project = load_project(args.project)
     board = TRACKERS[project.tracker.kind].connect(project.tracker)
     if args.command == "check":
@@ -192,7 +195,11 @@ def _run(args: argparse.Namespace) -> None:
         path = state_file(project)
         with single_runner(path):
             import_files(path)
+            project, unmoved, log = settings.move(project, path)
+            for line in log:
+                print(line, flush=True)
             scheduler = Scheduler(project, board, T3Code(), path, code=code_host(project, board))
+            scheduler.unmoved = unmoved
             if scheduler.paused():
                 print("t3rig is paused, so nothing new starts until `t3rig resume`.", flush=True)
             if args.once:

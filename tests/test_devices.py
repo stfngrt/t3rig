@@ -22,7 +22,6 @@ from t3rig.guard import cookie_name
 from t3rig.page import BoardServer, create_app, page_file, serve
 from t3rig.project import load_project
 from t3rig.scheduler import state_file
-from t3rig.settings import read_changes
 from t3rig.state import running, save_state, single_runner
 from t3rig.threads import TaskError
 
@@ -133,8 +132,9 @@ def test_a_paired_device_can_do_everything(rig):
     title = rig.scheduler.board.rows["1"].title
     assert title in client.get("/board").text and client.get("/api/board").json()["columns"]
     assert client.get("/static/app.js").status_code == 200
-    changed = client.post("/api/settings", json={"changes": {"max_parallel": 1}})
-    assert changed.status_code == 200 and read_changes(rig.state) is not None
+    body = {"changes": {"wake_lead_minutes": 5}}
+    assert client.post("/api/settings", json=body).status_code == 200
+    assert "\nwake_lead_minutes: 5\n" in rig.scheduler.configured.source.read_text()
     assert client.get("/api/pair").status_code == 204  # What the page for the code asks.
     assert rig.browser().get("/api/pair").status_code == 401
 

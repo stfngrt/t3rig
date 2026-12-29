@@ -1,8 +1,26 @@
 import json
 import os
 import time
+from pathlib import Path
 
 import pytest
+
+from t3rig import folder, tasks_file
+
+REPOSITORY = Path(__file__).parents[1]
+
+
+@pytest.fixture(autouse=True)
+def own_files(monkeypatch):
+    """No test writes this repository's files, such as its tasks.yaml."""
+    write = tasks_file.write
+
+    def guarded(path, *args):
+        assert not path.resolve().is_relative_to(REPOSITORY), f"a test would write {path}"
+        write(path, *args)
+
+    for module in (tasks_file, folder):
+        monkeypatch.setattr(module, "write", guarded)
 
 
 @pytest.fixture(autouse=True)

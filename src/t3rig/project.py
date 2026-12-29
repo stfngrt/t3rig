@@ -160,6 +160,16 @@ def positive(value: Any, where: str) -> int:
     return value
 
 
+def check_effort(name: str, model: str | None, effort: str | None) -> None:
+    if effort and not model:
+        raise TaskError(f"{name}: effort needs a model")
+
+
+def check_places(worktrees: bool, parallel: int) -> None:
+    if parallel > 1 and not worktrees:
+        raise TaskError("max_parallel above 1 needs worktrees")
+
+
 def with_approve(states: dict[str, str], label: str | None) -> dict[str, str]:
     """The states with the approve column before Done, or without it."""
     rest = {k: v for k, v in states.items() if k not in {APPROVE, "done"}}
@@ -239,8 +249,7 @@ def load_project(path: Path) -> Project:
             raise TaskError(f"{name}: unsupported provider or mode")
         model = string(task["model"], "model") if "model" in task else None
         effort = string(task["effort"], "effort") if "effort" in task else None
-        if effort and not model:
-            raise TaskError(f"{name}: effort needs a model")
+        check_effort(name, model, effort)
         returns_to = string(task["returns_to"], "returns_to") if "returns_to" in task else None
         flags = {"waits": False, "writes_spec": False, "comments": True, "talks": False}
         flags = {key: task.get(key, default) for key, default in flags.items()}
@@ -302,8 +311,9 @@ def load_project(path: Path) -> Project:
         raise TaskError("unknown default_workflow")
     worktrees = data.get("worktrees", True)
     parallel = positive(data.get("max_parallel", 1), "max_parallel")
-    if not isinstance(worktrees, bool) or (not worktrees and parallel > 1):
-        raise TaskError("worktrees must be boolean and enabled for parallel execution")
+    if not isinstance(worktrees, bool):
+        raise TaskError("worktrees must be true or false")
+    check_places(worktrees, parallel)
     tracker = board_config(data.get("tracker"))
     merge_requests = data.get("merge_requests", False)
     if not isinstance(merge_requests, bool):

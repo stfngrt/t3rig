@@ -88,7 +88,8 @@ enforce them.
 ## 3. The steps run
 
 **Ready is the {term}`queue`.** At each poll, t3rig takes cards from its top while one of the
-`max_parallel` {term}`places <place>` is free. The default is one.
+`max_parallel` {term}`places <place>` is free. The default is one, and the page
+[Settings](tasks.md#settings) can change it at any time.
 
 - **With `merge_requests`,** a card keeps its place from when its {term}`builder` starts until it's
   merged and live, closed or withdrawn (moved to Done or to no column, for example). In Approve it
@@ -243,6 +244,8 @@ card moves between its steps, or someone pauses or resumes t3rig.
 - For a conversation, they link to the thread but don't show the questions.
 - The board page shows failed polls from the first one, and their error. "Needs you" and the paper
   don't.
+- "Settings" shows and changes the settings that vary from day to day: the number of places, models and
+  efforts, review rounds and the lead's wake-ups. {doc}`tasks` has [the details](tasks.md#settings).
 - Every page says when t3rig is paused, since when, and which agents are still at work.
 
 **To answer questions in a conversation**, do either:
@@ -335,4 +338,5 @@ merged with `Closes #<n>` while the plan still waits for others, the plan card g
 | Answer a card whose going live didn't finish | Operator; lead if the answer is already known | Terminal, then GitLab: move it to Ready to try again | Nothing else goes live. Merging still works |
 | Renew the T3 sign-in, every 30 days | Operator | Terminal: `t3rig login` | No step can start or finish, though a conversation can go on. The board page and t3rig's own output say so, and after 10 minutes of failed polls the lead is told |
 | Resume after a pause | Operator; the lead when told to | Any of t3rig's pages, or terminal: `t3rig resume` | Nothing new starts. Merges still go live |
+| Change an everyday setting | Operator; the lead when told to | The page Settings | It stays as it is |
 | Keep `t3rig run` running | Operator | Terminal | Nothing moves, the pages are down, and no message is sent |

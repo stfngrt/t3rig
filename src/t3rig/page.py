@@ -19,7 +19,7 @@ from fastapi.responses import HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from jinja2 import Environment, PackageLoader
 
-from t3rig import paper
+from t3rig import paper, settings
 from t3rig.boards import card_ref
 from t3rig.moves import moves
 from t3rig.pause import pause, read_pause, resume, when
@@ -183,7 +183,7 @@ class BoardServer:
         scheduler = self.scheduler
         try:
             with self.lock:  # Not while a poll is moving cards.
-                desk = Scheduler(scheduler.project, scheduler.board, self.t3, scheduler.path)
+                desk = Scheduler(scheduler.configured, scheduler.board, self.t3, scheduler.path)
                 facts = paper.gather(desk, datetime.now().astimezone())
             paper.publish(scheduler.project, self.t3, scheduler.path, facts)
             self.written = now()
@@ -252,6 +252,10 @@ class BoardServer:
             tree=paper.tree(path, day, today),
             today=today.isoformat(),
         )
+
+    def settings(self) -> str:
+        view = settings.view(self.scheduler.configured, self.scheduler.path)
+        return self.page("settings", **view)
 
     def archive(self, q: str) -> str:
         path = self.scheduler.path
@@ -342,6 +346,10 @@ def create_app(server: BoardServer, host: str = HOST) -> FastAPI:
     def archive(q: str = "") -> str:
         return server.archive(q.strip())
 
+    @app.get("/settings", response_class=HTMLResponse)
+    def settings_page() -> str:
+        return server.settings()
+
     options = APIRouter(dependencies=[Depends(may_change(server))])
 
     @options.post("/api/paper", status_code=202)
@@ -365,6 +373,24 @@ def create_app(server: BoardServer, host: str = HOST) -> FastAPI:
     def resume_t3rig() -> dict[str, Any]:
         server.resume()
         return {"paused": server.shown()[1]}
+
+    def set_up(action: Callable[..., None], what: Any) -> dict[str, Any]:
+        """Change the settings. Takes no lock that a poll holds, so it works at once."""
+        scheduler = server.scheduler
+        try:
+            action(scheduler.configured, scheduler.path, what)
+        except TaskError as error:
+            raise HTTPException(400, str(error)) from error
+        server.poll_soon()
+        return {"changed": settings.read_changes(scheduler.path)}
+
+    @options.post("/api/settings")
+    def change_settings(changes: Annotated[dict[str, Any], Body(embed=True)]) -> dict[str, Any]:
+        return set_up(settings.change, changes)
+
+    @options.post("/api/settings/back")
+    def go_back(setting: Annotated[str, Body(embed=True)]) -> dict[str, Any]:
+        return set_up(settings.go_back, setting)
 
     app.include_router(options)
     app.include_router(moves(server, may_change(server)))

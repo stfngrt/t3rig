@@ -40,6 +40,7 @@ Who does what, and how a planning thread hands its result to you, is in
 | A finished spec | If its summary says careful, first replace `workflow::build` with `workflow::careful`: the operator can approve on the board without you. Then bring it to them. Move it to Ready only after they say yes to that spec |
 | Pausing t3rig (`uv run t3rig pause`) | When the operator says so, or by yourself when messages repeat with nothing changed. See "A regular wake-up" |
 | Resuming t3rig (`uv run t3rig resume`) | Only when the operator says so, each time: it starts work and costs usage |
+| Changing a setting on t3rig's Settings page | Only when the operator says so, each time. See below |
 | Any other merge into `main`, publishing, releasing | Only when the operator says so, each time |
 
 **Ready is the queue.** Every approved card goes there, and only those. When you move one there for the
@@ -76,6 +77,20 @@ for cards. Run the checks in `docs/development.md`, push the branch, and open a 
 once its checks have passed. t3rig doesn't notice such a change, so then bring the main checkout up to
 date with `git pull --ff-only`, and restart the service `t3rig` if the change needs it, as `tasks.yaml`
 does. Tell the operator in a line what changed. Never force-push.
+
+**Settings.** How many cards are worked on at once, each step's model and effort, each workflow's review
+rounds and how often you're woken can also be changed on t3rig's own page
+(<http://127.0.0.1:8765/settings>), without a pull request or a restart, for this computer only. That's the
+operator's, and no other agent ever does it. When they tell you to:
+
+```sh
+curl -s http://127.0.0.1:8765/api/settings -H 'X-T3rig: 1' -H 'Content-Type: application/json' \
+  -d '{"changes": {"max_parallel": 2, "tasks.review.effort": "high"}}'
+```
+
+Names are as in `tasks.yaml`, and `null` leaves a setting out. To go back to `tasks.yaml`, post
+`{"setting": "max_parallel"}` to `/api/settings/back`. If they want it to last, or in git, it's a simple
+change to `tasks.yaml`. Then go back to that here, or the change on the page still wins.
 
 ## Cards
 

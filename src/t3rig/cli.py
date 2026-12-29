@@ -135,8 +135,9 @@ def _run(args: argparse.Namespace) -> None:
     elif args.command == "paper":
         t3, path = T3Code(), state_file(project)
         import_files(path)
-        facts = gather(Scheduler(project, board, t3, path), datetime.now().astimezone())
-        print(publish(project, t3, path, facts))
+        scheduler = Scheduler(project, board, t3, path)
+        facts = gather(scheduler, datetime.now().astimezone())
+        print(publish(scheduler.project, t3, path, facts))
     else:
         if args.interval < 1:
             raise TaskError("interval must be positive")

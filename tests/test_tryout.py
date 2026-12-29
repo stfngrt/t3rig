@@ -582,7 +582,7 @@ def test_an_answer_in_t3_and_a_project_without_a_lead(go):
     accept = ("answer", "1", "1", "--because", "docs", "--accept")
     assert "would be lost" in go("t3rig", "one", *accept, typed="Green", fails=True)
     go("say", "one", "1", "Blue it is")
-    go("wait", "one", "1", "ready-check")
+    go("wait", "one", "1", "In progress")  # Its agent is at work before t3rig has seen why.
     assert "Answered by the operator in T3" in go("t3rig", "one", "questions", "1")
 
 

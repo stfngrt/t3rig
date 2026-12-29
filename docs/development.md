@@ -15,6 +15,70 @@ merge request. GitHub then runs them again as the independent check, in `.github
 `lint`, `format`, `test` and `docs`. A merge request can't be merged until all four have passed. The
 merge rules on GitHub refer to those names, so change them only together.
 
+**To save time, run the tests in parts at the same time,** from the repository's root, since some tests
+read its files. Together these are the whole suite:
+
+```sh
+uv run pytest -q tests/test_[a-l]*.py &
+uv run pytest -q tests/test_m*.py &
+uv run pytest -q tests/test_[n-z]*.py &
+wait
+```
+
+Each part prints its own result, in any order, so look for three that passed: `wait` succeeds even if
+one failed.
+
+## Trying t3rig out
+
+`tests/tryout.py` starts throwaway projects to use t3rig on, without GitLab, GitHub or T3. Each has its
+own folder, git remote, state and page port, and stand-ins for `glab`, `gh`, `t3` and T3's `/mcp`. The
+real `t3rig` command and real git run against them, and you play the operator and the agents. It needs
+Linux. This takes a card from Ready to live:
+
+```sh
+alias tryout='uv run python tests/tryout.py'
+tryout start one
+tryout t3rig one run                       # Stays running, with its page. Polls each second.
+tryout add one 1 --title "Say hello" --label workflow::build
+tryout wait one 1 implement                # Until that step is at work on card 1.
+tryout push one 1 --file hello.txt --text hello   # Commit, push and open the pull request.
+tryout t3rig one pause
+tryout end one 1 "Built it."               # The agent's reply. Adds the line T3RIG DONE.
+tryout wait one 1 "In review"              # The review doesn't start while t3rig is paused.
+tryout t3rig one resume
+tryout wait one 1 review
+tryout end one 1 "Looks right."
+tryout wait one 1 Approve
+tryout merge one 1
+tryout wait one 1 closed                   # Live: see live.txt in its folder.
+tryout show one                            # Cards, comments, threads and what was sent to them.
+tryout stop one                            # Stops all of it and removes its folder.
+```
+
+In a script, use a function instead of the alias: `tryout() { uv run python tests/tryout.py "$@"; }`.
+`tryout --help` lists the rest, and `tryout <command> --help` its options:
+
+- **Several at once:** give each its own name, such as the card's number and a word (`45-pause`).
+- **Any t3rig command** runs with `tryout t3rig <name> …`. `run --once` polls once. To see what a stop
+  halfway does, use `tryout halt <name>`, with `--hard` for a crash, and then `run` again.
+- **The agents' other replies:** `end --line "T3RIG CHANGES"` for findings, `--line "T3RIG BLOCKED"`, and
+  `--line ""` for questions. `--status failed` is a run that broke.
+- **The operator:** `comment`, also `--on pull`, `line` or `review`, and `move` to a column.
+- **What goes wrong outside t3rig:** `checks` sets how the pull request's checks ended, and `fail` lets the
+  next calls to `glab`, `gh` or `t3` fail, or only sending to or launching a thread.
+- **Its project** is in `app` in its folder, with a small `tasks.yaml` that has this repository's
+  workflows. Change that one, or start with another: `start --tasks <file>`. A card's worktree is there
+  too, for git by hand, such as `git merge origin/main` when its pull request is behind.
+- **Nothing waits for good:** each command gives up after a limit and says where things are. A forgotten
+  try-out stops itself after four hours; `stop` still removes its folder.
+- **It can't reach the real ones.** It refuses port 8765, t3rig's real state folder and a `tasks.yaml` for
+  anything but `example/app`, such as this repository's.
+- **`t3rig check` warns** that `origin` isn't `github.com/example/app`. That's right: it's a local folder.
+
+If something is missing, add it there rather than writing other stand-ins. An unknown call fails and says
+which one it is. `tests/test_tryout.py` takes a card through it, so a change to t3rig that needs more from the
+stand-ins fails that test.
+
 ## Building these docs
 
 The docs dependencies are in the `docs` dependency group, which `uv run` installs by default.

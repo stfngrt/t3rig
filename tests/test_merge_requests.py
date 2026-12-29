@@ -781,9 +781,13 @@ def stopped_by(rig, how, sent):
             serve(rig, 60, HOST, 0)
         finally:
             signal.signal(sent, before)
-    else:
-        with pytest.raises(KeyboardInterrupt):
-            poll(rig, 60)
+    else:  # Shells start background jobs with Ctrl-C ignored, and then it would never stop.
+        before = signal.signal(sent, signal.default_int_handler)
+        try:
+            with pytest.raises(KeyboardInterrupt):
+                poll(rig, 60)
+        finally:
+            signal.signal(sent, before)
 
 
 @pytest.mark.parametrize("how", ["page", "no page"])

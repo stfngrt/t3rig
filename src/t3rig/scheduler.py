@@ -1548,9 +1548,9 @@ class Scheduler:
                 return self.stop_live(card, run, f"the main folder {main} isn't ready: {problem}")
             state.setdefault("before", live.head(main))
             self.save()
-            if not live.update(main):
+            if problem := live.update(main, self.stopping):
                 return self.stop_live(
-                    card, run, f"the main folder {main} couldn't be fast-forwarded"
+                    card, run, f"the main folder {main} couldn't be brought up to date: {problem}"
                 )
             if self.stopping.is_set():
                 return False  # Nothing has run yet, so the next start updates again.

@@ -1,6 +1,7 @@
 """Finished work waits at its merge request, goes back to the builder on a no, and goes live after a
 merge. GitLab is a stand-in; git is real, with a local remote."""
 
+import os
 import signal
 import subprocess
 import time
@@ -728,6 +729,36 @@ def test_a_merged_card_in_two_columns_holds_others_back_only_once_it_started(rig
     rig.tick()
     assert went.exists() == (not failed) and rig.board.closed == ([] if failed else ["2"])
     assert rig.board.rows["1"] == wrong and "live" in rig.runs["1"]
+
+
+def test_a_connection_that_hangs_stops_going_live_and_not_the_poll(rig, monkeypatch):
+    """git waits for its `ssh`, which never connects."""
+    rig.project = replace(rig.project, parallel=2)
+    went = live_rig(rig)
+    build(rig)
+    merge(rig)
+    monkeypatch.setattr(live, "FETCH_SECONDS", 0.5)
+    pid = rig.main.parent / "ssh.pid"
+    git(rig.main, "config", "ssh.variant", "ssh")
+    git(rig.main, "config", "core.sshCommand", f"echo $$ > '{pid}'; sleep 20; true")
+    git(rig.main, "remote", "set-url", "origin", "ssh://git.invalid/app")
+    rig.board.rows["2"] = replace(rig.board.rows["1"], id="2", state="ready")
+    rig.board.notes["2"] = []
+    worktree(rig, "2")
+    began = time.monotonic()
+    rig.tick()
+    assert time.monotonic() - began < 15
+    assert rig.board.rows["1"].state == "blocked" and not went.exists()
+    assert "`git fetch` was stopped after 0.5 seconds" in rig.board.notes["1"][-1]
+    assert "going live didn't finish" in to_lead(rig)[-1]
+    assert "thread" in rig.runs["2"]  # The same poll went on with the next card.
+    with pytest.raises(ProcessLookupError):
+        os.kill(int(pid.read_text()), 0)  # What git started is stopped too.
+
+    git(rig.main, "remote", "set-url", "origin", str(rig.origin))
+    rig.board.rows["1"] = replace(rig.board.rows["1"], state="ready")
+    rig.tick()
+    assert went.exists() and rig.board.closed == ["1"]
 
 
 @pytest.mark.parametrize("change", ["file", "branch"])

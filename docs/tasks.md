@@ -398,6 +398,8 @@ Without `go_live`, the merge is the end.
 
 - **If the main folder has changes, or isn't on the default branch,** t3rig stops before touching it
   and says so on the card. It never overwrites or sets anything aside.
+- **If fetching takes longer than a minute,** t3rig stops it, so a connection that hangs can't hold up the
+  other cards. That's a failed go-live, as below.
 - **If going live fails,** the card goes to Needs answer, with the end of the command's output, and
   the lead is told. Nothing else goes live: later merged cards wait in Approve. Moving that card to
   Ready tries again with the newest version. Merging stays possible, because t3rig can't block

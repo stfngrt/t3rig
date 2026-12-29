@@ -66,10 +66,11 @@ tasks:
               instructions: Check the spec.}
   paper: {provider: claude-code, mode: auto, instructions: Write the paper.}
 """
-# `glab`, `gh` and `t3`. Plain sockets, because t3rig starts many of these and they load faster.
+# `glab`, `gh` and `t3`, and for `git` the remote's side of a fetch. Plain sockets, because t3rig
+# starts many of these and they load faster.
 PROGRAM = """\
 #!{python} -ISE
-import json, socket, sys
+import json, os, socket, sys, time
 body = {{"program": {name!r}, "args": sys.argv[1:]}}
 body["stdin"] = sys.stdin.read() if sys.argv[-1] == "-" else ""
 body = json.dumps(body).encode()
@@ -81,8 +82,16 @@ except (OSError, ValueError) as error:
     sys.exit(f"the try-out's stand-ins don't answer: {{error}}")
 if "error" in said:
     sys.exit(said["error"])
+if "hangs" in said:
+    time.sleep({life})
+if {name!r} == "git":
+    os.execvp("git-upload-pack", ["git-upload-pack", *sys.argv[1:]])
 print(json.dumps(said["result"]))
 """
+
+
+class Hangs(Exception):
+    """This call never gets an answer, as the tester asked."""
 
 
 class Refused(Exception):
@@ -123,6 +132,7 @@ class StandIns:
         self.threads: dict[str, dict[str, Any]] = {}
         self.messages: dict[str, list[dict[str, str]]] = {}
         self.failing: dict[str, int] = {}
+        self.hanging: dict[str, int] = {}
         self.last = 0
         self.thread("lead", title="The lead")
 
@@ -139,6 +149,11 @@ class StandIns:
 
     def program(self, program: str, args: list[str], stdin: str) -> Any:
         self.fail(program)
+        if self.hanging.get(program):
+            self.hanging[program] -= 1
+            raise Hangs
+        if program == "git":
+            return None
         if program == "t3":
             return self.t3(args, stdin)
         if args[0] != "api":
@@ -271,7 +286,8 @@ class StandIns:
         elif place:
             folder = str(self.folder / "worktrees" / place["branch"])
             if place["startFromOrigin"]:
-                git(self.app, "fetch", "-q", "origin")
+                # Without the stand-in for git: it would ask this server, which is busy here.
+                git(self.app, "fetch", "-q", "--upload-pack", "git-upload-pack", "origin")
             git(self.app, "worktree", "add", "-q", "-b", place["branch"], folder, place["baseRef"])
         model = asked.get("modelSelection", {})
         thread = self.thread(
@@ -422,7 +438,8 @@ class StandIns:
         run = thread["activeRunId"]
         text = f"{reply}\n{line}".strip()
         self.messages[thread["threadId"]].append({"role": "assistant", "text": text, "runId": run})
-        thread.update(status=status, activeRunId=None)
+        ended = datetime.now(UTC).isoformat()
+        thread.update(status=status, activeRunId=None, updatedAt=ended)
         return f"ended {thread['title']}"
 
     def end_checks(self, card: str, result: str) -> str:
@@ -451,6 +468,10 @@ class StandIns:
     def fail_next(self, what: str, times: int) -> str:
         self.failing[what] = times
         return f"the next {times} of {what} will fail"
+
+    def hang_next(self, what: str, times: int) -> str:
+        self.hanging[what] = times
+        return f"the next {times} of {what} will hang"
 
     def place(self, card: str) -> dict[str, Any]:
         found = self.card(card)
@@ -503,6 +524,8 @@ def answer(stand_ins: StandIns, path: str, body: dict[str, Any]) -> dict[str, An
         if path == "/program":
             return {"result": stand_ins.program(**body)}
         return {"result": getattr(stand_ins, body.pop("do"))(**body)}
+    except Hangs:
+        return {"hangs": True}
     except (Refused, TaskError) as error:
         return {"error": str(error)}
     except Exception as error:  # A mistake here, which mustn't leave anyone waiting.
@@ -563,7 +586,7 @@ def existing(name: str) -> Path:
 def environment(folder: Path) -> dict[str, str]:
     """For t3rig and all it starts: nothing in it leads to the real programs' accounts, to t3rig's
     real state or to the T3 thread this runs in."""
-    ours = ("T3", "XDG_", "GIT_", "GITLAB_", "GLAB_", "GH_", "GITHUB_")
+    ours = ("T3", "XDG_", "DBUS_", "GIT_", "GITLAB_", "GLAB_", "GH_", "GITHUB_")
     kept = {key: value for key, value in os.environ.items() if not key.startswith(ours)}
     return kept | {
         "PATH": f"{folder / 'bin'}:{os.environ['PATH']}",
@@ -685,9 +708,11 @@ def start(name: str, tasks: Path | None, port: int | None) -> str:
         if not until((folder / "stand-ins.port").exists, START_SECONDS):
             raise Refused(f"the stand-ins didn't start: {log_end(log)}")
         server = int((folder / "stand-ins.port").read_text())
-        for program in ("glab", "gh", "t3"):
-            path = bin_ / program
-            path.write_text(PROGRAM.format(python=sys.executable, name=program, port=server))
+        git(app, "config", "remote.origin.uploadpack", f"'{bin_ / 'upload-pack'}'")
+        for program in ("glab", "gh", "t3", "git"):
+            path = bin_ / ("upload-pack" if program == "git" else program)
+            fields = {"name": program, "port": server, "life": LIFE_SECONDS}
+            path.write_text(PROGRAM.format(python=sys.executable, **fields))
             path.chmod(0o755)
         signed_in = {"origin": f"http://127.0.0.1:{server}", "access_token": "none"}
         credentials = folder / "config" / "t3rig" / "credentials.json"
@@ -832,8 +857,11 @@ def parser() -> argparse.ArgumentParser:
     checks.add_argument("result", choices=("success", "failure", "running"))
     add("merge", "Merge a card's pull request.", "card")
     fail = add("fail", "Let the next calls fail.")
-    fail.add_argument("what", choices=("glab", "gh", "t3", "send", "launch"))
+    fail.add_argument("what", choices=("glab", "gh", "git", "t3", "send", "launch"))
     fail.add_argument("times", type=int, nargs="?", default=1)
+    hang = add("hang", "Let the next calls hang: they never answer.")
+    hang.add_argument("what", choices=("glab", "gh", "git", "t3"))
+    hang.add_argument("times", type=int, nargs="?", default=1)
     until_ = add("wait", "Wait until a card is in a column or `closed`, or a task works.", "card")
     until_.add_argument("what")
     until_.add_argument("--limit", type=float, default=30, help="seconds (default: 30)")
@@ -856,9 +884,8 @@ def carry_out(command: str, name: str, **args: Any) -> tuple[str, int]:
         return said or (folder / "command.log").read_text().strip(), code
     if command in ("halt", "wait"):
         return {"halt": halt, "wait": wait}[command](folder, **args), 0
-    return ask(
-        folder, {"checks": "end_checks", "fail": "fail_next"}.get(command, command), **args
-    ), 0
+    does = {"checks": "end_checks", "fail": "fail_next", "hang": "hang_next"}
+    return ask(folder, does.get(command, command), **args), 0
 
 
 def main(argv: list[str] | None = None) -> int:

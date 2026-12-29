@@ -4,6 +4,7 @@ command and real git, so that they can't fall behind the code unnoticed."""
 import os
 import re
 import shutil
+import subprocess
 import time
 import urllib.request
 from pathlib import Path
@@ -101,11 +102,33 @@ def test_it_cant_reach_the_real_ones(go, tmp_path, monkeypatch):
     assert "own folder" in go("t3rig", "one", "run", "--once", fails=True)
     shutil.copy(real, tasks)
     assert "example/app" in go("t3rig", "one", "run", "--once", fails=True)
+    monkeypatch.setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/run/user/1000/bus")
+    monkeypatch.setenv("XDG_RUNTIME_DIR", "/run/user/1000")
     home = tryout.environment(tmp_path / "one")
+    assert not {"DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR"} & home.keys()  # To systemd.
     assert all(
         home[key].startswith(str(tmp_path / "one"))
         for key in ("HOME", "PATH", "XDG_STATE_HOME", "XDG_CONFIG_HOME", "T3CODE_HOME")
     )
+
+
+@pytest.mark.parametrize("program", ["glab", "git"])
+def test_a_call_can_hang_or_fail(go, tmp_path, program):
+    go("start", "one")
+    folder = tmp_path / "one"
+    command = {"glab": ["glab", "api", "user"], "git": ["git", "fetch", "-q", "origin"]}[program]
+    env = tryout.environment(folder)
+
+    def call():
+        return subprocess.run(command, cwd=folder / "app", env=env, timeout=3).returncode
+
+    assert call() == 0
+    go("hang", "one", program)
+    with pytest.raises(subprocess.TimeoutExpired):
+        call()
+    assert call() == 0
+    go("fail", "one", program)
+    assert call() != 0
 
 
 def test_nothing_waits_for_good(go, tmp_path):

@@ -43,15 +43,16 @@ step
 
 check
   A task with `returns_to`: it can send the card back to an earlier step. Cards are in the review
-  state while a check runs. One in the workflow's `check_once` doesn't look again after its findings
-  are fixed.
+  state while a check runs. `reviews` in the workflow says how often each one may look at a card: with 0
+  none runs, with 1 its findings are fixed and not looked at again.
 
 spec
   A card's description once it's complete enough to build from without knowing anything else: intent,
   what to build, settled decisions, how each result is checked, and what isn't included.
 
 round
-  One pass through a workflow's checks. Sending work back starts the next round.
+  One pass through a workflow's steps, from the {term}`builder` on. Each time a {term}`check` sends work back, the
+  next round starts. "Review rounds" on the Settings page is `reviews`: how often each check may look.
 
 question round
   A turn of a `talks` step that ends with questions instead of an ending line. t3rig posts it on
@@ -71,7 +72,7 @@ worktree
 
 builder
   The step that builds a card's change: the one its workflow's last {term}`check` returns to, or the
-  first step if there's no check. A no at the merge request, or a merge request that can't be merged,
+  first step if there's no check, but never a check itself. A no at the merge request, or a merge request that can't be merged,
   sends the card back to it, in the same thread.
 
 merge request

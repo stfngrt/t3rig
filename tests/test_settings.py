@@ -7,7 +7,15 @@ from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
-from test_merge_requests import TASKS, build, merge, replace_scheduler, reply, rig  # noqa: F401
+from test_merge_requests import (  # noqa: F401
+    TASKS,
+    build,
+    merge,
+    push_fix,
+    replace_scheduler,
+    reply,
+    rig,
+)
 from test_pause import CHANGE
 from test_places import SPEC, at_work, note, ready, specs, states, to, worktree  # noqa: F401
 from test_rounds import reviewed
@@ -95,11 +103,14 @@ def test_a_steps_model_and_effort(rig, restarted):  # noqa: F811
 
 
 @both
-def test_the_review_rounds(rig, restarted):  # noqa: F811
-    change(rig, workflows__change__max_review_rounds=1)
+@pytest.mark.parametrize(("reviews", "state"), [(1, "approve"), (2, "review")])
+def test_the_review_rounds(rig, restarted, reviews, state):  # noqa: F811
+    change(rig, workflows__change__reviews=reviews)
     rig = restart(rig) if restarted else rig
     reviewed(rig)
-    assert states(rig) == {"1": "blocked"} and "Review limit" in rig.board.notes["1"][-1]
+    push_fix(rig)
+    reply(rig, "Fixed.\nT3RIG DONE")
+    assert states(rig) == {"1": state}
 
 
 @both
@@ -124,7 +135,7 @@ def test_how_often_the_lead_is_woken(led, restarted):  # noqa: F811
 
 
 def test_only_what_differs_is_kept_and_tasks_yaml_isnt_written(rig):  # noqa: F811
-    change(rig, max_parallel=3, workflows__change__max_review_rounds=2)
+    change(rig, max_parallel=3, workflows__change__reviews=2)
     assert read_changes(rig.path) == {"max_parallel": 3}
     rig.configured = replace(rig.configured, wake_lead=45)  # A later tasks.yaml.
     assert (rig.project.parallel, rig.project.wake_lead) == (3, 45)
@@ -133,6 +144,62 @@ def test_only_what_differs_is_kept_and_tasks_yaml_isnt_written(rig):  # noqa: F8
     change(rig, wake_lead_minutes=None)  # Never, though tasks.yaml has a time.
     assert rig.project.wake_lead is None
     assert (rig.main / "tasks.yaml").read_text() == TASKS
+
+
+# What an older t3rig saved.
+
+ROUNDS = "workflows.change.max_review_rounds"
+REVIEWS = "workflows.change.reviews"
+
+
+def flow_of(r, extra):
+    """tasks.yaml with these keys in `change`, and what an older t3rig saved for it: 3."""
+    path = r.main / "tasks.yaml"
+    path.write_text(TASKS.replace("review]}", f"review]{extra}}}"))
+    r.configured = load_project(path)
+    settings_file(r.path).parent.mkdir(parents=True, exist_ok=True)
+    settings_file(r.path).write_text(json.dumps({ROUNDS: 3, "max_parallel": 2}))
+    return r
+
+
+@pytest.mark.parametrize(
+    ("extra", "used"),
+    [
+        ("", 3),
+        (", max_review_rounds: 4", 3),
+        (", max_review_rounds: 4, check_once: [review]", 1),
+        (", reviews: 2", 2),
+        (", reviews: 0", 0),
+    ],
+)
+def test_a_saved_old_number_counts_only_where_it_did(rig, extra, used):  # noqa: F811
+    r = flow_of(rig, extra)
+    assert r.project.workflows["change"].reviews == used and r.project.parallel == 2
+    assert (f"Go back to tasks.yaml for {REVIEWS}" in page(r).get("/settings").text) == (used == 3)
+    change(r, max_parallel=3)
+    assert read_changes(r.path)[ROUNDS] == 3  # The version before may need it again.
+
+
+def test_a_new_number_replaces_the_old_one(rig):  # noqa: F811
+    r = flow_of(rig, "")
+    change(r, **{REVIEWS: 0})
+    assert read_changes(r.path) == {REVIEWS: 0, "max_parallel": 2}
+    for action in (
+        lambda: change(r, **{REVIEWS: 2}),
+        lambda: back(r, REVIEWS),
+    ):  # 2 is tasks.yaml's.
+        flow_of(r, "")
+        action()
+        assert read_changes(r.path) == {"max_parallel": 2}
+        assert r.project.workflows["change"].reviews == 2
+
+
+@pytest.mark.parametrize("value", [0, -1, "many", None, True])
+def test_a_damaged_old_number_isnt_used(rig, value):  # noqa: F811
+    r = flow_of(rig, "")
+    settings_file(r.path).write_text(json.dumps({ROUNDS: value}))
+    assert r.project.workflows["change"].reviews == 2
+    assert "not used: max_review_rounds" in page(r).get("/settings").text
 
 
 # What's refused.
@@ -146,8 +213,7 @@ def test_only_what_differs_is_kept_and_tasks_yaml_isnt_written(rig):  # noqa: F8
         ({"max_parallel": True}, "positive integer"),
         ({"max_parallel": None}, "positive integer"),
         ({"wake_lead_minutes": 1.5}, "positive integer"),
-        ({"workflows.change.max_review_rounds": -1}, "positive integer"),
-        ({"workflows.change.max_review_rounds": None}, "positive integer"),
+        *(({"workflows.change.reviews": n}, "0 or more") for n in (-1, 1.5, True, "1", None)),
         ({"tasks.implement.model": " "}, "non-empty string"),
         ({"tasks.implement.effort": "high"}, "effort needs a model"),
         ({"tasks.implement.model": "gpt-6", "max_parallel": 0}, "positive integer"),
@@ -161,7 +227,9 @@ def test_only_what_differs_is_kept_and_tasks_yaml_isnt_written(rig):  # noqa: F8
                 "tasks.gone.model",
                 "workflows.change.steps",
                 "workflows.change.check_once",
-                "workflows.gone.max_review_rounds",
+                "workflows.change.max_review_rounds",
+                "workflows.gone.reviews",
+                "workflows.plan.reviews",
                 "go_live",
                 "go_live.run",
                 "tracker.repo",
@@ -258,10 +326,10 @@ def test_what_doesnt_fit_is_left_out_and_the_rest_counts(runner):  # noqa: F811
         "tasks.implement.mode": "full-access",
         "tasks.review.effort": "high",  # Its model was removed from tasks.yaml since.
         "max_parallel": "many",
-        "workflows.feature.max_review_rounds": 5,
+        "workflows.feature.reviews": 5,
     }
     settings_file(runner.path).write_text(json.dumps(stored))
-    flow = replace(runner.configured.workflows["feature"], max_review_rounds=5)
+    flow = replace(runner.configured.workflows["feature"], reviews=5)
     flows = runner.configured.workflows | {"feature": flow}
     assert runner.project == replace(runner.configured, workflows=flows)
     runner.tick()
@@ -286,6 +354,14 @@ def test_the_page_shows_each_setting_and_what_was_changed(rig):  # noqa: F811
     assert 'value="&lt;b&gt;"' in shown and "In tasks.yaml: T3&#39;s default" in shown
     assert shown.count("Changed here.") == 2 and shown.count("data-back=") == 2
     assert 'name="tasks.review.effort"' in shown and "instructions" not in shown
+
+
+def test_the_page_shows_the_number_of_each_workflow_with_checks(rig):  # noqa: F811
+    shown = page(rig).get("/settings").text
+    field = shown.partition(f'name="{REVIEWS}"')[2].partition(">")[0]
+    assert 'value="2"' in field and 'min="0"' in field
+    assert "workflows.plan" not in shown and 'plan <span class="fact">No checks' in shown
+    assert "with 0 none runs" in shown
 
 
 def test_only_t3rigs_own_page_can_change_settings(rig):  # noqa: F811

@@ -66,7 +66,7 @@ the version is 0.x, a minor version can change behaviour.
   the same states. Its number, and the paper, now leave out cards in Approve that only have to wait, such as
   for running tests.
 - **A Settings page:** change how many cards are worked on at once, each step's model and effort, each
-  workflow's review rounds and how often the lead is woken, without a pull request or a restart. The
+  workflow's `reviews` and how often the lead is woken, without a pull request or a restart. The
   changes are kept on this computer and leave `tasks.yaml` as it is. The page shows what was changed, and
   goes back to `tasks.yaml` with a button. All other settings stay in `tasks.yaml` only.
 - **A model or effort that T3 doesn't know stops only its card,** in Needs answer with T3's reason. t3rig
@@ -125,10 +125,12 @@ the version is 0.x, a minor version can change behaviour.
   busy day the paper's records are shortened to fit, with every card and change still in them. For a
   step, older comments are shortened or left out, with their links. If the rest is still too long, or
   the answers to a question round are, the card goes to Needs answer and says what's too long.
-- **A check can run only once:** `check_once` in a workflow lists checks that don't look again after their
-  findings are fixed, or after a fix because the merge request can't be merged. The card and the lead's
-  message say so if something wasn't checked again. After a no, they run once more. This repository uses
-  it for `review` and `try-it`.
+- **One number says how often cards are reviewed:** `reviews` in a workflow, from 0 up, is how often each of its
+  checks may look at a card. With 0 no check runs, with 1 its findings are fixed and not looked at again, and from 2 up
+  it looks again after a fix. Change it on the Settings page or in `tasks.yaml`. Findings no longer stop a card with
+  "Review limit reached". Where you decide, t3rig says "Nobody reviewed this" or "Not checked again" if that's so: in the
+  card's comment, on its pages and to the lead. **`max_review_rounds` and `check_once` still work,** as `reviews: 1` if
+  every check is in `check_once`, and else as the value of `max_review_rounds`. This repository uses 1.
 - **The same builder does the fixes:** a card that goes back to a step goes on in that step's thread, with
   only what's new, changed instructions included. Checks always get a new thread. If the old one can't be used,
   a new one starts and the card says why.

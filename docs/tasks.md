@@ -127,9 +127,9 @@ who gave them, because the builder can't see what was said in T3. `workflow::bui
 challenge has checked the card or the lead has settled its questions already, and so does
 `workflow::small`, whose cards say exactly what to change.
 
-Each check runs only once here (`check_once`): **review** in `change`, `careful` and `build`, and
-**try-it** in `careful`. What it finds, the builder fixes, and the lead compares the fixes with the
-findings.
+Each check looks only once here ([`reviews: 1`](#reviews)), unless you change that on the Settings page:
+**review** in `change`, `careful` and `build`, **try-it** in `careful` and **challenge** in `spec`. What
+it finds is fixed, and the lead compares the fixes with the findings.
 
 `careful` ends with **try-it**, a second {term}`check`. It uses the result as you would, instead of
 reading the code, with a throwaway project and stand-ins for the board and T3, and sends problems
@@ -163,11 +163,11 @@ It sends nothing when a person moves a card. Each is sent once, also across a re
 can't be sent is tried at every poll until it arrives, unless the card has moved on, and of several
 about where a card is only the newest is sent. The last four are sent again if they stop and come
 back, and one that holds before a lead registers is sent then. A message about Needs answer says
-which it is: questions to answer, a spec to approve, the agent is blocked, the round limit was
-reached, it has more than one workflow label or an unknown one, the merge request is missing or
+which it is: questions to answer, a spec to approve, the agent is blocked, it has more than one workflow label or an unknown one, the merge request is missing or
 incomplete, a waiting merge request still can't be merged after a fix, going live didn't finish, a
 text for its agent is too long for T3, or something went wrong. One about Approve
-links to the merge request, and says if there are fixes that weren't [checked again](#check-once). The messages hold only t3rig's
+links to the merge request. One about Approve, a spec to approve or Done says if [nobody reviewed the work, or
+not after the last change](#reviews). The messages hold only t3rig's
 own words, with the card's reference and links: no text from a card, a comment, an agent or an
 error.
 
@@ -250,33 +250,57 @@ At the top level, `merge_requests: true` makes finished work wait at its merge r
 worktrees, and `code` if the tracker hosts none), and `go_live` takes `run`, the command that brings a merged change into use, and
 `check`, one that says whether it worked. `go_live` needs `merge_requests`. See below.
 
-A workflow has `steps`, and `max_review_rounds` (default 2): how many times its checks may find
-problems, all of them together. The last time, the card is blocked instead of sent back. Checks in
-[`check_once`](#check-once) don't count. With `then`, a finished card isn't Done: it waits for your
+A workflow has `steps`, and [`reviews`](#reviews): how often each of its checks may look at a card, 2 if
+it's left out. With `then`, a finished card isn't Done: it waits for your
 approval, labelled for the workflow named there.
 
 Some of these can be changed without a pull request or a restart, on the [Settings page](#settings).
 
-(check-once)=
-### Checks that run once
+(reviews)=
+### How often a card is reviewed
 
-By default, every check runs again after its findings are fixed. `check_once` lists those that don't:
+`reviews` in a workflow says how often each of its {term}`checks <check>` may look at a card:
 
 ```yaml
 workflows:
   careful:
     steps: [implement, review, try-it]
-    check_once: [review, try-it]
+    reviews: 1
 ```
 
-When such a check sends the card back, the builder fixes the findings, and the card goes on past every
-check in the list that has run: here to try-it after a review, and to the end after try-it. The same goes
-for a fix because the [merge request](#merge-requests) can't be merged. After your no there, each of them
-runs once again, since the work is new.
+| `reviews` | What happens |
+|---|---|
+| 0 | No check runs |
+| 1 | Each check looks once. Its findings are fixed and not looked at again |
+| 2 or more | Each check looks again after a fix, up to that many times in all. The findings of its last look are fixed and not looked at again. 2 is the default |
 
-If the builder changed something after such a check ran, the card's comment in Approve or Done names the
-check, and the message to the lead says so too. That stays until the check has run again. Tell your
-builder in its instructions to answer each finding in its report.
+- **Each check counts its own looks.** Once they're used up, the card goes past that check, to the next step.
+  So findings never stop a card.
+- **After your no** at the [merge request](#merge-requests), every count starts again, since the work is new.
+  If the merge request can't be merged, the counts start again only from 2 up. With 1, a check that has looked
+  doesn't look at that fix.
+- **A changed number counts from the next decision,** also for cards at work. A check that's already running
+  finishes, and its findings are fixed. One that's next but hasn't started is left out if the number no longer
+  allows it.
+- **With 0,** the steps that aren't checks still run, and the card still waits in Approve for you. A workflow that
+  has only checks can't have 0.
+- **A `task::` label for a check** runs that check once, whatever the number.
+
+**t3rig says when a review is missing,** wherever you decide:
+
+- **"Nobody reviewed this."** No check has looked at the card's work. You see that also in a workflow without
+  checks. A check of a spec doesn't count for what's built from it.
+- **"Not checked again"**, with the check's name: the builder changed something after that check last looked.
+  Compare the changes with its findings. Tell your builder in its instructions to answer each finding in its report.
+
+It's in the card's comment and the message to the {term}`lead` when the card reaches Approve, waits for a spec's
+approval, or reaches Done with changes. While you decide, it's also on the card's page, in "Needs you" and on the page
+"Merge requests". With `worktrees: false`, t3rig can't tell whether a card in Done has changes, so it always says it.
+t3rig writes nothing about it on the merge request itself.
+
+**Older files keep working.** `reviews` has replaced `max_review_rounds` and `check_once`, and can't be used together
+with them in one workflow. If every check is in `check_once`, that's `reviews: 1`. If only some or none are, it's the
+value of `max_review_rounds`, or 2 without one.
 
 (same-thread)=
 ### Back in the same thread
@@ -332,16 +356,16 @@ once, and the card stays in Approve.
 
 **A no goes back to the builder:** comment on the merge request and move the card from Approve to
 Ready, or say what should change on [the card's page](#card-pages). The {term}`builder` [goes on in its thread](#same-thread), without the steps before it and with a
-fresh set of rounds, and gets the merge request's comments made since it was last started, if their author [has
+fresh count of [reviews](#reviews), and gets the merge request's comments made since it was last started, if their author [has
 access](permissions.md#who-reaches-agents). On GitHub those are the conversation, inline comments and
 the texts of submitted reviews. It gets those at every
 start, also one that isn't your no, so none is lost. Its
 instructions say to update the same merge request and resolve the threads it dealt with. Then the
-checks run again, and the card is back in Approve.
+checks look again, unless `reviews` is 0, and the card is back in Approve.
 
 **Waiting merge requests are kept mergeable.** If the default branch moved on, there's a conflict or
 its pipeline failed, the card goes back to the builder with that reason, once, and comes back to
-Approve with a note on why. Checks in [`check_once`](#check-once) don't run again for that. A
+Approve with a note on why. With [`reviews`](#reviews) at 0 or 1, no check looks again for that. A
 pipeline that's still running is no reason. If the pipeline fails again
 after the builder was started for it, or the same reason holds for the same commit after a fix, the
 card goes to Needs answer instead. A passed pipeline starts that count again. Another reason in
@@ -561,7 +585,7 @@ The page "Settings" changes the settings that vary from day to day, and no other
 |---|---|
 | How many cards are worked on at once | `max_parallel` |
 | Each task's model and effort | `tasks.<task>.model`, `tasks.<task>.effort` |
-| Each workflow's review rounds | `workflows.<workflow>.max_review_rounds` |
+| How often each of a workflow's checks may look at a card, from 0 up | [`workflows.<workflow>.reviews`](#reviews) |
 | How often the lead is woken while cards are open | `wake_lead_minutes` |
 
 It also shows the [T3 sign-in](permissions.md): its {term}`access level`, until when it lasts and a button to
@@ -577,9 +601,13 @@ that a change to it leaves a trace in a pull request. t3rig refuses it here.
   [file](#on-this-machine) beside the state. Only what differs is kept, so a later change to `tasks.yaml`
   still counts for everything else.
 - **The page shows** which settings were changed here, with the value in `tasks.yaml` and a button to go
-  back to it. An empty field is a setting that's left out: T3's default, or never waking the lead.
+  back to it. An empty field is a setting that's left out: T3's default, or never waking the lead. A workflow
+  without checks has "No checks" instead of a field.
+- **A number saved here as `max_review_rounds`,** before there was `reviews`, still replaces that key's value. It has
+  no effect where the workflow in `tasks.yaml` has `reviews`, or every check is in `check_once`. Saving "Review rounds"
+  for the workflow drops it.
 - **The rules of `tasks.yaml` count here too:** `effort` needs a model, and more than one place needs
-  worktrees. A refused change says why and saves nothing. As in `tasks.yaml`, t3rig can't tell whether T3
+  worktrees, and a workflow with only checks can't have 0 reviews. A refused change says why and saves nothing. As in `tasks.yaml`, t3rig can't tell whether T3
   knows a model or effort. If T3 refuses it when a step starts, the card stops in Needs answer with T3's
   reason. Correct the setting, then move the card to Ready.
 - **A change that no longer fits** `tasks.yaml` isn't used, and the page says why. One for a task or

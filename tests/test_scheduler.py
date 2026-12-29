@@ -105,14 +105,16 @@ def test_feature_restart_review_and_fix(runner):
     assert not runner.runs and not t3.threads
 
 
-def test_review_cap(runner):
+def test_findings_never_stop_a_card(runner):
     for _ in range(2):
         runner.tick()
         reply(runner, "T3RIG DONE")
         runner.tick()
         reply(runner, "T3RIG CHANGES")
-    assert runner.board.rows["1"].state == "blocked"
-    assert "limit" in runner.board.notes["1"][-1]
+    assert runner.board.rows["1"].state == "running"
+    runner.tick()
+    reply(runner, "T3RIG DONE")
+    assert runner.board.rows["1"].state == "done"
 
 
 @pytest.mark.parametrize(
@@ -769,10 +771,10 @@ def test_this_repository_asks_before_building_and_skips_it_after_a_spec(monkeypa
     assert own.workflows["change"].steps == ("ready-check", "implement", "review")
     assert own.workflows["build"].steps == ("implement", "review")
     assert own.workflows["spec"].then == "build" and own.tasks["ready-check"].talks
-    assert own.default == "change" and own.workflows["careful"].max_review_rounds == 3
+    assert own.default == "change" and own.tasks["review"].returns_to == "implement"
     assert own.tasks["try-it"].returns_to == "implement"
-    once = {name: flow.check_once for name, flow in own.workflows.items() if flow.check_once}
-    assert once == {"change": ("review",), "careful": ("review", "try-it"), "build": ("review",)}
+    looks = {name: flow.reviews for name, flow in own.workflows.items() if own.has_checks(flow)}
+    assert looks == {"change": 1, "careful": 1, "build": 1, "spec": 1}
     # Where a card's place, and a no at its merge request, begin.
     assert own.place_from("workflow::small") == 0 and own.place_from("workflow::careful") == 1
     board = FakeBoard()

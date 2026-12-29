@@ -11,7 +11,7 @@
   {% if card.reason %}<details><summary>What it said</summary><div class="said">{{ card.reason|markdown(3) }}</div></details>{% endif %}
   {% if card.questions %}<div class="said questions">{{ card.questions|markdown(3) }}</div>
   {% elif card.talking %}<p class="fact"><a href="/cards/{{ card.id }}#questions">Read the questions and answer them on its page</a></p>{% endif %}
-  {% if editable and card.stop and (card.questions or card.stop.kind in ["stopped", "live"]) %}{{ answer(card, ready) }}{% endif %}
+  {% if card.stop and (card.questions or card.stop.kind in ["stopped", "live"]) %}{{ answer(card, ready) }}{% endif %}
 </li>
 {% endmacro %}
 {% if groups.holding %}

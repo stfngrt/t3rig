@@ -11,6 +11,8 @@ A project can let the agents open the merge requests too, on GitLab or GitHub, a
 the other one. They run its tests first, its
 pipeline checks again, and merging is your yes. Then t3rig runs the project's command to go live.
 
+You can use its pages from your phone too, once you've paired it.
+
 A daily paper tells you in one short read what happened, what's stuck and what needs you.
 
 ## Quick start

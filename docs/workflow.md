@@ -333,6 +333,8 @@ merged with `Closes #<n>` while the plan still waits for others, the plan card g
 
 ## 6. Where a person has to act
 
+t3rig's pages work on the computer it runs on and on [paired devices](tasks.md#paired-devices).
+
 "Lead" means the lead may do it in this repository, but never on a card's page: what's posted there
 counts as the operator's. Without a lead, all of it is the operator's.
 
@@ -351,5 +353,6 @@ counts as the operator's. Without a lead, all of it is the operator's.
 | Answer a card whose going live didn't finish | Operator; lead if the answer is already known | Terminal, then GitLab: move it to Ready to try again. The operator also on the card's page | Nothing else goes live. Merging still works |
 | Renew the T3 sign-in, every 30 days | Operator | The pages Needs you, from three days before it ends, and Settings: "Renew". Or terminal: `t3rig login --access <level>` | No step can start or finish, though a conversation can go on. The pages and t3rig's own output say so, and after 10 minutes of failed polls the lead is told |
 | Resume after a pause | Operator; the lead when told to | Any of t3rig's pages, or terminal: `t3rig resume` | Nothing new starts. Merges still go live |
+| Pair a phone or another computer, or remove it | Operator | Terminal: `t3rig pair`, then the code on the device. To remove it: the page Settings | The pages work only on the computer t3rig runs on |
 | Change an everyday setting | Operator; the lead when told to | The page Settings | It stays as it is |
 | Keep `t3rig run` running | Operator | Terminal | Nothing moves, the pages are down, and no message is sent |

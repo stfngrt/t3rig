@@ -113,6 +113,10 @@ paper
   front page, with a page for each story. It looks back, while the {term}`board` shows the present.
   t3rig keeps one for each day.
 
+paired device
+  A phone or another computer that may use t3rig's pages over the network, after someone entered a code from
+  `t3rig pair` on it once. _Avoid:_ user, account: whoever holds it can do everything the pages can.
+
 access level
   The most a task's `mode` may allow, set by `t3rig login`.
 :::

@@ -2,8 +2,8 @@
 {% set targets = ["", "ready", "blocked", "done"] %}
 {% for column in board.columns %}
 {# A card in two columns can only be put right in the tracker. #}
-{% set movable = editable and column.state != "conflict" %}
-<section class="column" aria-label="{{ column.name }}" data-state="{{ column.state }}"{% if editable and column.state in targets %} data-drop{% endif %}>
+{% set movable = column.state != "conflict" %}
+<section class="column" aria-label="{{ column.name }}" data-state="{{ column.state }}"{% if column.state in targets %} data-drop{% endif %}>
   <h2>{{ column.name }} <span class="count">{{ column.cards|length }}</span></h2>
   <div class="cards">
     {% for card in column.cards %}

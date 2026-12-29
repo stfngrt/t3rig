@@ -1,5 +1,5 @@
 <div data-written="{{ written }}">
   {% if writing %}<p>Writing today’s paper. It takes about a minute.</p>
   {% elif paper_error %}<p class="error">Today’s paper wasn’t written: {{ paper_error }}</p>{% endif %}
-  {% if editable and not writing %}<button type="button" data-write>{{ "Write it again" if has_today else "Write today’s paper" }}</button>{% endif %}
+  {% if not writing %}<button type="button" data-write>{{ "Write it again" if has_today else "Write today’s paper" }}</button>{% endif %}
 </div>

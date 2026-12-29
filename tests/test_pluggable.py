@@ -191,7 +191,7 @@ def paper(rig, memory):  # noqa: F811
     text = OFF.replace("tasks:\n", "tasks:\n  paper: {provider: codex, instructions: Write.}\n")
     rig = start(rig, "worktrees: false\n" + text)
     rig.day, rig.sha = written(rig, memory)
-    rig.client = TestClient(create_app(BoardServer(rig, 60)), base_url="http://localhost")
+    rig.client = TestClient(create_app(BoardServer(rig, 60)), base_url="http://127.0.0.1")
     return rig
 
 

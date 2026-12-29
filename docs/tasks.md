@@ -572,7 +572,7 @@ that a change to it leaves a trace in a pull request. t3rig refuses it here.
   workflow that's gone is ignored. If the file is damaged, t3rig goes on with `tasks.yaml`, and the page
   says so.
 
-Only this machine can change them, as with [the board](#the-pages).
+Below them are the [paired devices](#paired-devices), if t3rig has a network address.
 
 (pausing)=
 ## Pausing
@@ -636,10 +636,53 @@ paper's story. Nothing in such a text can act on the page. HTML is
 shown as text, only `http`, `https` and `mailto` links work, and an image is shown as a link to it, so opening a page
 contacts no other server.
 
-There's no login, so only this machine can change anything. `--host` serves the pages on another
-address of this machine, where anyone who can reach it can read them, with the cards' descriptions and
-comments, and nobody can answer, change the board or the settings, renew the T3 sign-in, pause or resume. `--no-page` leaves them
-out.
+On the computer t3rig runs on, the pages need no login. No other device can reach that address. To use
+them from a phone or another computer, [pair it](#paired-devices). `--no-page` leaves the pages out.
+
+(paired-devices)=
+### On your phone or another computer
+
+A {term}`paired device` on the same network can do everything the pages can do here. First give t3rig
+this computer's address on the network, here `192.0.2.10`:
+
+```sh
+t3rig run --host 192.0.2.10
+```
+
+It then serves the pages there too, on the same port, and still at `127.0.0.1`. A name that the other device
+can find works as well, such as `rig.local`: then use only that name, not the number. If the computer has a
+firewall, it must let the port through. Then, for each device:
+
+1. Run `t3rig pair` on this computer, in the project's folder. It shows the address and a code.
+2. Open the address on the device and enter the code. It opens the page you asked for, and you can bookmark it.
+
+- **A code** works once and for 10 minutes. After 5 wrong tries, by all devices together, it ends. A new
+  `t3rig pair` replaces it.
+- **Without pairing** the network address shows only the field for the code, whatever page is asked for.
+- **"Settings" lists the paired devices,** with when each was paired and last used, and a button that removes it.
+  That works at once: pages it has open ask for a code again.
+- **A pairing lasts** until you remove it or haven't used it for 90 days, also across restarts and updates. Each
+  project's t3rig has its own.
+- **If the address isn't there yet,** such as before the network is up, or its port is taken, t3rig says so once
+  and keeps trying. Cards go on meanwhile, and so do the pages on this computer.
+- **On a phone,** move a card with its "Move to" list instead of dragging it.
+- **`0.0.0.0` is refused:** give one address. `localhost` is the same as no `--host`, and `::1` needs no pairing,
+  since only this computer reaches it.
+
+It's plain HTTP, for a network you trust: see [what it doesn't protect against](permissions.md#network-address).
+
+**If t3rig runs as a systemd user service,** add the option there. `systemctl --user cat t3rig` shows its
+`ExecStart`. Run `systemctl --user edit t3rig` and repeat that line with `--host` at the end, after an empty
+one that clears the old:
+
+```ini
+[Service]
+ExecStart=
+ExecStart=/home/you/.local/bin/t3rig run --host 192.0.2.10
+```
+
+Then run `systemctl --user restart t3rig`. The service doesn't have to wait for the network.
+`journalctl --user -u t3rig` says when the address is served.
 
 (card-pages)=
 ### A card's page
@@ -682,6 +725,8 @@ as a comment, as you wrote it, and moves the card to Ready:
 - `steps` has a row per finished step: card, task, round, times, result, reply and thread link. A
   thread that its card came back to has a row for each time.
 - `papers` has a row per day, with the [paper](#the-daily-paper) as JSON.
+- `devices` has a row per [paired device](#paired-devices): its name, when it was paired and last used, and a
+  hash of its token. `pairing` has the hash of the newest code. Neither can be read back from its hash.
 
 Before the database, these were in a `.history.jsonl` and a `.papers` folder. Each start of `t3rig run`
 or `t3rig paper` adds what the database is missing from them, and never changes or deletes them. So an
@@ -693,7 +738,8 @@ If the running-work file is lost, cards in progress are left alone until you che
 move them back to Ready. Each poll that handles its cards without an error writes its time to a `.poll.json`, and the
 update helper writes its decision to an `.update.json`. A `.pause.json` is there while t3rig is
 [paused](#pausing). One that can't be read counts as paused, so damage never starts work, and resuming
-removes it. A `.settings.json` has what was changed on the [Settings page](#settings).
+removes it. A `.settings.json` has what was changed on the [Settings page](#settings). A `.page.json` has the network
+address, for `t3rig pair`.
 t3rig ignores what it doesn't know in its JSON files, so an older version can read what a newer one wrote. New kinds of run must keep that
 true, or t3rig can't go back after a failed update.
 

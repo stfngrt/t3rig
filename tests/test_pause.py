@@ -507,18 +507,14 @@ def test_pausing_from_the_page_doesnt_wait_for_a_poll(runner):  # noqa: F811
     assert "Paused" not in client.get("/board").text
 
 
-def test_only_the_page_on_this_machine_can_pause(runner):  # noqa: F811
+def test_only_t3rigs_own_page_can_pause(runner):  # noqa: F811
     here = TestClient(create_app(BoardServer(runner, 30)), base_url="http://127.0.0.1")
-    app = create_app(BoardServer(runner, 30), "10.0.0.2")
-    away = TestClient(app, base_url="http://10.0.0.2", headers=CHANGE)
     assert "/api/pause" in here.get("/board").text and "/api/pause" not in here.get("/needs").text
-    assert here.post("/api/pause").status_code == away.post("/api/pause").status_code == 403
+    assert here.post("/api/pause").status_code == 403
     assert not read_pause(runner.path)
     hold(runner)
-    assert here.post("/api/resume").status_code == away.post("/api/resume").status_code == 403
-    page = away.get("/board").text
-    assert read_pause(runner.path) and "Paused" in page
-    assert "/api/pause" not in page and "/api/resume" not in page
+    assert here.post("/api/resume").status_code == 403
+    assert read_pause(runner.path) and "Paused" in here.get("/board").text
 
 
 def test_the_commands(monkeypatch, tmp_path, capsys):

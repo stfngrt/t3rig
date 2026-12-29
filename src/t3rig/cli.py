@@ -11,15 +11,17 @@ from shutil import which
 
 from t3rig import __version__
 from t3rig.boards import TrackerError
+from t3rig.devices import new_code
+from t3rig.guard import HOST
 from t3rig.mcp import ACCESS_LEVELS, login
 from t3rig.merges import look_up
-from t3rig.page import HOST, serve
+from t3rig.page import page_file, serve
 from t3rig.paper import gather, publish
 from t3rig.pause import pause, read_pause, resume, when
 from t3rig.project import Project, load_project
 from t3rig.scheduler import Scheduler, code_host, lead_file, poll, preview, state_file
 from t3rig.services import CODE_HOSTS, TRACKERS
-from t3rig.state import import_files, load_state, save_state, single_runner
+from t3rig.state import import_files, load_state, running, save_state, single_runner
 from t3rig.t3 import T3Error
 from t3rig.threads import T3Code, TaskError
 from t3rig.worktrees import origin
@@ -37,6 +39,7 @@ def build_parser() -> argparse.ArgumentParser:
         ("paper", "Write today's paper on the last 24 hours. Changes nothing on the board."),
         ("pause", "Start nothing new, also after a restart. Agents that work finish their step."),
         ("resume", "Go on after a pause, from the same point."),
+        ("pair", "Show a code that lets another device on the network use t3rig's pages."),
         ("run", "Work Ready cards until Ctrl-C, with a live page of the board."),
     ):
         command = commands.add_parser(name, help=text, description=text)
@@ -55,8 +58,8 @@ def build_parser() -> argparse.ArgumentParser:
     command.add_argument(
         "--host",
         default=HOST,
-        help="address to serve the page on; anyone who can reach it can read the page "
-        "(default: 127.0.0.1)",
+        help="address of this computer to serve the page on too, for devices paired with "
+        "`t3rig pair` (default: only 127.0.0.1)",
     )
     command.add_argument("--port", type=int, default=8765, help="the page's port (default: 8765)")
     text = "Sign in to T3. Tasks can't run above this access level."
@@ -121,6 +124,22 @@ def _pause(project: Project) -> None:
         print(f"{repo} is already paused: its pause file can't be read. `t3rig resume` clears it.")
 
 
+def _pair(project: Project) -> None:
+    path = state_file(project)
+    process, about = running(path), load_state(page_file(path))
+    if process is None:
+        raise TaskError("t3rig isn't running for this project; start it with `t3rig run --host`")
+    if about.get("pid") != process:
+        raise TaskError(
+            "t3rig runs without a network address, so no other device can reach it; start it with "
+            "`t3rig run --host` and this computer's address, such as 192.0.2.10"
+        )
+    print(f"On the device, open {about['address']} and enter this code:\n\n  {new_code(path)}\n")
+    print("It works once, for 10 minutes. An older code has ended.")
+    if not about["there"]:
+        print("That address isn't there yet. t3rig keeps trying, and its output says when it is.")
+
+
 def _run(args: argparse.Namespace) -> None:
     if args.command == "login":
         _login(args.access)
@@ -150,6 +169,8 @@ def _run(args: argparse.Namespace) -> None:
             print(f"Resumed {project.tracker.repo}. Work goes on at t3rig's next poll.")
         else:
             print(f"{project.tracker.repo} isn't paused.")
+    elif args.command == "pair":
+        _pair(project)
     elif args.command == "paper":
         t3, path = T3Code(), state_file(project)
         import_files(path)

@@ -30,7 +30,7 @@ Each part prints its own result, in any order, so look for three that passed: `w
 one failed.
 
 **The browser tests** in `tests/test_browser.py` check the pages' own scripts in a real browser, on
-[try-outs](#trying-t3rig-out). They take over half a minute, so a plain `pytest` leaves them out.
+[try-outs](#trying-t3rig-out). They take about a minute, so a plain `pytest` leaves them out.
 Install the browser once, and again after an update of `playwright` in `uv.lock`:
 
 ```sh
@@ -38,7 +38,7 @@ uv run playwright install --only-shell chromium   # Into ~/.cache/ms-playwright.
 uv run pytest -m browser
 ```
 
-Without the browser they're skipped, and the result says so: "6 skipped" isn't a pass. On GitHub, `test` installs it,
+Without the browser they're skipped, and the result says so: "9 skipped" isn't a pass. On GitHub, `test` installs it,
 and fails without it. If the browser itself doesn't start, it may miss system libraries:
 `uv run playwright install-deps chromium` installs them, with `sudo`.
 
@@ -92,6 +92,8 @@ In a script, use a function instead of the alias: `tryout() { uv run python test
   calls to `glab`, `gh` or `t3` never answer, until t3rig gives up after a minute. With `git`, both are
   about the next `git fetch` in `app`, such as t3rig's when it goes live. T3 refuses a model whose
   name doesn't start with `claude-` or `gpt-`.
+- **Paired devices:** `tryout t3rig one run --host 127.0.0.2` treats that address of this computer as the network
+  address, which needs pairing. `tryout t3rig one pair` shows a code.
 - **The T3 sign-in:** a try-out starts with one for 30 days at `auto`. `sign-in one 48` replaces it with one
   that ends in 48 hours, `sign-in one -1` with one that has ended, and `--access` sets its level. Renew it on
   the page or with `tryout t3rig one login --access auto`. `fail one renewal` lets the next renewal fail. The

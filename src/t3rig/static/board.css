@@ -60,4 +60,5 @@ main { display: flex; flex-direction: column; min-height: 0; padding: 18px 0 0; 
   .column { scroll-snap-align: start; }
   .controls { font-size: .875rem; }
   .controls select, .controls button { min-height: 36px; }
+  .controls select { font-size: 1rem; }
 }

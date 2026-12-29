@@ -329,19 +329,10 @@ def test_the_text_counts_as_the_persons(asked):
     assert asked.notes()[-1] == "Green ok"
 
 
-def test_only_the_page_on_this_machine_answers(asked):
+def test_only_t3rigs_own_page_answers(asked):
     key = asked.card()["stop"]["key"]
     del asked.http.headers["X-T3rig"]
     assert asked.send("Green", key=key).status_code == 403
-    asked.http.headers["X-T3rig"] = "1"
-    elsewhere = TestClient(
-        create_app(asked.server, "192.168.5.10"), base_url="http://192.168.5.10", headers=HEADERS
-    )
-    body = {"key": key, "text": "Green"}
-    assert elsewhere.post("/api/cards/1/answer", json=body).status_code == 403
-    for path in ("/cards/1", "/needs"):
-        page = elsewhere.get(path).text
-        assert "Blue?" in page and "<textarea" not in page and "<button" not in page
     assert asked.state() == "blocked" and "Green" not in asked.notes()
 
 
@@ -437,8 +428,6 @@ def test_a_card_in_approve_points_to_the_button_only_where_it_is(rig, comments):
     assert below in page and by_hand not in page and "Send back with changes" in page
     for path in ("/needs", "/board", "/merge-requests"):  # No such button there.
         assert by_hand in pages.get(path) and below not in pages.get(path)
-    pages.server.editable = False
-    assert by_hand in pages.get() and below not in pages.get()
 
 
 def test_a_card_whose_merge_request_was_closed_points_to_the_button(rig):  # noqa: F811

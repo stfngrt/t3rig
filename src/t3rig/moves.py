@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from dataclasses import replace
 from typing import TYPE_CHECKING, Annotated
 
-from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi import APIRouter, Body, HTTPException
 from fastapi.responses import HTMLResponse, PlainTextResponse
 
 from t3rig.boards import Card, TrackerError, by_person, card_ref
@@ -58,8 +58,8 @@ def failure(name: str | None, then: str, error: Exception) -> HTTPException:
     return HTTPException(502, f"{what}. {then} The error: {error}")
 
 
-def moves(server: "BoardServer", guard: Callable[..., None]) -> APIRouter:
-    router = APIRouter(dependencies=[Depends(guard)], default_response_class=HTMLResponse)
+def moves(server: "BoardServer") -> APIRouter:
+    router = APIRouter(default_response_class=HTMLResponse)
     scheduler = server.scheduler
 
     @contextmanager

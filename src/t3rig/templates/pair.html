@@ -1,0 +1,25 @@
+{# Shown without pairing, so it says nothing about the project. It can't extend base.html. #}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Pair this device · t3rig</title>
+  <link rel="stylesheet" href="/static/page.css">
+  <script src="/static/pair.js" defer></script>
+</head>
+<body>
+  <main class="pair">
+    <h1>Pair this device</h1>
+    <p>On the computer t3rig runs on, run <code>t3rig pair</code> in a terminal. Then enter the code it shows.</p>
+    <!-- The field has no name, so without the script the code doesn't end up in an address. -->
+    <form method="post" data-pair autocomplete="off">
+      <label for="code">Code</label>
+      <input id="code" required autofocus autocapitalize="characters" autocorrect="off" spellcheck="false">
+      <button>Pair</button>
+      <output class="error" role="status"></output>
+    </form>
+  </main>
+</body>
+</html>

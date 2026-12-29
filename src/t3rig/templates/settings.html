@@ -8,19 +8,18 @@
 {% set setting = settings[name] %}
 <div class="setting{% if setting.changed %} changed{% endif %}">
   <label>{{ label }}
-    {% if not editable %}<b>{{ shown(setting.value, unset) }}</b>
-    {% elif list %}<input name="{{ name }}" value="{{ shown(setting.value, '') }}" placeholder="{{ unset }}" list="{{ list }}" spellcheck="false">
+    {% if list %}<input name="{{ name }}" value="{{ shown(setting.value, '') }}" placeholder="{{ unset }}" list="{{ list }}" spellcheck="false">
     {% else %}<input name="{{ name }}" value="{{ shown(setting.value, '') }}" placeholder="{{ unset }}" type="number" min="1" step="1"{% if not unset %} required{% endif %}>{% endif %}
   </label>
   {% if setting.changed %}
   <p>{{ "Changed here, but not used: " ~ setting.problem ~ "." if setting.problem else "Changed here." }} In tasks.yaml: {{ shown(setting.original, unset) }}
-    {%- if editable %} <button type="button" data-back="{{ name }}" aria-label="Go back to tasks.yaml for {{ name }}">Go back to it</button>{% endif %}</p>
+     <button type="button" data-back="{{ name }}" aria-label="Go back to tasks.yaml for {{ name }}">Go back to it</button></p>
   {% endif %}
 </div>
 {% endmacro %}
 
 {% macro save() %}
-{% if editable %}<div class="save"><button>Save</button> <output aria-live="polite"></output></div>{% endif %}
+<div class="save"><button>Save</button> <output aria-live="polite"></output></div>
 {% endmacro %}
 
 {% block main %}
@@ -28,7 +27,7 @@
   <h1>Settings</h1>
   <p class="summary">Changes here are kept on this computer and leave tasks.yaml as it is. They count from the next decision or the next step that starts. Agents at work finish as they are.</p>
 </header>
-{% if problem %}<p class="error">{{ problem }}{% if editable %} The next change you save here replaces it.{% endif %}</p>{% endif %}
+{% if problem %}<p class="error">{{ problem }} The next change you save here replaces it.</p>{% endif %}
 {% for name, values in suggested.items() %}
 <datalist id="{{ name }}">{% for value in values %}<option value="{{ value }}"></option>{% endfor %}</datalist>
 {% endfor %}
@@ -40,7 +39,7 @@
     <div class="setting"><label>Access level <b>{{ sign_in.access }}</b></label></div>
     <div class="setting"><label>{{ "Ended" if sign_in.ended else "Lasts until" }} <b>{{ sign_in.ends|when }}</b></label></div>
     {% endif %}
-    <div class="save">{{ renewal(sign_in, editable) }} <output role="status" data-renewed></output></div>
+    <div class="save">{{ renewal(sign_in) }} <output role="status" data-renewed></output></div>
   </section>
   <form data-settings autocomplete="off">
     <h2>Cards</h2>
@@ -61,5 +60,20 @@
     {{ save() }}
   </form>
   {% endfor %}
+  {% if network or devices %}
+  <section class="devices">
+    <h2>Paired devices</h2>
+    <p class="fact">To add one, run <code>t3rig pair</code> in a terminal on the computer t3rig runs on.</p>
+    <ul>
+      {% for device in devices %}
+      <li><b>{{ device.name }}</b> <button type="button" data-remove="{{ device.id }}" aria-label="Remove {{ device.name }}">Remove</button>
+        <span class="fact">Paired {{ device.paired|when }}, last used {{ device.used|ago }}</span></li>
+      {% else %}
+      <li class="fact">None yet.</li>
+      {% endfor %}
+    </ul>
+    <output class="error" role="status"></output>
+  </section>
+  {% endif %}
 </div>
 {% endblock %}

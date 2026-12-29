@@ -76,11 +76,11 @@ def lasting(credential, seconds, **fields):
 
 
 class Pages:
-    def __init__(self, scheduler, host="127.0.0.1", headers=None):
+    def __init__(self, scheduler, headers=None):
         self.server = BoardServer(scheduler, 30)
         headers = {"X-T3rig": "1"} if headers is None else headers
-        app = create_app(self.server, host)
-        self.http = TestClient(app, base_url=f"http://{host}", headers=headers)
+        app = create_app(self.server)
+        self.http = TestClient(app, base_url="http://127.0.0.1", headers=headers)
 
     def get(self, path="/needs"):
         return self.http.get(path).text.partition("<main>")[2]
@@ -326,16 +326,12 @@ def test_t3_is_gone_or_the_credential_cant_be_saved(pages, credential, t3, monke
     assert credential.read_bytes() == before
 
 
-def test_only_the_page_on_this_machine_can_renew(runner, credential, t3):  # noqa: F811
+def test_only_t3rigs_own_page_can_renew(runner, credential, t3):  # noqa: F811
     lasting(credential, DAY)
     before = credential.read_bytes()
-    away = Pages(runner, host="10.0.0.2")
-    for refused in (away, Pages(runner, headers={}), Pages(runner, headers={"X-T3rig": "0"})):
+    for refused in (Pages(runner, headers={}), Pages(runner, headers={"X-T3rig": "0"})):
         assert refused.renew().status_code == 403
     assert credential.read_bytes() == before and t3.asked == []
-    for path in ("/needs", "/settings"):
-        shown = away.get(path)
-        assert "t3rig login --access auto" in shown and "<button" not in shown
 
 
 # What's running uses the new one.

@@ -48,12 +48,10 @@
   {% endif %}
   <section class="options">
     <div sse-swap="writing">{{ writing|safe }}</div>
-    {% if editable %}
     <form data-schedule>
       <label><input type="checkbox" name="on"{% if every %} checked{% endif %}> Write it every day at</label>
       <input type="time" name="at" value="{{ every or '07:00' }}" required aria-label="Time">
       <output></output>
     </form>
-    {% elif every %}<p>Written every day at {{ every }}</p>{% endif %}
   </section>
 </aside>

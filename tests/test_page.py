@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 from test_scheduler import reply, runner, speccing  # noqa: F401
 
-from t3rig.page import FRAGMENTS, BoardServer, create_app, listen
+from t3rig.page import FRAGMENTS, BoardServer, create_app, listen, network_host
 from t3rig.snapshot import snapshot, summary
 from t3rig.state import single_runner
 from t3rig.threads import TaskError
@@ -123,10 +123,20 @@ def test_stream_sends_what_changed(runner):  # noqa: F811
 
 
 def test_the_address_is_checked_before_any_work():
-    with pytest.raises(TaskError, match="one address"):
-        listen("0.0.0.0", 0)
-    with listen("127.0.0.1", 0) as taken, pytest.raises(TaskError, match="try --port"):
-        listen("127.0.0.1", taken.getsockname()[1])
+    for wildcard in ("0.0.0.0", "0", "0x0", "::", "::ffff:0.0.0.0", ""):
+        with pytest.raises(TaskError, match="one address"):
+            network_host(wildcard)
+    with listen(0) as taken, pytest.raises(TaskError, match="try --port"):
+        listen(taken.getsockname()[1])
+
+
+def test_the_network_address_is_as_a_browser_writes_it():
+    for same in ("127.0.0.1", "127.1", "localhost", "LocalHost"):
+        assert network_host(same) is None
+    assert network_host("192.0.2.10") == "192.0.2.10"
+    assert network_host("2001:DB8:0::1") == "2001:db8::1"
+    assert network_host("::1") == "::1"
+    assert network_host("Rig.local") == "rig.local"
 
 
 def test_one_runner_per_project(tmp_path):

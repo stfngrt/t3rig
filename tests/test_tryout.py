@@ -300,8 +300,9 @@ def test_the_lead_answers_and_passes_on_with_the_commands(go):
     )
     assert "--choice" in typed("", "pass-on", "1", "2", fails=True)
     typed("It has names.", "pass-on", "1", "2", "--choice", "No: only you", "--choice", "Yes: all")
+    assert tryout.until(lambda: "It has names." in read(f"{page}needs"), 10)
     needs = read(f"{page}needs")
-    assert "May anyone see it?" in needs and "It has names." in needs and "only you" in needs
+    assert "May anyone see it?" in needs and "only you" in needs
     said = ["--because", "in T3, today", "--said", "no, never"]
     go("t3rig", "one", "answer", "1", "2", "--accept", *said)
     go("wait", "one", "1", "In progress")
@@ -319,10 +320,13 @@ def test_a_card_waits_for_another_without_a_question(go):
     go("end", "one", "1", "It comes after that one.", "--line", "T3RIG WAIT #2")
     go("label", "one", "2", "Ready")
     go("wait", "one", "2", "implement")
-    assert "Paint it" not in read(f"{page}needs") and "Waiting for #2" in read(f"{page}board")
+    # The pages follow a moment after the step has started.
+    assert tryout.until(lambda: "Waiting for #2" in read(f"{page}board"), 10)
+    assert "Paint it" not in read(f"{page}needs")
     go("push", "one", "2", "--file", "hello.txt", "--text", "hello")
     go("end", "one", "2", "Built it.")
     go("wait", "one", "2", "Approve")
+    assert tryout.until(lambda: "First things" in read(f"{page}needs"), 10)
     assert "Paint it" not in read(f"{page}needs")
     go("merge", "one", "2")
     go("wait", "one", "2", "closed")

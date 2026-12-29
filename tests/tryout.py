@@ -490,6 +490,12 @@ class StandIns:
         found["labels"] = labels if column == "none" else [column, *labels]
         return self.where(card)
 
+    def label(self, card: str, label: str, remove: bool) -> str:
+        found = self.card(card)
+        kept = [x for x in found["labels"] if x != label]
+        found["labels"] = kept if remove else [*kept, label]
+        return f"card {card} has the labels {', '.join(found['labels']) or 'none'}"
+
     def comment(self, card: str, text: str, on: str) -> str:
         found = self.card(card)
         if on == "card":
@@ -983,6 +989,8 @@ def parser() -> argparse.ArgumentParser:
     card.add_argument("--label", action="append", default=[], help="such as workflow::build")
     card.add_argument("--column", help="default: Ready's")
     add("move", "Move a card to a column, or to none.", "card", "column")
+    label = add("label", "Add a label, such as a second column's.", "card", "label")
+    label.add_argument("--remove", action="store_true", help="take it off instead")
     said = add("comment", "Comment as the operator. Sign with a 🤖 line to be an agent.", "card")
     said.add_argument("text")
     said.add_argument("--on", choices=("card", "pull", "line", "review"), default="card")

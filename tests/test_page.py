@@ -1,4 +1,5 @@
 import asyncio
+import time
 from dataclasses import replace
 
 import pytest
@@ -80,6 +81,18 @@ def test_a_failing_poll_is_shown_and_cleared(runner):  # noqa: F811
     runner.board.cards = cards
     server.step()
     assert "odd reply" not in server.fragment("summary")
+
+
+def test_the_activity_is_in_the_computers_time_zone(runner, monkeypatch):  # noqa: F811
+    server = BoardServer(runner, 30)
+    server.events.append({"time": "2026-12-29T23:16:05+00:00", "text": "Late"})
+    try:
+        with monkeypatch.context() as patch:
+            patch.setenv("TZ", "Asia/Kolkata")
+            time.tzset()
+            assert ">04:46:05</time> Late" in server.fragment("log")
+    finally:
+        time.tzset()
 
 
 def test_stream_sends_what_changed(runner):  # noqa: F811

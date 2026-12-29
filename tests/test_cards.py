@@ -19,6 +19,7 @@ from t3rig.project import GoLive
 from t3rig.scheduler import HANDOVER, ORIGINAL, QUESTIONS, unmarked
 from t3rig.services.gitlab import without_quick_actions
 from t3rig.snapshot import in_order
+from t3rig.t3 import T3Error
 
 HEADERS = {"X-T3rig": "1"}
 
@@ -222,6 +223,45 @@ def test_a_failed_move_doesnt_post_twice(asked):
     assert asked.notes().count("Green") == 1 and asked.state() == "ready"
 
 
+def test_a_tracker_that_cant_be_reached_is_said_in_plain_words(asked, monkeypatch):
+    def broken(*args):
+        raise TrackerError("`glab api` exited 1: offline")
+
+    def said(**answer):
+        response = asked.send(**answer)
+        assert response.status_code == 502
+        plain, _, error = response.json()["detail"].partition(" The error: ")
+        assert plain.startswith("GitLab can't be reached, or it refused. ")
+        assert error == "`glab api` exited 1: offline"
+        return plain
+
+    for method in ("cards", "comments"):  # Both before anything is posted.
+        with monkeypatch.context() as patch:
+            patch.setattr(asked.rig.board, method, broken)
+            plain = said(text="Green")
+            assert "nothing was posted now" in plain and "still in the box" in plain
+            assert "text" not in said(accept=True)  # The box is empty.
+    with monkeypatch.context() as patch:
+        patch.setattr(asked.rig.board, "comment", broken)
+        plain = said(text="Green")
+        assert "This may not have been posted" in plain and "still in the box" in plain
+        assert "nothing was posted" not in plain.lower()
+    assert "Green" not in asked.notes() and asked.state() == "blocked"
+    with monkeypatch.context() as patch:
+        patch.setattr(asked.rig.board, "move", broken)
+        plain = said(text="Green")
+        assert "Your comment is on #1" in plain and "still in the box" in plain
+        assert "nothing was posted" not in plain.lower()
+
+
+def test_t3_that_cant_be_reached_is_named(asked, monkeypatch):
+    def broken(*args):
+        raise T3Error("`thread show` exited 1: offline")
+
+    monkeypatch.setattr(asked.rig, "still_asks", broken)
+    refused(asked.send("Green"), 502, "T3 can't be reached", "nothing was posted now", "in the box")
+
+
 def test_a_comment_that_arrived_after_all_isnt_posted_again(asked, monkeypatch):
     board, text = asked.rig.board, "Done:\n/close\n/label ~Ready  \nThat's all"
     post = board.comment
@@ -349,6 +389,26 @@ def test_a_card_in_approve_is_sent_back_with_changes(rig):  # noqa: F811
     rig.tick()
     tid, text = [x for x in rig.t3.sent if x[0] != "lead"][-1]
     assert "Make it green" in text and rig.board.rows["1"].state == "running"
+
+
+@pytest.mark.parametrize("comments", [False, True])
+def test_a_card_in_approve_points_to_the_button_only_where_it_is(rig, comments):  # noqa: F811
+    build(rig)
+    rig.board.requests["issue-1"] = replace(
+        rig.board.requests["issue-1"],
+        **{"branch": "issue-1", "opened": "2026-12-01T10:00:00Z"},
+        **{"comments": comments, "mergeable": not comments},
+    )
+    rig.board.merge_requests = lambda: list(rig.board.requests.values())
+    pages = Pages(rig)
+    pages.server.look_up()
+    by_hand, below = "move the card to Ready", "send it back with changes below"
+    page = pages.get()
+    assert below in page and by_hand not in page and "Send back with changes" in page
+    for path in ("/needs", "/board", "/merge-requests"):  # No such button there.
+        assert by_hand in pages.get(path) and below not in pages.get(path)
+    pages.server.editable = False
+    assert by_hand in pages.get() and below not in pages.get()
 
 
 def test_a_merged_card_isnt_sent_back(rig):  # noqa: F811

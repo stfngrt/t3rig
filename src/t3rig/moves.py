@@ -13,6 +13,7 @@ from fastapi.responses import HTMLResponse, PlainTextResponse
 from t3rig.boards import Card, TrackerError, by_person, card_ref
 from t3rig.project import APPROVE
 from t3rig.scheduler import answers, unmarked
+from t3rig.services import CODE_HOSTS, TRACKERS
 from t3rig.snapshot import stop
 from t3rig.t3 import T3Error
 from t3rig.threads import TaskError
@@ -50,13 +51,23 @@ def since_stop(kind: str, comments: list[tuple[int, str]]) -> list[tuple[int, st
     return comments[max(own, default=-1) + 1 :]
 
 
+def unreachable(name: str, then: str, error: Exception) -> HTTPException:
+    """What to tell the person when a service failed: what that means for them, and then the
+    program's own error."""
+    return HTTPException(502, f"{name} can't be reached, or it refused. {then} The error: {error}")
+
+
 def moves(server: "BoardServer", guard: Callable[..., None]) -> APIRouter:
     router = APIRouter(dependencies=[Depends(guard)], default_response_class=HTMLResponse)
     scheduler = server.scheduler
 
     @contextmanager
-    def fresh(card_id: str) -> Iterator[Card]:
-        """The card as the tracker has it now, for one change. The page can be out of date."""
+    def fresh(
+        card_id: str,
+        failed: Callable[[Exception], HTTPException] = lambda error: HTTPException(502, str(error)),
+    ) -> Iterator[Card]:
+        """The card as the tracker has it now, for one change. The page can be out of date.
+        `failed` words what goes wrong."""
         with server.lock:
             try:
                 scheduler.cards = {card.id: card for card in scheduler.board.cards()}
@@ -67,7 +78,7 @@ def moves(server: "BoardServer", guard: Callable[..., None]) -> APIRouter:
                     raise HTTPException(409, f"{card.ref} is {card.problem}")
                 yield card
             except (TrackerError, T3Error, TaskError) as error:
-                raise HTTPException(502, str(error)) from error
+                raise failed(error) from error
             finally:
                 server.refresh()  # After a failure too: the page then shows what's really there.
 
@@ -90,8 +101,9 @@ def moves(server: "BoardServer", guard: Callable[..., None]) -> APIRouter:
             scheduler.move(card, to or None)
         return server.fragment("board")
 
-    def waiting(card: Card, key: str) -> str:
-        """The `kind` of the stop that the page showed, if the card still waits there."""
+    def waiting(card: Card, key: str, then: str) -> str:
+        """The `kind` of the stop that the page showed, if the card still waits there. `then` is
+        what to say if the code host fails."""
         names = {None: "Not started", **scheduler.project.tracker.states}
         nothing = "Nothing was posted now"
         if card.state not in ("blocked", APPROVE):
@@ -107,7 +119,11 @@ def moves(server: "BoardServer", guard: Callable[..., None]) -> APIRouter:
         if now["kind"] == "questions" and not scheduler.still_asks(scheduler.runs[card.id]):
             raise HTTPException(409, f"{card.ref} was answered in T3 in the meantime. {nothing}")
         if now["kind"] == "approve":
-            request = scheduler.merge_request(card)
+            try:
+                request = scheduler.merge_request(card)
+            except TrackerError as error:
+                host = CODE_HOSTS[scheduler.project.code_host.kind].name
+                raise unreachable(host, then, error) from error
             if request and request.state == "merged":
                 raise HTTPException(409, f"{card.ref} is merged, so it goes live. {nothing}")
         return now["kind"]
@@ -132,8 +148,17 @@ def moves(server: "BoardServer", guard: Callable[..., None]) -> APIRouter:
                 "Nothing was posted: a text that starts with t3rig: or t3rig ·, or has a 🤖 line "
                 "at the top or bottom, counts as t3rig's or an agent's, not as yours",
             )
-        with fresh(card_id) as card:
-            kind = waiting(card, key)
+        tracker = TRACKERS[scheduler.project.tracker.kind].name
+        kept = " Your text is still in the box." if text else ""
+        nothing = f"{card_ref(card_id)} wasn't moved, and nothing was posted now.{kept}"
+
+        def failed(error: Exception) -> HTTPException:
+            """Before anything was posted: what fails after that is caught where it happens."""
+            name = tracker if isinstance(error, TrackerError) else "T3"
+            return unreachable(name, nothing, error)
+
+        with fresh(card_id, failed) as card:
+            kind = waiting(card, key, nothing)
             if accept != (kind == "spec") and not (accept and kind == "questions"):
                 raise HTTPException(
                     400,
@@ -153,20 +178,17 @@ def moves(server: "BoardServer", guard: Callable[..., None]) -> APIRouter:
                     try:
                         scheduler.board.comment(card_id, text)
                     except TrackerError as error:
-                        raise HTTPException(
-                            502,
-                            f"It may not have been posted, and {card.ref} wasn't moved: {error}. "
-                            "Try again: it's never posted twice",
-                        ) from error
+                        then = f"This may not have been posted, and {card.ref} wasn't moved.{kept}"
+                        then += " Try again: it's never posted twice."
+                        raise unreachable(tracker, then, error) from error
             ready = scheduler.project.tracker.states["ready"]
             try:
                 scheduler.move(card, "ready")
             except TrackerError as error:
                 posted = f"Your comment is on {card.ref}, but it" if text else card.ref
-                again = "Try again: it isn't posted twice" if text else "Try again"
-                raise HTTPException(
-                    502, f"{posted} couldn't be moved to {ready}: {error}. {again}"
-                ) from error
+                again = "Try again: it isn't posted twice." if text else "Try again."
+                then = f"{posted} couldn't be moved to {ready}.{kept} {again}"
+                raise unreachable(tracker, then, error) from error
         return f"{'Posted' if text else 'Accepted' if accept else 'Done'}: {card.ref} is in {ready}"
 
     @router.post("/api/cards/{card_id}/workflow")

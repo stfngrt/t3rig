@@ -8,7 +8,7 @@ from typing import Any
 
 from t3rig.boards import MERGED, MergeRequest, TrackerError, card_ref
 from t3rig.project import APPROVE
-from t3rig.scheduler import Scheduler, now
+from t3rig.scheduler import Scheduler, now, tried
 from t3rig.snapshot import CONFLICT
 
 HOSTS = {"github": "GitHub", "gitlab": "GitLab"}
@@ -86,7 +86,8 @@ def view(
         if not card_id:
             then = without_card(state, request, host)
         elif column == APPROVE:
-            then = in_approve(state, request, host, card, paused)
+            again = bool(tried(runs.get(card_id, {}), request))
+            then = in_approve(state, request, host, card, paused, again)
         else:
             reason = f"{request.refused}. " if state == "refused" else ""
             then = reason + whereabouts(card, column, board)
@@ -145,9 +146,15 @@ def without_card(state: str, request: MergeRequest, host: str) -> str:
 
 
 def in_approve(
-    state: str, request: MergeRequest, host: str, card: dict[str, Any], paused: bool
+    state: str,
+    request: MergeRequest,
+    host: str,
+    card: dict[str, Any],
+    paused: bool,
+    again: bool,
 ) -> str:
-    """What's next for a merge request whose card waits in Approve."""
+    """What's next for a merge request whose card waits in Approve. `again`: its builder was sent
+    back for this once already."""
     if state == "ready":
         return "Everything passed: merge it to approve, or comment on it and move the card to Ready"
     if state == "running":
@@ -160,7 +167,10 @@ def in_approve(
         return f"t3rig can't tell what state {host} has it in"
     if not card["started_here"]:
         return "t3rig has no record of its card, so no builder is on it"
-    return f"t3rig sends it back to its builder {'after resume' if paused else 'at its next poll'}"
+    when = "after resume" if paused else "at t3rig's next poll"
+    if again:
+        return f"Its builder was on it once already, so its card will need an answer {when}"
+    return f"It goes back to its builder {when}"
 
 
 def whereabouts(card: dict[str, Any] | None, column: str | None, board: dict[str, Any]) -> str:

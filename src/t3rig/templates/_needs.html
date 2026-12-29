@@ -1,5 +1,5 @@
 {% if listing_error and needing|selectattr("merge_request")|list %}
-<p class="error">Can't reach {{ board.merge_requests.host }}. The merge requests' states are from {{ board.merge_requests.at|ago }}.</p>
+<p class="error">Can't reach {{ board.merge_requests.host }}.{% if board.merge_requests.at %} The merge requests' states are from {{ board.merge_requests.at|ago }}.{% endif %}</p>
 {% endif %}
 <ul class="needs">
   {% for card in needing %}

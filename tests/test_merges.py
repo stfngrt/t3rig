@@ -13,7 +13,7 @@ from t3rig.boards import ADAPTERS, BoardConfig, MergeRequest, TrackerError
 from t3rig.merges import look_up, view
 from t3rig.page import BoardServer, create_app
 from t3rig.paper import gather
-from t3rig.pause import pause
+from t3rig.pause import pause, resume
 from t3rig.project import GoLive
 from t3rig.snapshot import snapshot, summary
 
@@ -351,6 +351,27 @@ def test_paused_it_goes_back_only_after_resume(approve):
     assert shown(approve)["Request 1"]["next"].endswith("to its builder after resume")
 
 
+@pytest.mark.parametrize("reason", [{"pipeline": "failed"}, {"behind": True}, {"conflict": True}])
+def test_after_one_fix_it_says_that_the_card_will_need_an_answer(approve, reason):
+    broken = replace(approve.board.requests["issue-1"], **reason)
+    approve.board.requests["issue-1"] = broken
+    says(approve, replace(request("1", "issue-1"), sha=broken.sha, **reason))
+    assert shown(approve)["Request 1"]["next"] == "It goes back to its builder at t3rig's next poll"
+    approve.tick()
+    assert approve.board.rows["1"].state == "running"
+    reply(approve, "Fixed.\nT3RIG DONE")
+    approve.tick()  # The review starts.
+    pause(approve.path, "a test")
+    reply(approve, "Fine.\nT3RIG DONE")
+    approve.tick()
+    assert approve.board.rows["1"].state == "approve"
+    assert "will need an answer after resume" in shown(approve)["Request 1"]["next"]
+    resume(approve.path)
+    assert "will need an answer at t3rig's next poll" in shown(approve)["Request 1"]["next"]
+    approve.tick()
+    assert approve.board.rows["1"].state == "blocked"
+
+
 # "Needs you", its number and the paper.
 
 
@@ -480,6 +501,18 @@ def test_a_failure_keeps_the_last_state_with_its_age_and_the_polls_go_on(approve
     says(approve, request("1", "issue-1"))
     server.look_up()
     assert "offline" not in server.fragment("merges")
+
+
+def test_a_first_look_that_fails_has_no_age(approve):
+    def fails():
+        raise TrackerError("offline")
+
+    approve.board.merge_requests = fails
+    server = BoardServer(approve, 30)
+    server.look_up()
+    needs, page = server.fragment("needs"), server.fragment("merges")
+    assert "Can't reach GitLab.</p>" in needs and "Unknown" in needs
+    assert "offline" in page and "never" not in needs + page
 
 
 def test_the_page_is_served_escaped_and_looks_by_itself(approve):

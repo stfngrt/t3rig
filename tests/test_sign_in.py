@@ -9,6 +9,7 @@ import subprocess
 import threading
 import time
 import urllib.parse
+from contextlib import nullcontext
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -169,6 +170,10 @@ BROKEN = [
     ('{"expires_at": NaN, "origin": "o", "access_token": "old-token"}', "can&#39;t be read"),
     ('{"expires_at": 1e99, "origin": "o", "access_token": "old-token"}', "can&#39;t be read"),
     ('{"expires_at": 9e9, "access_token": "old-token"}', "can&#39;t be read"),
+    (
+        '{"expires_at": 9e9, "origin": "o", "access": "auto", "access_token": "old-token\\nx"}',
+        "can&#39;t be read",
+    ),
 ]
 
 
@@ -182,6 +187,8 @@ def test_without_a_usable_credential_there_is_only_the_command(pages, credential
     assert ">1<" in pages.badge() and "T3 sign-in can&#39;t be used" in pages.get("/board")
     refused = pages.renew("")
     assert refused.status_code == 502 and "t3rig login --access" in refused.json()["detail"]
+    with pytest.raises(T3Error) if how != "level" else nullcontext():
+        mcp.load_credential()  # So no request is made with it, whose error could repeat it.
     assert t3.asked == [] and not any(secret in pages.everything() for secret in SECRETS)
 
 
@@ -280,6 +287,10 @@ def test_a_sign_in_from_the_terminal_meanwhile_wins(pages, credential, t3):
         ({}, '{"access_token": "new-token", "expires_in": NaN}', "odd reply"),
         ({}, '{"access_token": "new-token", "expires_in": 1e99}', "odd reply"),
         ({}, {"access_token": None, "expires_in": 60}, "odd reply"),
+        ({}, {"access_token": "", "expires_in": 60}, "odd reply"),
+        ({}, {"access_token": "new-token\nx", "expires_in": 60}, "odd reply"),
+        ({}, {"access_token": "new-token x", "expires_in": 60}, "odd reply"),
+        ({}, {"access_token": "new-tokené", "expires_in": 60}, "odd reply"),
         ({}, {"expires_in": 60}, "odd reply"),
         ({}, "pairing-secret new-token", "odd reply"),
         ({}, "[]", "odd reply"),

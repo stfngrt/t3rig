@@ -16,6 +16,7 @@ from test_scheduler import led, runner, to_lead  # noqa: F401
 from t3rig.page import BoardServer, create_app
 from t3rig.project import load_project
 from t3rig.settings import read_changes, settings_file
+from t3rig.t3 import T3Error
 from t3rig.threads import TaskError
 
 
@@ -300,3 +301,58 @@ def test_only_the_page_on_this_machine_can_change_settings(rig):  # noqa: F811
     shown = away.get("/settings").text.partition("<main>")[2]
     assert "<b>2</b>" in shown and "In tasks.yaml: 1" in shown
     assert "<input" not in shown and "<button" not in shown
+
+
+# A model or effort that T3 doesn't know.
+
+UNKNOWN = "Model gtp-6 is not advertised by provider codex. Did you mean gpt-6?"
+EFFORT = "Model gpt-6 on provider codex rejected options: Option effort must be one of: low, high."
+OLD = "Model gpt-6 needs provider codex at v2 or newer, but the detected CLI is v1."
+
+
+def refusing(r, monkeypatch, text):
+    """T3 refuses to launch a thread with a chosen model."""
+    launch = r.t3.launch
+
+    def refuse(**arguments):
+        if "modelSelection" in arguments:
+            raise T3Error(f"T3 refused t3_thread_launch: {text}")
+        return launch(**arguments)
+
+    monkeypatch.setattr(r.t3, "launch", refuse)
+
+
+@pytest.mark.parametrize("reason", [UNKNOWN, EFFORT, OLD])
+@pytest.mark.parametrize("as_json", [False, True])
+def test_a_model_t3_refuses_stops_its_card_only(rig, monkeypatch, reason, as_json):  # noqa: F811
+    text = json.dumps({"code": "x", "message": reason, "_tag": "y"}, separators=(",", ":"))
+    refusing(rig, monkeypatch, text if as_json else reason)
+    ready(rig, "2")
+    change(rig, **{"tasks__ready-check__model": "gtp-6"})
+    rig.tick()  # Without an error, so other cards and the update helper go on.
+    assert states(rig) == {"1": "blocked", "2": "blocked"} and not rig.runs
+    assert f"model or effort: {reason} Change it" in rig.board.notes["1"][-1]
+    back(rig, "tasks.ready-check.model")
+    to(rig, "1", "ready")
+    rig.tick()
+    assert states(rig)["1"] == "running"
+
+
+def test_a_later_step_with_a_refused_model_stops_too(rig, monkeypatch):  # noqa: F811
+    worktree(rig)
+    refusing(rig, monkeypatch, UNKNOWN)
+    change(rig, tasks__implement__model="gtp-6")
+    reply(rig, "Nothing to ask.\nT3RIG DONE")
+    rig.tick()
+    assert states(rig) == {"1": "blocked"} and UNKNOWN in rig.board.notes["1"][-1]
+
+
+def test_other_refusals_are_tried_again(rig, monkeypatch):  # noqa: F811
+    change(rig, **{"tasks__ready-check__model": "gpt-6"})
+    with monkeypatch.context() as broken:
+        refusing(rig, broken, "Provider codex is not authenticated.")
+        with pytest.raises(T3Error):
+            rig.tick()
+        assert states(rig) == {"1": "running"} and "thread" not in rig.runs["1"]
+    rig.tick()
+    assert "thread" in rig.runs["1"]

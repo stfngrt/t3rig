@@ -44,6 +44,8 @@ the version is 0.x, a minor version can change behaviour.
   workflow's review rounds and how often the lead is woken, without a pull request or a restart. The
   changes are kept on this computer and leave `tasks.yaml` as it is. The page shows what was changed, and
   goes back to `tasks.yaml` with a button. All other settings stay in `tasks.yaml` only.
+- **A model or effort that T3 doesn't know stops only its card,** in Needs answer with T3's reason. t3rig
+  used to try again at every poll, and the card held up the others.
 - **This repository's lead answers question rounds first,** and passes on what it can't. The merge request
   lists its answers.
 - **Docs:** the workflow page opens with an overview of a card's way from an idea to running, and the

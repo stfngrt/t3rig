@@ -4,6 +4,7 @@ Which of T3's two interfaces an action uses, the `t3` CLI or the signed-in `/mcp
 inside the adapters: `T3Code` for a running T3 Code, and `MemoryT3` for tests.
 """
 
+import re
 import time
 from collections.abc import Callable
 from contextlib import suppress
@@ -248,6 +249,12 @@ def settle_quietly(t3: T3, thread_id: str) -> None:
         t3.settle(thread_id)
 
 
+# How T3 refuses a model its provider doesn't have, or an effort the model doesn't have.
+MODEL_REFUSED = re.compile(
+    r"Model .+?(?: is not advertised by provider | needs provider | rejected options: ).*", re.S
+)
+
+
 def launch_checked(
     t3: T3,
     title: str,
@@ -272,7 +279,16 @@ def launch_checked(
             "model": model,
             **({"options": {option: effort}} if effort else {}),
         }
-    launched = t3.launch(**arguments)
+    try:
+        launched = t3.launch(**arguments)
+    except T3Error as error:
+        if found := MODEL_REFUSED.search(str(error)):  # Trying again wouldn't help.
+            reason = found[0].partition('","')[0].rstrip('"} ')  # T3 can send it as JSON.
+            raise TaskError(
+                f"T3 refused this step's model or effort: {reason} Change it on t3rig's page "
+                "Settings or in tasks.yaml, then move this card to Ready."
+            ) from error
+        raise
     thread_id = launched["threadId"]
     thread = t3.show_thread(thread_id, messages=0).get("thread", {})
     applied = launched.get("modelSelection", {}).get("options") or []

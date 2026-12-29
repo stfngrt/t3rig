@@ -65,7 +65,8 @@ In a script, use a function instead of the alias: `tryout() { uv run python test
   `--line ""` for questions. `--status failed` is a run that broke.
 - **The operator:** `comment`, also `--on pull`, `line` or `review`, and `move` to a column.
 - **What goes wrong outside t3rig:** `checks` sets how the pull request's checks ended, and `fail` lets the
-  next calls to `glab`, `gh` or `t3` fail, or only sending to or launching a thread.
+  next calls to `glab`, `gh` or `t3` fail, or only sending to or launching a thread. T3 refuses a model
+  whose name doesn't start with `claude-` or `gpt-`.
 - **Its project** is in `app` in its folder, with a small `tasks.yaml` that has this repository's
   workflows. Change that one, or start with another: `start --tasks <file>`. A card's worktree is there
   too, for git by hand, such as `git merge origin/main` when its pull request is behind.

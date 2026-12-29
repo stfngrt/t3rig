@@ -83,23 +83,30 @@ def test_a_failing_poll_is_shown_and_cleared(runner):  # noqa: F811
 
 
 def test_stream_sends_what_changed(runner):  # noqa: F811
+    # Before the first poll the board looks empty, and an open page mustn't drop its cards for that.
+    early = [name for name in FRAGMENTS if name != "needs"]
+
     async def collect():
         server = BoardServer(runner, 30)
 
         async def connected():
             return False
 
-        stream = server.stream(connected)
-        first = [await anext(stream) for _ in FRAGMENTS]
+        stream = server.stream(connected, "1")
+        first = [await anext(stream) for _ in early]
+        assert not server.has_board()
         await asyncio.to_thread(server.step)
         await server.notify()
-        later = await anext(stream)
+        later = ""
+        for _ in range(20):
+            if "event: needs" not in later:
+                later += await anext(stream)
         await stream.aclose()
         return first, later
 
     first, later = asyncio.run(collect())
-    assert [m.splitlines()[0] for m in first] == [f"event: {name}" for name in FRAGMENTS]
-    assert "1 in progress" in later
+    assert [m.splitlines()[0] for m in first] == [f"event: {name}" for name in early]
+    assert "1 in progress" in later and "event: needs" in later and "event: card" in later
 
 
 def test_the_address_is_checked_before_any_work():

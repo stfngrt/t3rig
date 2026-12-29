@@ -12,12 +12,23 @@
   const inUse = (form) =>
     form.elements.text?.value || form.querySelector("output").textContent || form.contains(document.activeElement);
 
-  // A form whose question is gone from the page. Its text stays, but can't be sent any more.
+  const lock = (form, locked) => {
+    for (const button of form.querySelectorAll("button")) button.disabled = locked;
+    if (form.elements.text) form.elements.text.readOnly = locked;
+  };
+
+  // A form whose question is gone from the page. Its text stays, but can't be sent any more, unless
+  // the same question comes back: a card can be away for a moment, such as with two column labels.
+  const GONE = "This card has moved on, so this can't be sent any more. Your text stays here until you leave the page.";
   const retire = (form) => {
     const output = form.querySelector("output");
-    if (!output.textContent) output.textContent = "This card has moved on, so this can't be sent any more. Your text stays here until you leave the page.";
-    for (const button of form.querySelectorAll("button")) button.disabled = true;
-    if (form.elements.text) form.elements.text.readOnly = true;
+    if (!output.textContent) output.textContent = GONE;
+    lock(form, true);
+  };
+  const bringBack = (form) => {
+    const output = form.querySelector("output");
+    if (output.textContent === GONE) output.textContent = "";
+    lock(form, false);
   };
 
   const show = (html) => {
@@ -34,8 +45,10 @@
       for (const form of old.querySelectorAll("form[data-answer]")) {
         if (!inUse(form)) continue;
         const same = [...(unit?.querySelectorAll("form[data-answer]") ?? [])].find((x) => x.dataset.key === form.dataset.key);
-        if (same) same.replaceWith(form);
-        else if (form.elements.text?.value || form.querySelector("output").textContent) {
+        if (same) {
+          bringBack(form);
+          same.replaceWith(form);
+        } else if (form.elements.text?.value || form.querySelector("output").textContent) {
           retire(form);
           if (unit) unit.append(form);
           else keep = true;
@@ -73,9 +86,13 @@
     settle();
   });
   // The comments arrive after the page, so a link to the questions in them has to wait.
-  document.addEventListener("htmx:afterSettle", () => {
-    if (location.hash === "#questions" && !pending) document.querySelector("#questions")?.scrollIntoView();
-  }, { once: true });
+  // Other parts of the page settle too, and after an answer they're loaded again.
+  const arrived = (event) => {
+    if (!event.target.matches?.("[data-comments]")) return;
+    document.removeEventListener("htmx:afterSettle", arrived);
+    if (location.hash === "#questions") document.querySelector("#questions")?.scrollIntoView();
+  };
+  document.addEventListener("htmx:afterSettle", arrived);
   document.addEventListener("compositionstart", () => { composing = true; });
   document.addEventListener("compositionend", () => {
     composing = false;
@@ -89,13 +106,8 @@
       output.textContent = "Accepting doesn't send your text. Send it, or empty the box first.";
       return;
     }
-    const buttons = form.querySelectorAll("button");
-    const lock = (locked) => {
-      for (const button of buttons) button.disabled = locked;
-      if (box) box.readOnly = locked;
-    };
     pending++;
-    lock(true);
+    lock(form, true);
     output.textContent = "";
     sent.textContent = "";
     const body = { key: form.dataset.key, text: box?.value ?? "", accept };
@@ -113,7 +125,7 @@
     } catch {
       output.textContent = "Can't reach t3rig, so it may not have been sent. Try again: it's never posted twice.";
     }
-    lock(false);
+    lock(form, false);
     pending--;
     settle();
   };

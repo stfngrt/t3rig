@@ -244,6 +244,10 @@ class BoardServer:
             board = merges.view(self.scheduler, board, self.listing, bool(paused))
         return board, paused
 
+    def has_board(self) -> bool:
+        """Whether t3rig has read the board since it started. Until then it looks empty."""
+        return bool(self.checked) or any(column["cards"] for column in self.board["columns"])
+
     def on_board(self, card_id: str | None) -> bool:
         return any(card["id"] == card_id for c in self.board["columns"] for card in c["cards"])
 
@@ -377,6 +381,8 @@ class BoardServer:
             if seen != self.version:
                 seen = self.version
                 for name in names:
+                    if name in ("card", "needs") and not self.has_board():
+                        continue  # An open page keeps its cards, and what's written to them.
                     html = self.fragment(name, card_id if name == "card" else None)
                     if sent.get(name) != html:
                         sent[name] = html

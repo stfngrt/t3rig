@@ -488,7 +488,7 @@ def stuck(server, ip, port, cookie, which):
         connection.sendall(f"GET /static/htmx.min.js {head}\r\n".encode() * 60)
 
     def requests():
-        return {key for key, (what, _) in list(server.work.items()) if "/" in what}
+        return {key for key, (what, *_) in list(server.work.items()) if "/" in what}
 
     def hangs():
         before = requests()
@@ -528,6 +528,44 @@ def test_a_stuck_request_doesnt_keep_t3rig_from_stopping(rig, monkeypatch, capfd
     path = {"pair": "POST /api/pair", "body": "POST /api/settings"}.get(which, "GET /static/")
     assert len([x for x in said if x.startswith("Cut off") and path in x]) == 1, said
     assert capfd.readouterr().err == ""  # No long Python error.
+
+
+def test_only_the_requests_that_are_cut_off_are_named(rig, monkeypatch):
+    monkeypatch.setattr(page, "CUT_SECONDS", 1)
+    said = []
+    rig.server.print = said.append
+    with rig.server.at_work("a poll"), served(rig, monkeypatch) as port:
+        until(lambda: answers(f"http://127.0.0.2:{port}/") == 401)
+        away = stuck(rig.server, "127.0.0.2", port, "", "pair")
+        here = stuck(rig.server, "127.0.0.1", port, "", "body")
+    away.close()
+    here.close()
+    assert [x.partition(": ")[2] for x in said if x.startswith("Cut off")] == [
+        "POST /api/pair",
+        "POST /api/settings",
+    ]
+
+
+def test_an_unfinished_pairing_request_is_ended_while_t3rig_runs(rig, monkeypatch):
+    monkeypatch.setattr(guard, "BODY_SECONDS", 2)
+    with served(rig, monkeypatch) as port:
+        until(lambda: answers(f"http://127.0.0.2:{port}/") == 401)
+        phone = stuck(rig.server, "127.0.0.2", port, "", "pair")
+        phone.settimeout(5)
+        assert phone.recv(1000).startswith(b"HTTP/1.1 400")
+        phone.close()
+
+
+def test_a_poll_that_waited_for_the_lock_doesnt_start_during_a_stop(rig, monkeypatch):
+    polls = []
+    monkeypatch.setattr(rig.scheduler, "tick", lambda: polls.append(1))
+    with rig.server.lock:  # As a change from the page holds it.
+        poll = threading.Thread(target=rig.server.step)
+        poll.start()
+        time.sleep(0.2)
+        rig.server.stop()
+    poll.join(5)
+    assert not poll.is_alive() and not polls
 
 
 def test_a_change_under_way_is_finished_and_none_starts_during_a_stop(rig, monkeypatch):

@@ -15,6 +15,7 @@ from contextlib import (
     nullcontext,
     suppress,
 )
+from contextvars import ContextVar
 from datetime import UTC, date, datetime, time
 from pathlib import Path
 from time import monotonic, sleep
@@ -61,6 +62,8 @@ POLL_SECONDS = 5  # For a poll, at the same time. What it doesn't finish, the ne
 CUT_SECONDS = 5  # For the requests at each address, such as from a phone that's gone.
 SLOW_SECONDS = 10  # After this long, the log says what a stop waits for.
 LAST_SECONDS = 80  # Then t3rig ends whatever still runs.
+# The address of the server that's shutting down, for what uvicorn logs meanwhile.
+CLOSING: ContextVar[tuple[str, int] | None] = ContextVar("closing", default=None)
 STREAM_SECONDS = 24 * 60 * 60  # Then a paired device connects again, which renews its cookie.
 FRAGMENTS = (
     *("pause", "summary", "board", "log", "badge", "renew", "needs", "merges", "writing"),
@@ -159,8 +162,8 @@ class BoardServer:
         code = scheduler.configured.code_host
         self.templates.globals["host"] = CODE_HOSTS[code.kind].name if code else ""
         self.closing = False
-        # What's under way, each with how long a stop waits for it. See `at_work`.
-        self.work: dict[object, tuple[str, float]] = {}
+        # What's under way, with how long a stop waits for it, and a request's address here.
+        self.work: dict[object, tuple[str, float, tuple[str, int] | None]] = {}
         self.loop: asyncio.AbstractEventLoop | None = None
 
     def log(self, text: str) -> None:
@@ -169,10 +172,12 @@ class BoardServer:
         self.events.appendleft({"time": now(), "text": text})
 
     @contextmanager
-    def at_work(self, what: str, seconds: float = 0) -> Iterator[None]:
+    def at_work(
+        self, what: str, seconds: float = 0, at: tuple[str, int] | None = None
+    ) -> Iterator[None]:
         """Something is under way that a stop waits for, for this long. Safe from any thread."""
         key = object()
-        self.work[key] = what, seconds
+        self.work[key] = what, seconds, at
         try:
             yield
         finally:
@@ -182,12 +187,16 @@ class BoardServer:
         """`at_work` for what shouldn't be left halfway."""
         return self.at_work(what, CHANGE_SECONDS)
 
-    def waiting(self) -> str:
-        return ", ".join(what for what, _ in list(self.work.values()))
+    def waiting(self, at: tuple[str, int] | None = None) -> str:
+        """What's under way, or only the open requests at this address."""
+        found = list(self.work.values())
+        return ", ".join(what for what, _, where in found if at is None or where == at)
 
     def step(self) -> None:
         """One poll, then a fresh copy of the board for the page. Blocking: run it in a thread."""
         with self.lock, self.at_work("a poll", POLL_SECONDS):
+            if self.closing:  # The lock can come late, and a stop may not wait for this one.
+                return
             try:
                 self.scheduler.tick()
                 self.error = ""
@@ -800,6 +809,8 @@ class _Server(uvicorn.Server):
     send its error to a browser that doesn't read, and Python would wait for that."""
 
     async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
+        if sockets:
+            CLOSING.set(sockets[0].getsockname()[:2])
         await super().shutdown(sockets)
         for connection in list(self.server_state.connections):
             connection.transport.abort()
@@ -913,7 +924,7 @@ class _Uvicorn(_Server):
     async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
         began = monotonic()
         while not self.force_exit and any(
-            monotonic() - began < seconds for _, seconds in list(self.board.work.values())
+            monotonic() - began < seconds for _, seconds, _ in list(self.board.work.values())
         ):
             await asyncio.sleep(0.1)
         if self.network:
@@ -927,7 +938,7 @@ def cut_offs(board: BoardServer) -> Callable[[logging.LogRecord], bool]:
 
     def keep(record: logging.LogRecord) -> bool:
         if "timeout graceful shutdown exceeded" in str(record.msg):
-            what = board.waiting() or "a browser that doesn't read its answer"
+            what = board.waiting(CLOSING.get()) or "a browser that doesn't read its answer"
             board.log(f"Cut off after {CUT_SECONDS} seconds, to stop: {what}")
             return False
         error = record.exc_info[1] if record.exc_info else None

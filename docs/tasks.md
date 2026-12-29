@@ -41,7 +41,8 @@ project.
 **Stopping takes 80 seconds at most,** whatever browsers and other programs do, and usually less than one. That's
 within the 90 seconds after which systemd kills a service:
 
-- **A change you made on the pages,** such as moving a card, gets up to a minute to finish. New ones are refused.
+- **A change you made on the pages,** such as moving a card, gets up to a minute to finish. A new
+  move, answer or choice of workflow is refused. Other changes, such as a pause, still work until the pages close.
 - **A poll** gets 5 seconds. The next start takes up what it didn't finish. After Ctrl-C it can take longer:
   t3rig then waits until the program that the poll called has answered.
 - **Open requests** get 5 seconds at each address, such as from a phone that's gone. Then they're cut off, and the

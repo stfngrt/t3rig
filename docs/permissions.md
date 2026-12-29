@@ -39,6 +39,8 @@ they still arrive.
 - `go_live` commands run in the project's main folder under your account, without a sandbox, after
   every merge. Whoever can merge decides what they run.
 - Anyone who can move a card to Ready can start agent work.
+- t3rig's pages accept changes only from this machine, and not from other websites. That doesn't stop an
+  agent that may run shell commands: it could answer a card there as you.
 - Anyone who can open an issue writes its description, which agents do get. On a public project, read a
   stranger's card before approving it.
 

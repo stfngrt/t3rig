@@ -9,7 +9,7 @@
 <p>{{ item.summary }}</p>
 {% endmacro %}
 
-{% macro linked(url, text) %}{% if url %}<a href="{{ url }}">{{ text }}</a>{% else %}{{ text }}{% endif %}{% endmacro %}
+{% macro linked(url, text) %}{% if url %}<a href="{{ pages.get(url, url) }}">{{ text }}</a>{% else %}{{ text }}{% endif %}{% endmacro %}
 
 {% block main %}
 {% if not day %}
@@ -57,7 +57,7 @@
   <p class="counted">Counted by t3rig from its own records, for the 24 hours before it was made.</p>
   {% if needs %}
   <p class="line needs-line"><span class="kicker">Needs you</span>
-    {% for card in needs[:3] %}<a href="{{ card.url }}">{{ card.title }}</a>{{ ", " if not loop.last }}{% endfor %}
+    {% for card in needs[:3] %}{{ linked(card.url, card.title) }}{{ ", " if not loop.last }}{% endfor %}
     {%- if needs|length > 3 %} and <a href="/needs">{{ needs|length - 3 }} more</a>{% endif %}</p>
   {% endif %}
   {% if words and words.risk %}

@@ -1,14 +1,25 @@
+{% from "_answer.html" import answer %}
+{% set ready = board.columns|selectattr("state", "equalto", "ready")|map(attribute="name")|first %}
 {% if listing_error and needing|selectattr("merge_request")|list %}
 <p class="error">Can't reach {{ board.merge_requests.host }}.{% if board.merge_requests.at %} The merge requests' states are from {{ board.merge_requests.at|ago }}.{% endif %}</p>
 {% endif %}
+{% macro item(card) %}
+<li data-unit="{{ card.id }}"{% if card.waits %} class="waits"{% endif %}>
+  <h2><a href="/cards/{{ card.id }}">{{ card.title }}</a></h2>
+  <p>{{ card.need }}{% if (card.needs_input or card.talking) and card.started_here %}{% for step in card.steps if step.result == "current" and step.link %}: <a href="{{ step.link }}">open its thread</a>{% endfor %}{% endif %}{% if card.merge_request %}: <a href="{{ card.merge_request }}">open the merge request</a>{% endif %}</p>
+  {% if card.stop and card.stop.since %}<p class="fact">{{ card.stop.since|waited }}</p>{% endif %}
+  {% if card.reason %}<details><summary>What it said</summary><div class="said">{{ card.reason|markdown(3) }}</div></details>{% endif %}
+  {% if card.questions %}<div class="said questions">{{ card.questions|markdown(3) }}</div>
+  {% elif card.talking %}<p class="fact"><a href="/cards/{{ card.id }}#questions">Read the questions and answer them on its page</a></p>{% endif %}
+  {% if editable and card.stop and (card.questions or card.stop.kind in ["stopped", "live"]) %}{{ answer(card, ready) }}{% endif %}
+</li>
+{% endmacro %}
+{% if groups.holding %}
+<h2 class="part">Holding up other cards</h2>
+<ul class="needs">{% for card in groups.holding %}{{ item(card) }}{% endfor %}</ul>
+{% if groups.rest or groups.waiting %}<h2 class="part">The rest</h2>{% endif %}
+{% endif %}
 <ul class="needs">
-  {% for card in needing %}
-  <li{% if card.waits %} class="waits"{% endif %}>
-    <h2><a href="{{ card.url }}">{{ card.title }}</a></h2>
-    <p>{{ card.need }}{% if (card.needs_input or card.talking) and card.started_here %}{% for step in card.steps if step.result == "current" and step.link %}: <a href="{{ step.link }}">open its thread</a>{% endfor %}{% endif %}{% if card.merge_request %}: <a href="{{ card.merge_request }}">open the merge request</a>{% endif %}</p>
-    {% if card.reason %}<details><summary>What it said</summary><div class="said">{{ card.reason|markdown(3) }}</div></details>{% endif %}
-  </li>
-  {% else %}
-  <li class="none">Nothing needs you right now.</li>
-  {% endfor %}
+  {% for card in groups.rest + groups.waiting %}{{ item(card) }}{% endfor %}
+  {% if not needing %}<li class="none">Nothing needs you right now.</li>{% endif %}
 </ul>

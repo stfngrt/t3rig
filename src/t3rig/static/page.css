@@ -49,8 +49,8 @@ h1, h2, h3, p, ul, ol { margin: 0; }
 ul, ol { padding: 0; list-style: none; }
 a { color: inherit; text-decoration-color: var(--muted); text-underline-offset: 3px; }
 a:hover { text-decoration-color: currentColor; }
-:is(a, button, summary, input, select):focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
-button, input, select { font: inherit; color: inherit; }
+:is(a, button, summary, input, select, textarea):focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+button, input, select, textarea { font: inherit; color: inherit; }
 button {
   background: var(--raised);
   border: 1px solid var(--line);
@@ -181,6 +181,31 @@ body:has(.paused) .pause { display: none; }
 .needs li { overflow-wrap: anywhere; }
 .part { max-width: 760px; margin-top: 32px; padding-bottom: 6px; border-bottom: 1px solid var(--strong); font-size: 1rem; }
 .needs details { margin-top: 6px; font-size: .9375rem; }
+.questions { max-height: none; margin-top: 10px; }
+.sent:not(:empty) { max-width: 760px; margin-bottom: 14px; padding: 8px 12px; background: var(--raised); border-radius: 4px; }
+
+/* Answering a card, here and on its own page. */
+.answer { display: flex; flex-wrap: wrap; gap: 8px; max-width: 760px; margin-top: 14px; }
+.answer :is(label, p, output:not(:empty)) { flex: 1 0 100%; }
+.answer label { font-size: .875rem; font-weight: 600; }
+.answer textarea { display: block; width: 100%; margin-top: 4px; padding: 8px 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 4px; font-weight: 400; font-size: 1rem; resize: vertical; }
+.answer button { min-height: 38px; }
+.answer button:not([type]), .answer button:only-of-type { border-color: var(--amber); color: var(--amber); font-weight: 600; }
+.answer output { color: var(--alarm); overflow-wrap: anywhere; }
+
+/* A card's page. */
+.card-page { max-width: 760px; overflow-wrap: anywhere; }
+.card-page .said { max-height: none; }
+.card-page [data-unit] > .said { margin-top: 12px; }
+.card-page .part { margin-bottom: 12px; }
+.links { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 8px; font-size: .9375rem; }
+.need { color: var(--amber); }
+.need.waits { color: var(--text); }
+.way li { padding: 3px 0; }
+.way span { color: var(--muted); font-size: .875rem; }
+.way .current { font-weight: 600; }
+.comments > li + li { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line); }
+.comments .fact { margin-top: 6px; }
 .month { max-width: 860px; margin-top: 28px; }
 .month h2 { font-size: 1rem; padding-bottom: 6px; border-bottom: 1px solid var(--strong); }
 .month article { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--line); }

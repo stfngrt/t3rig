@@ -60,6 +60,7 @@ MAX_REPLY = 12000  # Characters of an agent's reply that go on the card.
 ORIGINAL = "<!-- t3rig: original request -->"  # In a description: what a person wrote is below.
 HANDOVER = "<!-- t3rig: approved work starts here -->"  # In a comment: older ones are settled.
 QUESTIONS = "<!-- t3rig: question round -->"  # In a comment: the answers are the ones after it.
+MARKERS = (ORIGINAL, HANDOVER, QUESTIONS)
 UNSENT = "t3rig: the answers on this card weren't sent"  # How that comment starts.
 KEPT = 1000  # Characters that stay of an older comment when a step's message is too long.
 LEFT_OUT = "[Left out by t3rig: "  # In place of an older comment, before its link.
@@ -217,8 +218,17 @@ def fit(older: list[tuple[str, str]], room: int) -> list[str]:
 
 
 def unmarked(text: str) -> str:
-    """An agent's reply without t3rig's markers: only t3rig places them."""
-    return text.replace(HANDOVER, "").replace(QUESTIONS, "")
+    """A text without t3rig's markers: only t3rig places them, and nobody needs to see them."""
+    while found := [marker for marker in MARKERS if marker in text]:  # One can hide another.
+        for marker in found:
+            text = text.replace(marker, "")
+    return text
+
+
+def last_turn(detail: dict[str, Any]) -> str | None:
+    """Which turn a thread's newest message is from."""
+    message = (detail.get("messages") or [{}])[-1]
+    return message.get("runId") or detail["thread"].get("latestRunId")
 
 
 def rules(project: Project) -> str:
@@ -1146,7 +1156,7 @@ class Scheduler:
         else:
             self.busy.discard(card.id)
         message = (detail.get("messages") or [{}])[-1]
-        turn = message.get("runId") or thread.get("latestRunId")
+        turn = last_turn(detail)
         latest = [turn, thread.get("latestRunId")]
         if "limit" in run and (is_busy(thread) or set(latest) - {None, *run["before"]}):
             del run["limit"]  # Someone went on in T3, or our message arrived after all.
@@ -1216,6 +1226,12 @@ class Scheduler:
         self.mail[f"answer:{card.id}"] = {"text": text}
         self.save()
 
+    def still_asks(self, run: dict) -> bool:
+        """Whether a conversation still waits at the round that was posted. T3 knows of an answer
+        there before the next poll does."""
+        detail = self.t3.show_thread(run["thread"])
+        return not is_busy(detail["thread"]) and last_turn(detail) == run.get("asked")
+
     def carry_on(self, card: Card, run: dict, flow: Workflow) -> None:
         """Back to the step's own column, while the agent works on an answer."""
         run.update(target=self.project.column(flow.steps[run["step"]]), talking=True)
@@ -1282,6 +1298,8 @@ class Scheduler:
             f"Moving it to {ready} without a comment accepts the recommended answers."
         )
         run.update(asked=turn, target="blocked", summary=summary, talking=True, why="questions")
+        # For the pages. A round from an older t3rig has neither.
+        run.update(asked_at=now(), questions=unmarked(text)[:MAX_REPLY])
         self.save()
         self.publish(card, run)
 

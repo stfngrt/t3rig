@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Card {{ card_id }}{% endblock %}
+{% block head %}<script src="/static/cards.js" defer></script>{% endblock %}
+{% block main %}
+<div class="card-page">
+  <p class="sent" role="status" data-sent></p>
+  <div sse-swap="card" data-units>{{ card|safe }}</div>
+  <section>
+    <h2 class="part">Comments</h2>
+    <div data-comments hx-get="/cards/{{ card_id|urlencode }}/comments" hx-trigger="load, reload"><p class="fact">Asking the tracker for them…</p></div>
+  </section>
+</div>
+{% endblock %}

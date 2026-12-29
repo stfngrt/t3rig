@@ -318,7 +318,7 @@ merges. If the merge request is closed without merging, the lead is told
 once, and the card stays in Approve.
 
 **A no goes back to the builder:** comment on the merge request and move the card from Approve to
-Ready. The {term}`builder` [goes on in its thread](#same-thread), without the steps before it and with a
+Ready, or say what should change on [the card's page](#card-pages). The {term}`builder` [goes on in its thread](#same-thread), without the steps before it and with a
 fresh set of rounds, and gets the merge request's comments made since it was last started, if their author [has
 access](permissions.md#who-reaches-agents). On GitHub those are the conversation, inline comments and
 the texts of submitted reviews. It gets those at every
@@ -387,7 +387,7 @@ these:
 **What waits for you** is what's ready, a card in Needs answer, and a card in Approve with open comments or
 refused: t3rig sends nobody for those two. Resolve the comments, or move the card to Ready to send it back
 to the builder. "Needs you" shows the same states for the cards in Approve. It also lists those that only
-have to wait, but doesn't count them in its number. It does count an unknown state.
+have to wait, at the end, but doesn't count them in its number. It does count an unknown state.
 
 **One without a card** has no builder, and the page says so. t3rig can't tell the lead's own small ones from
 others.
@@ -487,10 +487,12 @@ otherwise approve work.
 
 For a task with `talks: true`, a turn that completes without an ending line is a {term}`question
 round`. Its thread stays open, neither settled nor archived. t3rig posts the questions on the card with the thread's link, moves
-the card to Needs answer, and tells the lead. Answer either way:
+the card to Needs answer, and tells the lead. Answer in one of these ways:
 
+- **On t3rig's pages,** on [the card's page](#card-pages) or in "Needs you". That comments and moves the
+  card for you, or accepts all recommended answers.
 - **In T3,** by replying in the thread. While the agent works on it, the card is back in its column.
-- **On the card,** by commenting and moving it to Ready, here or on t3rig's board page. t3rig sends
+- **On the card,** by commenting and moving it to Ready. t3rig sends
   the comments made since the questions to the same thread, and only a reply from a turn that began
   after that counts. Without a comment, it tells the agent to go with its recommended answers, unless
   the agent was already given an answer in T3: then its reply to that counts.
@@ -602,7 +604,7 @@ stays changed.
 ## The pages
 
 `t3rig run` serves the paper, the board, what needs you, with `merge_requests` the [merge
-requests](#merge-request-states), the archive and the [settings](#settings) at
+requests](#merge-request-states), a [page for each card](#card-pages), the archive and the [settings](#settings) at
 <http://127.0.0.1:8765/>. They update by themselves, except the settings, which show how they were when the
 page was loaded. Each card on the board shows what the tracker can't: its steps, with links
 to their threads. The Ready column is the queue in its order, and its first card says what it waits for,
@@ -616,14 +618,52 @@ being worked stops its agent. t3rig itself fills In progress and In review. You 
 card's workflow before it starts. A card with two column labels can't be changed here: it's in a "Two
 columns" section of its own until you remove one of them in the tracker.
 
-What an agent wrote is shown as formatted Markdown: "Why it stopped" on the board, "What it said" in "Needs
-you", and what each step said, under a paper's story. Nothing in such a text can act on the page. HTML is
+"Needs you" starts with the cards that hold up others: those that keep the {term}`place` another card waits
+for. Then come the rest, and last those that only have to wait, such as for running tests. In each part,
+the longest wait is first. It counts from when the last step ended or the questions were posted. If t3rig
+doesn't know that, no time is shown.
+
+What agents and other people wrote is shown as formatted Markdown: cards' descriptions, comments and
+questions, "Why it stopped" on the board, "What it said" in "Needs you", and what each step said, under a
+paper's story. Nothing in such a text can act on the page. HTML is
 shown as text, only `http`, `https` and `mailto` links work, and an image is shown as a link to it, so opening a page
 contacts no other server.
 
 There's no login, so only this machine can change anything. `--host` serves the pages on another
-address of this machine, where anyone who can reach it can read them, and nobody can change the
-board or the settings, pause or resume. `--no-page` leaves them out.
+address of this machine, where anyone who can reach it can read them, with the cards' descriptions and
+comments, and nobody can answer, change the board or the settings, pause or resume. `--no-page` leaves them
+out.
+
+(card-pages)=
+### A card's page
+
+`/cards/<id>` has everything about one card: what it needs from you, its description, its steps with their
+results and threads, what comes next, and its comments. The card's title on the board, in "Needs you" and in
+the paper leads there, and so does "Card #12" in "Merge requests". Only cards on the board have a page: in
+the paper, a closed card's title still leads to the tracker.
+
+The comments are those from [people with access](permissions.md#who-reaches-agents). They're loaded when you
+open the page and after you answer. Reload it for newer ones. If the tracker can't be reached, the page says
+so and shows the rest.
+
+**You can answer there,** and for questions and most stopped cards also in "Needs you". t3rig posts your text
+as a comment, as you wrote it, and moves the card to Ready:
+
+| The card | What you can do |
+|---|---|
+| Asks questions | Send an answer, or accept all recommended answers. If someone has commented since the questions, accepting first posts that you accept the rest, because the agent then gets only the comments |
+| Has a finished spec | Approve it. There's no text box, because a comment and Ready would approve it too. For changes, comment in the tracker, change the label back and move it to Ready |
+| Waits in Approve | Send it back to its builder with what should change. Merging stays on the code host |
+| Couldn't go live | Try again. A comment is optional, since no agent reads it |
+| Stopped for another reason | Send an answer |
+
+- **An outdated answer is refused.** If there's a newer question, or the card was answered or has moved on,
+  nothing is posted. The page says so, and your text stays in the box.
+- **Nothing is posted twice.** If the comment is posted but the card can't be moved, the page says so. Try
+  again with the same text: t3rig first looks for it among the comments.
+- **The comment counts as yours,** so a text that starts with `t3rig:` or `t3rig ·`, or has a 🤖 line at the
+  top or bottom, is refused. t3rig's own hidden markers are taken out.
+- **Questions from before t3rig had this page** are only on the card's page, among its comments.
 
 ## On this machine
 

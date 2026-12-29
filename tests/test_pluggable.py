@@ -224,10 +224,7 @@ def test_commits_without_a_known_code_host_have_no_links(paper):
     assert "<h3>start</h3>" in record and f"Change {paper.sha}" in record
     for page in (front, record):
         assert 'href=""' not in page and "commit/" not in page and "None" not in page
-    assert (
-        '<a href="https://tracker.invalid/APP-12">'
-        in paper.client.get(f"/paper/{paper.day}/1").text
-    )
+    assert '<a href="/cards/APP-12">' in paper.client.get(f"/paper/{paper.day}/1").text
     assert '"url"' not in json.dumps(read_edition(paper.path, paper.day)["records"][paper.sha])
 
 

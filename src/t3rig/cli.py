@@ -9,9 +9,10 @@ from datetime import datetime
 from pathlib import Path
 from shutil import which
 from threading import Thread
+from typing import Any
 
-from t3rig import __version__, settings
-from t3rig.boards import TrackerError
+from t3rig import __version__, questions, settings
+from t3rig.boards import TrackerError, card_ref
 from t3rig.devices import new_code
 from t3rig.finished import fill, keep_filling, look
 from t3rig.folder import finish_all
@@ -22,7 +23,7 @@ from t3rig.page import page_file, serve
 from t3rig.paper import gather, publish
 from t3rig.pause import pause, read_pause, resume, when
 from t3rig.project import Project, load_project
-from t3rig.scheduler import Scheduler, code_host, lead_file, poll, preview, state_file
+from t3rig.scheduler import Scheduler, code_host, lead_file, poll, preview, state_file, unmarked
 from t3rig.services import CODE_HOSTS, TRACKERS
 from t3rig.state import import_files, load_state, running, save_state, single_runner, state_folder
 from t3rig.t3 import T3Error
@@ -65,6 +66,46 @@ def build_parser() -> argparse.ArgumentParser:
         "`t3rig pair` (default: only 127.0.0.1)",
     )
     command.add_argument("--port", type=int, default=8765, help="the page's port (default: 8765)")
+    asking = {
+        "questions": "Show the open questions, with whom each is, and the answers so far.",
+        "answer": "Answer an agent's question as the lead, with the text from stdin. It always "
+        "counts as the lead's answer, whoever runs this.",
+        "pass-on": "Give an agent's question to the operator, with a note from stdin if there's "
+        "something to add.",
+    }
+    for name, text in asking.items():
+        command = commands.add_parser(name, help=text, description=text)
+        some = {"nargs": "?"} if name == "questions" else {}
+        command.add_argument("card", help="the card's number, such as 12", **some)
+        if name != "questions":
+            command.add_argument("question", type=int, help="the question's number")
+        if name == "answer":
+            command.add_argument(
+                "--because",
+                required=True,
+                help="how you know: the place in the code or docs, or where the operator said it",
+            )
+            command.add_argument(
+                "--said", default="", help="the operator's own words, for a question marked theirs"
+            )
+            command.add_argument(
+                "--accept", action="store_true", help="take the recommendation, without stdin"
+            )
+        if name == "pass-on":
+            command.add_argument("--recommend", default="", help="your answer, if it's another one")
+            command.add_argument(
+                "--choice",
+                action="append",
+                default=[],
+                help="what the operator can pick, with what it means after a colon; two to four "
+                "times, in place of the agent's choices",
+            )
+        command.add_argument(
+            "--project",
+            type=Path,
+            default=Path("tasks.yaml"),
+            help="path to the project's YAML file (default: tasks.yaml)",
+        )
     text = "Sign in to T3. Tasks can't run above this access level."
     login_parser = commands.add_parser("login", help=text, description=text)
     login_parser.add_argument("--access", required=True, choices=ACCESS_LEVELS)
@@ -145,6 +186,38 @@ def _pair(project: Project) -> None:
         )
 
 
+def _typed() -> str:
+    """What's on stdin. Nothing if that's a terminal, where nobody knows that t3rig waits."""
+    return "" if sys.stdin is None or sys.stdin.isatty() else sys.stdin.read()
+
+
+def _question(args: argparse.Namespace, path: Path) -> dict[str, Any]:
+    """The open question with this number. A card has at most one round of them."""
+    card = args.card.removeprefix("#")
+    rounds = questions.of_card(path, card)
+    if not rounds or not any(row["open"] for row in rounds[-1]):
+        raise TaskError(f"card {card_ref(card)} has no open questions")
+    found = next((row for row in rounds[-1] if row["number"] == args.question), None)
+    if found is None:
+        numbers = ", ".join(str(row["number"]) for row in rounds[-1])
+        raise TaskError(f"card {card_ref(card)} has no question {args.question}, only {numbers}")
+    return found
+
+
+def _questions(args: argparse.Namespace, path: Path) -> None:
+    if args.card:
+        card = args.card.removeprefix("#")
+        rounds = questions.of_card(path, card)[-1:]
+        if not rounds:
+            print(f"Card {card_ref(card)} has no questions.")
+    else:
+        cards = dict.fromkeys(row["card"] for row in questions.still_open(path))
+        rounds = [questions.of_card(path, card)[-1] for card in cards]
+        if not rounds:
+            print("No questions are open.")
+    print("\n\n\n".join(questions.listed(rows) for rows in rounds))
+
+
 def _run(args: argparse.Namespace) -> None:
     if args.command == "login":
         _login(args.access)
@@ -179,6 +252,19 @@ def _run(args: argparse.Namespace) -> None:
             print(f"{project.tracker.repo} isn't paused.")
     elif args.command == "pair":
         _pair(project)
+    elif args.command == "questions":
+        _questions(args, state_file(project))
+    elif args.command == "answer":
+        path, at = state_file(project), datetime.now().astimezone()
+        row = _question(args, path)
+        answer = questions.recommended(row) if args.accept else _typed()
+        questions.answer_as_lead(path, row, unmarked(answer), args.because, args.said, at)
+        print(f"Question {row['number']} of card {card_ref(row['card'])} has the lead's answer.")
+    elif args.command == "pass-on":
+        path = state_file(project)
+        row = _question(args, path)
+        questions.pass_on(path, row, unmarked(_typed()), unmarked(args.recommend), args.choice)
+        print(f"Question {row['number']} of card {card_ref(row['card'])} is with the operator.")
     elif args.command == "paper":
         t3, path = T3Code(), state_file(project)
         import_files(path)

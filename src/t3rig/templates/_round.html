@@ -1,0 +1,90 @@
+{# Agents' questions, one by one. questions.js sends the answers, and keeps what's chosen and written
+   when the page updates: `data-question` and `data-fold` say which part is which. #}
+{% macro more(q, key) %}
+{% if q.body and not q.whole %}
+{% if q.long %}<details data-fold="more-{{ key }}-{{ q.id }}"><summary>More about this question</summary><div class="said">{{ q.body|markdown(4) }}</div></details>
+{% else %}<div class="said">{{ q.body|markdown(4) }}</div>{% endif %}
+{% endif %}
+{% if q.intro %}
+<details data-fold="intro-{{ key }}-{{ q.id }}"><summary>What the agent wrote before its questions</summary><div class="said">{{ q.intro|markdown(4) }}</div></details>
+{% endif %}
+{% endmacro %}
+
+{% macro ask(card_id, questions, key) %}
+<form class="round" data-round="{{ key }}-{{ card_id }}" autocomplete="off">
+  {% if questions|length > 1 %}<button type="button" data-recommended>Take all recommendations</button>{% endif %}
+  {% for q in questions %}
+  <fieldset data-question="{{ q.id }}" data-seen="{{ q.version }}" aria-describedby="why-{{ q.id }}">
+    <legend><span class="fact">{% if questions|length > 1 %}{{ loop.index }} of {{ questions|length }}{% endif %}</span> <span>{{ "Its questions" if q.whole else q.title|in_line }}</span></legend>
+    <div id="why-{{ q.id }}">
+    {% for why in q.whys %}<p class="why">{{ why|in_line }}</p>{% endfor %}
+    {% if q.note %}<div class="said note">{{ q.note|markdown(4) }}</div>{% endif %}
+    </div>
+    {% if q.whole %}<div class="said questions">{{ q.body|markdown(4) }}</div>{% endif %}
+    {{ more(q, key) }}
+    {% for option in q.options %}
+    <label class="option"><input type="radio" name="q{{ q.id }}" value="{{ option.text }}"{% if option.recommended %} data-best{% endif %}>
+      <span><b>{{ option.text|in_line }}</b>
+      {%- if option.by and not (q.whole and option.by == ["agent"]) %} <small>{{ "recommended by the lead" if "lead" in option.by else "recommended" if option.recommended else "recommended by the agent" }}</small>{% endif %}
+      {% if option.meaning %}<span class="meaning">{{ option.meaning|in_line }}</span>{% endif %}
+      {% if option.why %}<span class="meaning because">{{ option.why|in_line }}</span>{% endif %}</span></label>
+    {% endfor %}
+    <label class="option"><input type="radio" name="q{{ q.id }}" data-else> <span><b>Something else</b></span></label>
+    <button type="button" class="add" data-note>Add a note</button>
+    <label class="write"><span class="own">Your answer</span><span class="extra">Your note</span>
+      <textarea name="text" rows="3" autocomplete="off"></textarea></label>
+    <output role="status"></output>
+  </fieldset>
+  {% endfor %}
+  <p class="send"><button data-send>Send answers</button> <span class="fact" data-left></span></p>
+  <output role="status"></output>
+</form>
+{% endmacro %}
+
+{# `alone`: not on its card, so it says which one. #}
+{% macro given(q, key, alone=False) %}
+<li data-given="{{ q.id }}" data-by="{{ q.who if q.answered }}">
+  <h4>{{ "Its questions" if q.whole else q.title|in_line }}</h4>
+  {% if alone %}<p class="fact"><a href="/cards/{{ q.card }}">{{ q.ref }} {{ q.card_title }}</a> · {{ q.step }} · {{ q.answered|on }}</p>{% endif %}
+  {% if q.answered %}
+  <p class="fact">{{ q.who }}{% if q.how == "t3" and q.link %}: <a href="{{ q.link }}">open its thread</a>{% endif %}{% if not alone %} · {{ q.answered|on }}{% endif %}</p>
+  {% if q.answer %}<div class="said">{{ q.answer|markdown(5) }}</div>{% endif %}
+  {% if q.reason %}<div class="said fact">{{ ("Because: " ~ q.reason)|markdown(5) }}</div>{% endif %}
+  {% if q.said %}<div class="said fact">{{ ("Your words, as the lead gives them: " ~ q.said)|markdown(5) }}</div>{% endif %}
+  {% if q.objection %}<div class="said">{{ ("**You see it differently:** " ~ q.objection)|markdown(5) }}</div>
+  {% elif q.answered_by == "lead" %}
+  <details data-fold="differ-{{ key }}-{{ q.id }}"><summary>I see it differently</summary>
+    <form class="answer" data-object="{{ q.id }}" data-round="{{ key }}-{{ q.id }}" autocomplete="off">
+      <label>What you’d say instead<textarea name="text" rows="3" autocomplete="off"></textarea></label>
+      <p class="fact">It’s posted on the card as your comment, and goes to the lead. The agent gets it too, if it’s still in this conversation.</p>
+      <button>Send</button>
+      <output role="status"></output>
+    </form>
+  </details>
+  {% endif %}
+  {% else %}<p class="fact">{{ "It wasn’t answered, and isn’t asked any more" if q.over else "Still open" }}</p>{% endif %}
+  {% if q.whole %}<details data-fold="more-{{ key }}-{{ q.id }}"><summary>What it asked</summary><div class="said">{{ q.body|markdown(5) }}</div></details>
+  {% else %}{{ more(q, key) }}{% endif %}
+</li>
+{% endmacro %}
+
+{# The round that a card's agent waits at. #}
+{% macro current(card, key) %}
+{% set round = card.round %}
+{% if round.mine %}{{ ask(card.id, round.mine, key) }}{% endif %}
+{% for by, title in [("lead", "The lead answered"), ("operator", "You answered")] %}
+{% set found = round.answered|selectattr("answered_by", "equalto", by)|list %}
+{% if found %}
+<details data-fold="{{ by }}-{{ key }}-{{ card.id }}"><summary>{{ title }} {{ found|length }}{% if round.mine %} other{{ "s" if found|length > 1 }}{% elif not round.lead %}{{ " question" if found|length == 1 else " questions" }}{% endif %}</summary>
+<ul class="given">{% for q in found %}{{ given(q, key) }}{% endfor %}</ul></details>
+{% endif %}
+{% endfor %}
+{% endmacro %}
+
+{# All earlier rounds of a card. #}
+{% macro earlier(rounds) %}
+{% for round in rounds %}
+<details data-fold="round-{{ round[0].id }}"><summary>{{ round[0].step }}, round {{ round[0].round }}: {{ round|length|many }}, {{ round[0].asked|on }}</summary>
+<ul class="given">{% for q in round %}{{ given(q, "earlier") }}{% endfor %}</ul></details>
+{% endfor %}
+{% endmacro %}

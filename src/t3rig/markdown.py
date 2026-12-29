@@ -77,6 +77,12 @@ def _parser() -> MarkdownIt:
 _PARSER = _parser()
 
 
+@lru_cache(maxsize=1024)
+def in_line(text: str) -> Markup:
+    """The same for a text on one line, such as a question's title: only bold, code and links."""
+    return Markup(_PARSER.renderInline(text, {"level": 6}))
+
+
 @lru_cache(maxsize=256)  # The pages are made again at every change.
 def markdown(text: str, level: int) -> Markup:
     """The text as HTML that's safe on a page. Its highest heading gets this level."""

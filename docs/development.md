@@ -30,7 +30,7 @@ Each part prints its own result, in any order, so look for three that passed: `w
 one failed.
 
 **The browser tests** in `tests/test_browser.py` check the pages' own scripts in a real browser, on
-[try-outs](#trying-t3rig-out). They take about a minute, so a plain `pytest` leaves them out.
+[try-outs](#trying-t3rig-out). They take a few minutes, so a plain `pytest` leaves them out.
 Install the browser once, and again after an update of `playwright` in `uv.lock`:
 
 ```sh
@@ -38,7 +38,7 @@ uv run playwright install --only-shell chromium   # Into ~/.cache/ms-playwright.
 uv run pytest -m browser
 ```
 
-Without the browser they're skipped, and the result says so: "16 skipped" isn't a pass. On GitHub, `test` installs it,
+Without the browser they're skipped, and the result says so: "23 skipped" isn't a pass. On GitHub, `test` installs it,
 and fails without it. If the browser itself doesn't start, it may miss system libraries:
 `uv run playwright install-deps chromium` installs them, with `sudo`.
 
@@ -76,10 +76,12 @@ In a script, use a function instead of the alias: `tryout() { uv run python test
 `tryout --help` lists the rest, and `tryout <command> --help` its options:
 
 - **Several at once:** give each its own name, such as the card's number and a word (`45-pause`).
-- **Any t3rig command** runs with `tryout t3rig <name> …`. `run --once` polls once. To see what a stop
+- **Any t3rig command** runs with `tryout t3rig <name> …`, also one that reads stdin, such as
+  `echo Green | tryout t3rig one answer 1 1 --because "the logo"`. `run --once` polls once. To see what a stop
   halfway does, use `tryout halt <name>`, with `--hard` for a crash, and then `run` again.
 - **The agents' other replies:** `end --line "T3RIG CHANGES"` for findings, `--line "T3RIG BLOCKED"`, and
-  `--line ""` for questions. `--status failed` is a run that broke. This is one that Claude's usage
+  `--line ""` for [questions](tasks.md#questions), such as `end one 1 "$(cat round.md)" --line ""`. A `ready-check` can end with
+  `--line "T3RIG WAIT #2"`. `--status failed` is a run that broke. This is one that Claude's usage
   limit stopped, with a reset time that's soon: `end one 1 "You've hit your 5-hour limit · resets 3:20pm (Europe/Berlin)" --line ""
   --status failed`. t3rig goes on two minutes after that time.
 - **The operator:** `comment`, also `--on pull`, `line` or `review`, `move` to a column, and `label`, which

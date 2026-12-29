@@ -9,12 +9,14 @@ from test_scheduler import EXAMPLE, runner, speccing  # noqa: F401
 from t3rig.boards import TrackerError
 from t3rig.page import BoardServer, create_app
 from t3rig.project import load_project
+from t3rig.questions import FORM
 from t3rig.scheduler import Scheduler, lead_file
 from t3rig.snapshot import snapshot
-from t3rig.state import save_state
+from t3rig.state import database, save_state
 from t3rig.t3 import T3Error
 
-LEAD = ("lead", "t3rig: card #1 is now in Needs answer: its agent asks questions. url")
+ASKED = "t3rig: card #1 is now in Needs answer: its agent asks questions. It asks 1 question. "
+LEAD = ("lead", ASKED + "See `t3rig questions 1`. url")
 
 
 @pytest.fixture
@@ -35,6 +37,12 @@ def turn(runner, text, status="completed"):  # noqa: F811
     runner.t3.say(thread(runner), text)
     runner.t3.put("test", threadId=thread(runner), status=status)
     runner.tick()
+
+
+def older(runner):  # noqa: F811
+    """Its open round is from a t3rig that didn't keep the questions one by one."""
+    with database(runner.path) as db:
+        db.execute("DELETE FROM questions")
 
 
 def rounds(runner, text):  # noqa: F811
@@ -91,12 +99,14 @@ def test_an_answer_on_the_card_goes_to_the_same_thread(talking):
     assert [tid for tid, _ in t3.sent].count(thread(talking)) == 2  # The prompt and the answer.
 
 
-def test_ready_without_a_comment_accepts_the_recommendations(talking):
+def test_ready_without_a_comment_accepts_an_older_rounds_recommendations(talking):
     turn(talking, "1. Blue?")
+    older(talking)
     to(talking, "ready")
     talking.tick()
     assert t3_said(talking) and "recommended answers" in t3_said(talking)
     turn(talking, "2. Dark?")
+    older(talking)
     talking.t3.put("test", threadId=thread(talking), status="running")  # Answered in T3 too.
     sent = talking.t3.sent.copy()
     to(talking, "ready")
@@ -114,9 +124,11 @@ def t3_said(runner):  # noqa: F811
 def test_done_after_two_rounds_writes_the_spec(talking):
     board, t3 = talking.board, talking.t3
     turn(talking, "1. Blue?")
+    board.comment("1", "Yes")
     to(talking, "ready")
     talking.tick()
     turn(talking, "2. Dark?")
+    board.comment("1", "Yes")
     to(talking, "ready")
     talking.tick()
     turn(talking, "## Intent\nDark blue\nT3RIG DONE")
@@ -132,9 +144,10 @@ def test_a_restart_carries_on(talking):
     again = Scheduler(talking.project, talking.board, talking.t3, talking.path)
     again.tick()
     assert len(rounds(again, "1. Blue?")) == 1
+    again.board.comment("1", "green please")
     to(again, "ready")
     again.tick()
-    assert again.board.rows["1"].state == "running" and "recommended" in again.t3.sent[-1][1]
+    assert again.board.rows["1"].state == "running" and "green please" in again.t3.sent[-1][1]
 
 
 def test_a_waiting_conversation_frees_its_slot(talking):
@@ -144,9 +157,10 @@ def test_a_waiting_conversation_frees_its_slot(talking):
     talking.t3.threads[0]["status"] = "running"  # #2's thread, at work.
     talking.tick()
     assert rows["2"].state == "running" and len(talking.t3.launched) == 2
+    talking.board.comment("1", "green please")
     to(talking, "ready")
     talking.tick()
-    assert rows["1"].state == "running" and "recommended" in talking.t3.sent[-1][1]
+    assert rows["1"].state == "running" and "green please" in talking.t3.sent[-1][1]
 
 
 @pytest.mark.parametrize("state", ["closed", "done", None])
@@ -210,7 +224,8 @@ ASKS = "end your turn with them and none of these lines"
 
 
 def test_a_talks_prompt_says_how_to_ask(talking):
-    assert ASKS in talking.t3.sent[0][1]
+    told = talking.t3.sent[0][1]
+    assert ASKS in told and FORM in told and "2 to 4 choices" in told
 
 
 def test_other_prompts_are_unchanged(runner):  # noqa: F811
@@ -220,6 +235,7 @@ def test_other_prompts_are_unchanged(runner):  # noqa: F811
 
 def test_the_pages_show_a_waiting_conversation(talking):
     turn(talking, "1. Blue?")
+    older(talking)
     server = BoardServer(talking, 30)
     server.refresh()
     link = talking.runs["1"]["link"]

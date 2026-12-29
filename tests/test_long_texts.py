@@ -136,7 +136,7 @@ def test_answers_that_are_too_long_wait_with_the_conversation_open(talking):  # 
     board.notes["1"][index] = "shorter"
     to(talking, "ready")
     talking.tick()
-    assert t3.sent[-1] == (tid, "The answers, from the card:\n\nshort answer\n\nshorter")
+    assert t3.sent[-1][0] == tid and t3.sent[-1][1].endswith("\n\nshort answer\n\nshorter")
     assert board.rows["1"].state == "running"
 
 

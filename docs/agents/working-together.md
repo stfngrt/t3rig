@@ -8,11 +8,13 @@ flowchart TD
     Operator -->|wishes, yes or no| Lead
     Lead -->|questions, links| Operator
     t3rig ==>|what needs it, with a link| Lead
-    Lead -->|writes it, answers, moves it to Ready| Card
+    Lead -->|writes it, moves it to Ready| Card
     Operator -->|comments, or moves it to Ready| Card
     t3rig <-->|reads the column, posts replies| Card
     t3rig <-->|card and instructions out, reply back| Agents
-    Operator -->|answers and permissions, in T3| Agents
+    Lead -->|answers questions first, or passes them on, by command| t3rig
+    Operator -->|answers the rest on Needs you| t3rig
+    Operator -->|permissions, in T3| Agents
     Agents -->|builder opens it, checks add remarks| MR[Merge request]
     Operator -->|merges or comments| MR
     Lead -->|comments, merges on the operator's yes| MR

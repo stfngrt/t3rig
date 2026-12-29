@@ -63,7 +63,8 @@ workflows:
   build: {steps: [implement, review], reviews: 1}
   spec: {steps: [spec, challenge], reviews: 1, then: build}
 tasks:
-  ready-check: {provider: claude-code, mode: auto, talks: true, instructions: Ask first.}
+  ready-check: {provider: claude-code, mode: auto, talks: true, waits: true,
+                instructions: Ask first.}
   implement: {provider: claude-code, mode: auto, instructions: Build it.}
   review: {provider: claude-code, mode: auto, returns_to: implement, instructions: Review it.}
   try-it: {provider: claude-code, mode: auto, returns_to: implement, instructions: Use it.}
@@ -991,7 +992,8 @@ def remove(folder: Path) -> None:
 
 
 def t3rig(folder: Path, args: list[str], more: dict[str, str] | None = None) -> tuple[str, int]:
-    """Run the real command in the try-out's checkout. `run` without `--once` stays running."""
+    """Run the real command in the try-out's checkout. `run` without `--once` stays running. What's
+    typed into this program goes on to those that read it."""
     port, own = (folder / "page.port").read_text(), folder / "app" / "tasks.yaml"
     if args[:1] == ["run"]:
         args = ["run", "--port", port, "--interval", "1", *args[1:]]
@@ -1003,15 +1005,17 @@ def t3rig(folder: Path, args: list[str], more: dict[str, str] | None = None) -> 
         raise Refused(f"port {REAL_PORT} is the real t3rig's")
     check_tasks(own, folder)
     stays = wanted.command == "run" and not wanted.once
-    log = folder / ("t3rig.log" if stays else "command.log")
+    log, typed = folder / ("t3rig.log" if stays else "command.log"), folder / "typed.txt"
+    reads = wanted.command == "pass-on" or (wanted.command == "answer" and not wanted.accept)
+    typed.write_text(sys.stdin.read() if reads and not sys.stdin.isatty() else "")
     command, env = program(folder)
     began = log.stat().st_size if stays and log.exists() else 0
-    with log.open("a" if stays else "w") as out:
+    with log.open("a" if stays else "w") as out, typed.open() as stdin:
         process = subprocess.Popen(
             [*command, *args],
             cwd=folder / "app",
             env=env | (more or {}),
-            stdin=subprocess.DEVNULL,
+            stdin=stdin,
             stdout=out,
             stderr=subprocess.STDOUT,
             start_new_session=True,  # Ctrl-C or the end of the tester's shell doesn't stop it.

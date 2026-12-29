@@ -10,9 +10,9 @@ people. Boxes titled "In this repository" describe how t3rig itself is developed
 :file: workflow-overview.html
 ```
 
-A card that can't go on waits in **Needs answer**, which the overview doesn't show. Answering its
-agent's questions in T3 brings it back. So does moving it to Ready, after commenting
-if there's something to answer.
+A card that can't go on waits in **Needs answer**, which the overview doesn't show. If its agent asks
+questions, answering them brings it back, best on t3rig's page "Needs you". Otherwise move it to Ready, after
+commenting if there's something to answer.
 
 Cards and their threads do the work, one for each step. The {term}`lead` is the one lasting thread: it answers the agents'
 questions first and passes on to the operator only what it can't.
@@ -133,9 +133,9 @@ For each step, t3rig:
 
 ### `small`, `change`, `careful` and `build`
 
-1. **ready-check** (only in `change` and `careful`) asks what a builder would otherwise guess, and
-   whether to wait if a card it comes after isn't live yet, in {term}`question rounds <question
-   round>`. Its last reply repeats the answers, and says whether the lead or the operator gave each.
+1. **ready-check** (only in `change` and `careful`) asks what a builder would otherwise guess, in
+   {term}`question rounds <question round>`. If a card it comes after isn't live yet, it waits for that first,
+   by itself. Its last reply repeats the answers, and says whether the lead or the operator gave each.
 2. **implement** changes the code, runs every check in {doc}`development` and fixes what fails
    until they all pass. t3rig runs no checks itself. In this repository it then commits, pushes
    `issue-<n>`, opens or updates the merge request, and fixes what fails in its pipeline. It also
@@ -159,8 +159,8 @@ the fixes with the findings, or reads work that nobody reviewed itself, before i
 
 1. **spec** reads the card and the code, and asks for the decisions they don't settle, in
    {term}`question rounds <question round>`. It researches unknowns outside the project first. t3rig
-   posts each round on the card with the thread's link, and the card waits in Needs answer. The
-   thread stays open, and the answers go to it. Its instructions have it agree in a round how the
+   posts each round on the card with the thread's link, and the card waits in Needs answer until every
+   question is answered. The thread stays open, and the answers go to it. Its instructions have it agree in a round how the
    result will be tested, so expect at least one. Then its reply becomes the card's description,
    above the original text.
 2. **challenge** reads only that description, and sends it back if a builder would have to guess. That
@@ -189,14 +189,15 @@ pages tell questions in a conversation, specs to approve and a failed go-live fr
 | | What happens | What t3rig tells the lead |
 |---|---|---|
 | 1 | The lead moves the card to Ready, with the operator's yes in a comment | |
-| 2 | `ready-check` asks three questions. t3rig posts them on the card | "card #18 is now in Needs answer: its agent asks questions", with the card's link |
+| 2 | `ready-check` asks three questions. t3rig posts them on the card | "card #18 is now in Needs answer: its agent asks questions. It asks 3 questions", with the card's link |
 | 3 | The operator accepts all three recommendations. The lead puts the answers on the card and moves it to Ready | |
 | 4 | t3rig passes them to the same thread, which finishes. `implement` opens the merge request | |
 | 5 | `review` finds a mistake and says so on the merge request. `implement` fixes it | Nothing: the card only went back a step |
 | 6 | The second `review` passes | "card #18 is now in Approve, at its merge request", with both links |
 | 7 | The operator decides, and the merge request is merged. t3rig goes live, moves the card to Done and closes it | "card #18 is now in Done", with the card's link |
 
-Now the lead would answer first in step 3 and pass on only what it can't settle, and the merge request,
+Now the lead would answer first in step 3, by command, and pass on only what it can't settle. The operator would
+answer that on the page, the card would go on by itself, and the merge request,
 on GitHub, would list its answers. There would be no second review in step 6: the card would go to Approve
 after the fix, and the message would add "Not checked again: the builder changed something after review ran".
 A comment from the operator would also reach the lead, as below.
@@ -213,6 +214,7 @@ A comment from the operator would also reach the lead, as below.
   It also leaves out those a builder or a conversation was already given, those from other accounts and
   those from before there was a lead.
 - questions were answered in a card's thread in T3, with the thread's link.
+- the operator sees one of the lead's answers differently, with the card's link.
 - a card's merge request was closed without merging, once.
 - an agent waits for permission or an answer in a card's thread. The message links to the thread.
 - a card has two column labels. The message names both columns.
@@ -253,8 +255,8 @@ card moves between its steps, or someone pauses or resumes t3rig.
   permission prompts, cards t3rig has no record of and cards with two column labels.
 - The board page shows a card with two column labels once, in a "Two columns" section before the
   other columns, with both names. The section is there only while there is such a card.
-- For a conversation, "Needs you" and the card's page show the questions, with a box for the answer and a
-  link to the thread.
+- For a conversation, "Needs you" and the card's page show the questions that are with the operator one by one, with
+  choices, and apart from them those the lead has or answered. "Needs you" also lists all the lead's answers of the last 7 days.
 - The board page shows failed polls from the first one, and their error. "Needs you" and the paper
   don't.
 - "Settings" shows and changes the settings that vary from day to day: the number of places, models and
@@ -263,12 +265,16 @@ card moves between its steps, or someone pauses or resumes t3rig.
 
 **To answer questions in a conversation**, do one of these:
 
-- **On t3rig's pages,** write the answer on the card's page or in "Needs you", or accept all recommended
-  answers with one button. That does the same as answering on the card.
+- **On t3rig's pages,** pick or write an answer to each question in "Needs you" or on the card's page, and send
+  them, all at once or in parts. Once none is open, the card goes on by itself, with a comment that says who answered what.
 - **In T3,** reply in the thread. The card goes back to In progress by itself. t3rig doesn't copy
   the answer to the card.
 - **On the card,** comment, then move it to Ready. t3rig sends the comments made since the questions
-  to the thread, and only the reply to them counts. **Ready without a comment accepts the recommended answers,** so comment first.
+  to the thread, and only the reply to them counts. **Ready without a comment answers nothing:** t3rig moves the
+  card back and says which questions are open.
+
+The lead answers first, with t3rig's commands, and passes on what it can't. What it hasn't dealt with after 15 minutes goes to
+the operator by itself. {doc}`tasks` has [the details](tasks.md#questions).
 
 **To answer any other card in Needs answer**, comment on it, then move it to Ready. Approving a spec needs
 no comment.
@@ -294,8 +300,7 @@ move by a person, which can stop its work. t3rig doesn't guess which column was 
 The `spec` and `ready-check` tasks have `talks`. Section 6 says who answers what. Also:
 
 - **Questions in a conversation** the lead answers first, by the rule under "A card asks questions" in its
-  instructions. Then it comments with who answered what and moves the card to Ready. The merge request
-  lists the lead's answers, so the operator can object there.
+  instructions. The operator can object on t3rig's pages at once, or at the merge request, which lists the lead's answers.
 - **A comment from the operator,** without a 🤖 line, can answer a question or ask for changes on a merge
   request. It's never a yes to new work, a spec, a plan, a merge, publishing or what agents may do.
 :::
@@ -348,7 +353,7 @@ counts as the operator's. Without a lead, all of it is the operator's.
 |---|---|---|---|
 | Say what's wanted | Operator | T3 (to the lead) or GitLab | There's no card |
 | Move a card to Ready | Operator; lead for work the operator asked for or approved | GitLab or the board page | It stays where it is |
-| Answer questions in a conversation | Lead; operator for those it can't answer | T3, in the card's thread, or GitLab: comment, then Ready. The operator also on the card's page | It stays in Needs answer with its thread open. Other cards go on |
+| Answer questions in a conversation | Lead; operator for those it can't answer | The lead by command. The operator on the page Needs you or the card's page, in T3 in the card's thread, or on GitLab: comment, then Ready | After 15 minutes the lead's go to the operator. Then it stays in Needs answer with its thread open. Other cards go on |
 | Answer any other card in Needs answer | Operator; lead if the answer is already known | GitLab: comment, then Ready. The operator also on the card's page | It stays in Needs answer. Other cards go on, unless it was built already: then it keeps its place, and with `max_parallel: 1` they wait, except specs and plans |
 | Approve a spec | Operator; the lead then moves the card | GitLab or the board page. The operator also on the card's page | It stays in Needs answer. Nothing is built |
 | Agree to a plan's child cards | Operator | The card's page, or GitLab: comment, then Ready | No child cards are created |

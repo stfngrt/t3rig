@@ -58,7 +58,7 @@ def breaks(r):
 @pytest.mark.parametrize(
     ("story", "why"),
     [
-        (asks, "its agent asks questions"),
+        (asks, "its agent asks questions. It asks 1 question. See `t3rig questions 1`"),
         (approves, "a spec waits for approval"),
         (blocks, "its agent is blocked"),
         (breaks, "something went wrong"),

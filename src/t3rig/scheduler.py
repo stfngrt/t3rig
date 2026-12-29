@@ -8,19 +8,21 @@ import re
 import threading
 import time
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from t3rig import finished, folder, live, settings
+from t3rig import finished, folder, live, questions, settings
 from t3rig.boards import (
     Board,
     Card,
     Comment,
     MergeRequest,
     Merging,
+    Missing,
     TrackerError,
     by_person,
     card_ref,
@@ -60,7 +62,10 @@ MAX_REPLY = 12000  # Characters of an agent's reply that go on the card.
 ORIGINAL = "<!-- t3rig: original request -->"  # In a description: what a person wrote is below.
 HANDOVER = "<!-- t3rig: approved work starts here -->"  # In a comment: older ones are settled.
 QUESTIONS = "<!-- t3rig: question round -->"  # In a comment: the answers are the ones after it.
-MARKERS = (ORIGINAL, HANDOVER, QUESTIONS)
+OBJECTION = "<!-- t3rig: objection -->"  # In the operator's comment: it answers no question.
+MARKERS = (ORIGINAL, HANDOVER, QUESTIONS, OBJECTION)
+ANSWERED = "The answers to your questions"  # How the message with them starts,
+OBJECTED = "The operator sees an answer of the lead's differently"  # and one with an objection.
 UNSENT = "t3rig: the answers on this card weren't sent"  # How that comment starts.
 KEPT = 1000  # Characters that stay of an older comment when a step's message is too long.
 LEFT_OUT = "[Left out by t3rig: "  # In place of an older comment, before its link.
@@ -74,6 +79,9 @@ LIMIT_OVER = (  # To an agent that Claude's usage limit stopped, in its own thre
     "were told before."
 )
 STOP_SECONDS = 1  # A stop signal can reach a go-live command this long before it reaches t3rig.
+# Characters of the operator's comments that answer a round: the page's answers go with them.
+MAX_COMMENTS = MAX_MESSAGE - questions.ROOM - 10_000
+LOOK_SECONDS = 1  # Between two looks for new answers.
 TURNS = 20  # How many of a thread's messages are read to tell its earlier turns.
 GIVEN = 500  # How many ids of comments that agents were given are kept, the newest.
 FAILING = timedelta(minutes=10)  # Polls fail this long before the lead hears of it.
@@ -244,7 +252,18 @@ def answers(comments: list[tuple[int, str]]) -> list[tuple[int, str]]:
     """The comments since the last question round was posted, without t3rig's own on answers that
     were too long."""
     last = max((i for i, (_, text) in enumerate(comments) if QUESTIONS in text), default=-1)
-    return [(i, text) for i, text in comments[last + 1 :] if not text.startswith(UNSENT)]
+    since = comments[last + 1 :]
+    return [(i, text) for i, text in since if not text.startswith(UNSENT) and OBJECTION not in text]
+
+
+def is_there(text: str, comments: list[tuple[int, str]]) -> bool:
+    """Whether one of these comments is this text. A tracker can change the spaces, and escape a
+    line that it would take for a command, such as `/close`."""
+
+    def plain(body: str) -> list[str]:
+        return re.sub(r"(?m)^\\/", "/", body.replace("\r", "")).split()
+
+    return any(plain(body) == plain(text) for _, body in comments)
 
 
 def newest(comments: list[tuple[int, str]]) -> int:
@@ -336,8 +355,18 @@ def closing(template: Template, can_return: bool, branch: str | None, where: str
         "without the explanation in brackets:\n"
         + "\n".join(endings)
         + (
-            "\n\nTo ask the operator questions instead, end your turn with them and none of "
-            "these lines. Their answers come back in this thread."
+            "\n\nTo ask questions instead, end your turn with them and none of these lines. The "
+            "project's lead answers what it can, and the operator the rest. The answers come back "
+            "in this thread. Ask in exactly this form:\n\n"
+            f"{questions.FORM}\n\n"
+            "Give each question its own number and a `Recommended`, which starts with the exact "
+            "words of one of the choices, before its colon. `For` is `lead` or `operator`: who "
+            "has to answer, and why. Every question for the operator needs 2 to 4 choices that "
+            "really differ, also one that's only yes or no, each with what it means for them after "
+            'a colon. The pages add "Something else". A question for the lead can do without '
+            "choices. Word each question for someone who hasn't read the code. Ask everything in "
+            "one round that can be answered now, and leave what depends on another answer for the "
+            "next round."
             if template.talks
             else ""
         )
@@ -529,6 +558,7 @@ class Scheduler:
         self.listed: set[str] = set()  # The cards of the last poll.
         self.clock: Callable[[], datetime] = lambda: datetime.now(UTC)
         self.show: Callable[[], None] = lambda: None  # Has the pages show what's going live.
+        self.counted: datetime | None = None  # Up to when the lead's time for questions ran.
         self.unmoved = ""  # Why `settings.move` couldn't write an older t3rig's settings.
         self.stopping = threading.Event()  # Set once t3rig was told to stop, by the page server.
 
@@ -679,7 +709,14 @@ class Scheduler:
         self.save()
         self.publish(card, run)
 
-    def publish(self, card: Card, run: dict) -> None:
+    def latest(self, card: Card) -> list[tuple[int, str]]:
+        """The card's last comment of t3rig's own."""
+        said = self.board.comments(card.id)
+        return [(i, text) for i, text in said if text.startswith(("t3rig:", "t3rig ·"))][-1:]
+
+    def publish(self, card: Card, run: dict, again: bool = False) -> None:
+        """Carry out what `run` says about the card's next column. `again`: that was begun in an
+        earlier poll."""
         card = self.cards[card.id]  # The caller's can be from before a move in this poll.
         target = run["target"]
         talking = run.get("talking")  # The conversation goes on, in the same thread.
@@ -693,7 +730,9 @@ class Scheduler:
             del run["spec"]
             self.save()
         if run.get("summary"):
-            self.board.comment(card.id, run["summary"])
+            # If t3rig stopped just after posting a round, it's there already.
+            if not (again and talking and is_there(run["summary"], self.latest(card))):
+                self.board.comment(card.id, run["summary"])
             run.pop("summary")
             self.save()
         if not talking:
@@ -708,7 +747,10 @@ class Scheduler:
         if card.state != target:
             self.move(card, target)
         why = run.pop("why", None)
-        if target in {"blocked", "done"} or (target == APPROVE and "live" not in run):
+        moved_back = talking and target == "blocked" and not why
+        if moved_back:
+            pass  # The lead has heard of this round.
+        elif target in {"blocked", "done"} or (target == APPROVE and "live" not in run):
             link = run.get("mr", {}).get("url")
             self.tell_lead(card.id, card.url, target, why, link, run.get("note", ""))
         run.pop("note", None)
@@ -807,7 +849,7 @@ class Scheduler:
         """Keep a message for each of these comments, if a person wrote it and no agent has it."""
         for comment in comments:
             known = comment.id in self.given or comment.id in self.given_code
-            if by_person(comment.body) and not known:
+            if by_person(comment.body) and not known and OBJECTION not in comment.body:
                 where = "the merge request of card" if comment.merge_request else "card"
                 self.mail[f"comment:{comment.id}"] = {
                     "text": f"t3rig: the operator commented on {where} {card_ref(comment.card)}. "
@@ -1021,10 +1063,9 @@ class Scheduler:
             return None, f"has another {' and '.join(changed)} now"
         return last, ""
 
-    def arrived(self, card: Card, run: dict, template: Template) -> bool:
+    def arrived(self, sending: dict, start: str) -> bool:
         """Whether the message in `sending` reached its thread, though t3rig stopped or got an error
-        before it knew: a turn that wasn't there before starts with it."""
-        sending = run["sending"]
+        before it knew: a turn that wasn't there before begins with its `start`."""
         try:
             detail = self.t3.show_thread(sending["thread"], TURNS)
         except T3Error as exc:
@@ -1034,7 +1075,7 @@ class Scheduler:
         return any(
             message.get("role") == "user"
             and message.get("runId") not in sending["before"]
-            and (message.get("text") or "").startswith(reopening(card, template))
+            and (message.get("text") or "").startswith(start)
             for message in detail.get("messages") or []
         )
 
@@ -1062,7 +1103,7 @@ class Scheduler:
         flow = self.project.select(card.labels)[1]
         template = self.project.tasks[flow.steps[run["step"]]]
         if "sending" in run:
-            if self.arrived(card, run, template):
+            if self.arrived(run["sending"], reopening(card, template)):
                 sending = run.pop("sending")
                 sent = {key: sending.pop(key) for key in ("given", "seen", "last")}
                 run.update(sending)
@@ -1259,7 +1300,10 @@ class Scheduler:
         if card.id in self.asking:
             self.asking.discard(card.id)
             self.save()
-        if run["state"] == "blocked":  # A conversation waits for the operator.
+        if run["state"] == "blocked" and (asked := self.asked(card.id, run)):
+            if not self.converse(card, run, flow, asked, is_busy(thread), turn):
+                return
+        elif run["state"] == "blocked":  # A round from an older t3rig.
             if is_busy(thread) or turn != run.get("asked"):
                 self.answered(card, run)
             if card.state == "ready":
@@ -1270,6 +1314,8 @@ class Scheduler:
             elif is_busy(thread):
                 self.carry_on(card, run, flow)  # Answered in T3.
                 return
+        elif self.pass_objections(card, run, is_busy(thread)):
+            return
         if is_busy(thread):
             return
         if "asked" in run and turn == run["asked"]:
@@ -1351,6 +1397,185 @@ class Scheduler:
         self.mail[f"answer:{card.id}"] = {"text": text}
         self.save()
 
+    def asked(self, card_id: str, run: dict) -> list[dict[str, Any]]:
+        """The questions of the run's round. None if an older t3rig posted it, or without one."""
+        if not run.get("asked"):
+            return []
+        return questions.of_round(self.path, card_id, run["attempt"], run["asked"])
+
+    def said(self, card_id: str) -> list[tuple[int, str]]:
+        """The operator's comments on the card since the round was posted."""
+        return [(i, text) for i, text in answers(self.board.comments(card_id)) if by_person(text)]
+
+    def converse(
+        self,
+        card: Card,
+        run: dict,
+        flow: Workflow,
+        asked: list[dict[str, Any]],
+        busy: bool,
+        turn: str | None,
+    ) -> bool:
+        """A round waits for answers, or for what comes after them: one comment with all of them,
+        the same to the agent, and the card back in its step's column. Each part is saved before
+        the next, and looked for before it's done again. True if the agent has replied to an answer
+        in T3 already, so that its reply can be dealt with."""
+        ids = [row["id"] for row in asked]
+        in_t3 = "replying" not in run and (busy or turn != run["asked"])
+        if in_t3:
+            self.answered(card, run)
+            questions.settle(self.path, ids, "t3", self.clock())
+        elif any(row["open"] for row in asked):
+            if card.state != "ready":
+                return False
+            if not (said := self.said(card.id)):
+                self.send_back(card, run, asked)
+                return False
+            size = length("\n\n".join(text for _, text in said))
+            if size > MAX_COMMENTS:
+                if not self.paused():
+                    self.refuse_answers(card, run, size, MAX_COMMENTS)
+                return False
+        if self.paused() and (card.state == "ready" or not (in_t3 or busy)):
+            return False
+        if not in_t3:
+            questions.settle(self.path, ids, "comment", self.clock())
+        asked = questions.of_round(self.path, card.id, run["attempt"], run["asked"])
+        said = self.said(card.id)
+        differ = self.objections(card.id, run)
+        text = questions.told(asked)
+        comment = f"t3rig · {asked[0]['step']} · answers\n\n{unmarked(text)}"
+        if run.get("posted") != run["asked"]:
+            if not is_there(comment, answers(self.board.comments(card.id))):
+                self.board.comment(card.id, comment)
+            run["posted"] = run["asked"]
+            self.save()
+        if in_t3 and not said and not differ and all(row["how"] == "t3" for row in asked):
+            if busy or card.state == "ready":
+                self.carry_on(card, run, flow)
+            return not busy
+        if self.paused() and not busy:
+            return False
+        pieces = [f"{ANSWERED}, round {asked[0]['round']}:", text]
+        if said:
+            pieces += ["The operator's comments on the card since then:", *(t for _, t in said)]
+        pieces += [self.objection(row) for row in differ]
+        if in_t3:
+            pieces.append(
+                "Some of this was given before the answer in this thread. If you have replied "
+                "already, take it into account and end your turn once more, with all of your reply."
+            )
+        message = "\n\n".join(pieces)
+        if length(message) > MAX_MESSAGE:
+            message = cut(message, MAX_MESSAGE - 200)
+            message += f"\n\n[Cut by t3rig: it's too long for T3. All of it is on {card.url}]"
+        self.pass_to_agent(run, message, ANSWERED, differ)
+        self.give(said)
+        if last := run.get("threads", {}).get(str(run["step"])):
+            last["got"] = [*last["got"], *(i for i, _ in said)]
+        self.carry_on(card, run, flow)
+        return False
+
+    def pass_to_agent(self, run: dict, text: str, start: str, differ: list[dict[str, Any]]) -> None:
+        """Send this to the step's thread, once, however often t3rig is stopped meanwhile. Only a
+        turn that begins after it can end the step. `differ` has the objections in it. The caller
+        saves `run` once that's all."""
+        sending = run.get("replying")
+        if not sending or not self.arrived(sending, start):
+            before = sending["before"] if sending else self.turns(run["thread"])
+            sending = {"thread": run["thread"], "before": before}
+            run["replying"] = sending | {"objections": [row["id"] for row in differ]}
+            self.save()
+            self.t3.send(run["thread"], text)
+        questions.deliver(self.path, run["replying"]["objections"], "agent")
+        run["before"] = run.pop("replying")["before"]
+
+    def send_back(self, card: Card, run: dict, asked: list[dict[str, Any]]) -> None:
+        """The card was moved to Ready while questions are open, and without a comment by the
+        operator. That answers nothing, so it goes back, and says why the first time."""
+        run.update(target="blocked", talking=True)
+        if run.get("sent_back") != run["asked"]:
+            run["sent_back"] = run["asked"]
+            names = "\n".join(
+                f"- Question {row['number']}: {questions.name(row)}" for row in asked if row["open"]
+            )
+            run["summary"] = unmarked(
+                "t3rig: moving this card doesn't answer its questions, so it's back in "
+                f"{self.project.tracker.states['blocked']}. Still open:\n\n{names}\n\nAnswer them "
+                'on t3rig\'s page "Needs you". Or comment here first and then move the card: that '
+                "answers all of them."
+            )
+        self.save()
+        self.publish(card, run)
+
+    def objections(self, card_id: str, run: dict) -> list[dict[str, Any]]:
+        """Those that the run's agent hasn't heard of, about any round of this conversation."""
+        return [
+            row
+            for row in questions.objections(self.path)
+            if row["card"] == card_id
+            and row["thread"] == run.get("thread")
+            and "agent" in row["undelivered"]
+        ]
+
+    def objection(self, row: dict[str, Any]) -> str:
+        return (
+            f"{OBJECTED}. Question {row['number']} of round {row['round']}: {questions.name(row)}\n"
+            f"The lead's answer:\n{questions.quoted(row['answer'])}\n"
+            f"The operator:\n{questions.quoted(row['objection'])}\n"
+            "The operator's word counts."
+        )
+
+    def pass_objections(self, card: Card, run: dict, busy: bool) -> bool:
+        """Send the agent at work the operator's objections, and say whether there were any. Not
+        while a usage limit holds it. If it has finished its turn, a message would start a new one:
+        during a pause, the objection waits then, and so does the reply that doesn't know of it."""
+        found = self.objections(card.id, run)
+        if "limit" in run or not (found or "replying" in run):
+            return False
+        if not found:  # They arrived, and then t3rig stopped.
+            run["before"] = run.pop("replying")["before"]
+            self.save()
+            return True
+        if self.paused() and not busy:
+            return True
+        text = "\n\n".join(self.objection(row) for row in found)
+        text += (
+            "\n\nTake this into account. If you have ended your turn already, end it once more, "
+            "with all of your reply."
+        )
+        self.pass_to_agent(run, text, OBJECTED, found)
+        self.save()
+        return True
+
+    def hear_objections(self) -> None:
+        """Post each new objection on its card, as the operator's comment, and tell the lead. The
+        agent gets it only if its conversation is still open: see `objections`."""
+        for row in questions.objections(self.path):
+            left, card_id = row["undelivered"], row["card"]
+            if "card" in left:
+                text = f"{unmarked(questions.objected(row))}\n\n{OBJECTION}"
+                with suppress(Missing):  # The card was deleted. The lead still hears of it.
+                    if not is_there(text, self.board.comments(card_id)):
+                        self.board.comment(card_id, text)
+                questions.deliver(self.path, [row["id"]], "card")
+            if "lead" in left:
+                self.mail[f"objection:{row['id']}"] = {
+                    "text": f"t3rig: the operator sees your answer to question {row['number']} on "
+                    f"card {card_ref(card_id)} differently, in a comment there. {row['card_url']}"
+                }
+                self.save()
+                questions.deliver(self.path, [row["id"]], "lead")
+            if "agent" in left and self.runs.get(card_id, {}).get("thread") != row["thread"]:
+                questions.deliver(self.path, [row["id"]], "agent")
+
+    def spend(self) -> None:
+        """The time for which questions have been with the lead: only while t3rig runs and isn't
+        paused."""
+        last, self.counted = self.counted, None if self.paused() else self.clock()
+        spent = (self.counted - last).total_seconds() if last and self.counted else 0
+        questions.spend(self.path, spent, self.clock(), self.lead() is not None)
+
     def still_asks(self, run: dict) -> bool:
         """Whether a conversation still waits at the round that was posted. T3 knows of an answer
         there before the next poll does."""
@@ -1399,12 +1624,12 @@ class Scheduler:
         self.carry_on(card, run, flow)
         return True
 
-    def refuse_answers(self, card: Card, run: dict, size: int) -> None:
+    def refuse_answers(self, card: Card, run: dict, size: int, most: int = MAX_MESSAGE) -> None:
         """Back to Needs answer, still at the same question round."""
         ready = self.project.tracker.states["ready"]
         summary = (
             f"{UNSENT}: together, the comments since the questions have {size:,} characters, and "
-            f"T3 takes at most {MAX_MESSAGE:,} in one message. Shorten or delete some and move "
+            f"T3 takes at most {most:,} in one message. Shorten or delete some and move "
             f"this card to {ready}, or answer in {run.get('link') or run['thread']}."
         )
         run.update(target="blocked", summary=summary, talking=True, why="long")
@@ -1415,16 +1640,33 @@ class Scheduler:
         """Post a round of questions on the card, and wait for the operator's answer."""
         if not turn:
             raise TaskError("T3 didn't say which turn the reply is from")
-        ready = self.project.tracker.states["ready"]
+        text, step = unmarked(text), run["steps"][run["step"]]
+        led = self.lead() is not None
+        about = {"card": card.id, "card_title": card.title, "card_url": card.url, "step": step}
+        about |= {"attempt": run["attempt"], "turn": turn}
+        about |= {"thread": run["thread"], "link": run.get("link")}
+        asked = questions.ask(self.path, about, questions.read(text), self.clock(), led)
+        ready, cut_off = self.project.tracker.states["ready"], ""
+        if len(text) > MAX_REPLY:
+            cut_off = "\n\n[Cut by t3rig. All of it is on its pages and in the thread.]"
+        first = " The lead looks at them first." if led else ""
         summary = (
-            f"t3rig · {run['steps'][run['step']]} · questions\n\n"
-            f"{QUESTIONS}\n{unmarked(text)[:MAX_REPLY]}\n\n**Your answer is needed.** Reply in "
-            f"{run.get('link') or run['thread']}, or comment here and move this card to {ready}. "
-            f"Moving it to {ready} without a comment accepts the recommended answers."
+            f"t3rig · {step} · questions\n\n"
+            f"{QUESTIONS}\n{text[:MAX_REPLY]}{cut_off}\n\n**These questions need an answer.**"
+            f'{first} The operator answers on t3rig\'s page "Needs you", or in '
+            f"{run.get('link') or run['thread']}, or comments here and then moves this card to "
+            f"{ready}. Moving it without a comment answers nothing."
         )
+        marked = [str(row["number"]) for row in asked if row["marked"] == questions.OPERATOR]
+        note = f"It asks {len(asked)} question{'s' * (len(asked) > 1)}"
+        if marked and not asked[0]["whole"]:
+            note += f", and marks {', '.join(marked)} for the operator"
+        elif marked:
+            note += ", and marks it for the operator"
+        note += f". See `t3rig questions {card.id}`."
         run.update(asked=turn, target="blocked", summary=summary, talking=True, why="questions")
-        # For the pages. A round from an older t3rig has neither.
-        run.update(asked_at=now(), questions=unmarked(text)[:MAX_REPLY])
+        # For an older t3rig, which shows them if it runs again.
+        run.update(asked_at=now(), questions=text[:MAX_REPLY], note=note)
         self.save()
         self.publish(card, run)
 
@@ -1802,7 +2044,7 @@ class Scheduler:
     def advance(self, card: Card, run: dict) -> None:
         """One poll of a card that's being worked."""
         if "target" in run:
-            self.publish(card, run)
+            self.publish(card, run, again=True)
             return
         if "live" in run:
             return  # See `go_live`. Its workflow is over, so a changed one doesn't matter.
@@ -1918,6 +2160,8 @@ class Scheduler:
         if self.asking - known:
             self.asking &= known
             self.save()
+        self.spend()
+        attempt(self.hear_objections)
         for card_id, run in list(self.runs.items()):
             card = self.cards.get(card_id)
             if card is None and not run.get("missing"):
@@ -1930,6 +2174,8 @@ class Scheduler:
             else:
                 run.pop("missing", None)
                 attempt(self.advance, card, run)
+        rounds = {(i, r["attempt"], r["asked"]) for i, r in self.runs.items() if r.get("asked")}
+        questions.end_others(self.path, rounds, self.clock())
         self.release()
         if not errors:  # Before going live, which may wait for a new version's first poll.
             save_state(poll_file(self.path), {"at": self.clock().isoformat(), "pid": os.getpid()})
@@ -2043,10 +2289,14 @@ def preview(project: Project, board: Board) -> list[str]:
 
 
 def poll(scheduler: Scheduler, interval: float) -> None:
-    """Poll until interrupted. A tracker or T3 failure is reported and retried."""
+    """Poll until interrupted, and at once after an answer. A tracker or T3 failure is reported and
+    retried."""
     while True:
+        seen = questions.mark(scheduler.path)
         try:
             scheduler.tick()
         except (TrackerError, T3Error) as exc:
             scheduler.out(f"Will retry: {exc}")
-        time.sleep(interval)
+        due = time.monotonic() + interval
+        while time.monotonic() < due and questions.mark(scheduler.path) == seen:
+            time.sleep(min(LOOK_SECONDS, interval))

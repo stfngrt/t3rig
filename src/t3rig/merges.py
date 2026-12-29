@@ -107,6 +107,7 @@ def view(
             or column == "blocked"
             or (column == APPROVE and state in {"comments", "refused"})
         )
+        row |= {"passed": passed(request)}
         row |= {"unreviewed": card["unreviewed"] if card and column == APPROVE else ""}
         opened.append(row | {"state": state, "label": LABELS[state], "next": then, "yours": yours})
     opened.sort(key=lambda row: (not row["yours"], datetime.fromisoformat(row["opened"])))
@@ -121,7 +122,10 @@ def view(
         if row := by_url.get(url):
             waits = not row["yours"] and row["state"] != "unknown"
             need = f"{row['label']}. {row['next']}"
-            below = f"{row['label']}. {HERE.get(row['state'], row['next'])}"
+            here = HERE.get(row["state"], row["next"])
+            if row["state"] == "ready":
+                here = f"{row['passed']}: merge it to approve, or send it back with changes below"
+            below = f"{row['label']}. {here}"
             return card | {"need": need, "need_here": below, "waits": waits}
         if url in gone:
             return card | {"need": "", "starts": "Merged: t3rig goes on with it at its next poll"}
@@ -141,11 +145,16 @@ def view(
     }
 
 
+def passed(request: MergeRequest) -> str:
+    """What's known of a merge request that can be merged. Nobody has to have reviewed it."""
+    return "It has no checks" if request.pipeline is None else "Its checks passed"
+
+
 def without_card(state: str, request: MergeRequest, host: str) -> str:
     """What's next for a merge request that no builder of t3rig's is on."""
     nobody = "It has no card, so no builder is on it"
     return {
-        "ready": "Everything passed. It has no card: merge it, unless the lead is about to",
+        "ready": f"{passed(request)}. It has no card: merge it, unless the lead is about to",
         "running": "Wait until they have finished",
         "comments": f"They have to be resolved before {host} allows the merge. {nobody}",
         "refused": f"{request.refused}. {nobody}",
@@ -155,7 +164,6 @@ def without_card(state: str, request: MergeRequest, host: str) -> str:
 
 # In place of what `in_approve` says, on the card's own page, whose button comments and moves it.
 HERE = {
-    "ready": "Everything passed: merge it to approve, or send it back with changes below",
     "comments": "Resolve them, or send it back with changes below",
 }
 
@@ -171,7 +179,9 @@ def in_approve(
     """What's next for a merge request whose card waits in Approve. `again`: its builder was sent
     back for this once already."""
     if state == "ready":
-        return "Everything passed: merge it to approve, or comment on it and move the card to Ready"
+        return (
+            f"{passed(request)}: merge it to approve, or comment on it and move the card to Ready"
+        )
     if state == "running":
         return "Wait until they have finished"
     if state == "comments":

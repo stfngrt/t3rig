@@ -108,10 +108,14 @@ class Project:
         return bool(code) and code.address.casefold() != self.tracker.address.casefold()
 
     def builder(self, flow: Workflow) -> int:
-        """The step that builds: the one the workflow's last check returns to, or the first. If
-        that's a check, which can be left out, it's the last step before it that isn't one."""
+        """The step that builds: the one the workflow's last check returns to. Without such a check,
+        it's the first that isn't one and can't wait for other cards, or else the first. If it's a
+        check, which can be left out, it's the last step before it that isn't one."""
         checks = [self.tasks[s].returns_to for s in flow.steps if self.tasks[s].returns_to]
-        step = flow.steps.index(checks[-1]) if checks and checks[-1] in flow.steps else 0
+        if checks and checks[-1] in flow.steps:
+            return self.not_a_check(flow, flow.steps.index(checks[-1]))
+        tasks = [self.tasks[s] for s in flow.steps]
+        step = next((i for i, t in enumerate(tasks) if not t.returns_to and not t.waits), 0)
         return self.not_a_check(flow, step)
 
     def not_a_check(self, flow: Workflow, step: int) -> int:

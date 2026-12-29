@@ -1,6 +1,7 @@
 """The try-outs' stand-ins, in `tryout.py`: one card from Ready to live, through the real `t3rig`
 command and real git, so that they can't fall behind the code unnoticed."""
 
+import io
 import json
 import os
 import re
@@ -20,12 +21,13 @@ REPOSITORY = Path(__file__).parents[1]
 
 @pytest.fixture
 def go(tmp_path, monkeypatch, capsys):
-    """Runs a command as a tester would, and returns what it printed."""
+    """Runs a command as a tester would, with `typed` as its input. Returns what it printed."""
     monkeypatch.setenv("T3RIG_TRYOUTS", str(tmp_path))
     names = set()
 
-    def go(command, name, *args, fails=False):
+    def go(command, name, *args, fails=False, typed=""):
         names.add(name)
+        monkeypatch.setattr("sys.stdin", io.StringIO(typed))
         code = tryout.main([command, name, *args])
         said = capsys.readouterr()
         assert (code != 0) == fails, said.out + said.err
@@ -268,6 +270,63 @@ def test_nothing_waits_for_good(go, tmp_path):
     assert re.search("aren't running", go("show", "one", fails=True))
     go("stop", "one")
     assert not (tmp_path / "one").exists()
+
+
+ROUND = """### Question 1: Which colour?
+Recommended: Blue
+Choices:
+- Blue: as the other pages
+- Red: it stands out
+
+### Question 2: May anyone see it?
+For: operator, it's theirs
+Recommended: No"""
+
+
+def test_the_lead_answers_and_passes_on_with_the_commands(go):
+    def typed(text, *args, **more):
+        return go("t3rig", "one", *args, typed=text, **more)
+
+    go("start", "one")
+    go("add", "one", "1", "--title", "Paint it")
+    page = re.search(r"Pages: (\S+)", go("t3rig", "one", "run"))[1]
+    go("wait", "one", "1", "ready-check")
+    go("end", "one", "1", ROUND, "--line", "")
+    go("wait", "one", "1", "Needs answer")
+    assert "Which colour?" in go("t3rig", "one", "questions")
+    typed("Green, as the logo\n", "answer", "1", "1", "--because", "docs/look.md")
+    assert "--said" in go(
+        "t3rig", "one", "answer", "1", "2", "--because", "x", "--accept", fails=True
+    )
+    assert "--choice" in typed("", "pass-on", "1", "2", fails=True)
+    typed("It has names.", "pass-on", "1", "2", "--choice", "No: only you", "--choice", "Yes: all")
+    needs = read(f"{page}needs")
+    assert "May anyone see it?" in needs and "It has names." in needs and "only you" in needs
+    said = ["--because", "in T3, today", "--said", "no, never"]
+    go("t3rig", "one", "answer", "1", "2", "--accept", *said)
+    go("wait", "one", "1", "In progress")
+    sent = go("show", "one", "1", "--full")
+    assert "Green, as the logo" in sent and "no, never" in sent
+
+
+def test_a_card_waits_for_another_without_a_question(go):
+    go("start", "one")
+    go("add", "one", "2", "--title", "First things", "--column", "none")
+    go("add", "one", "1", "--title", "Paint it")
+    page = re.search(r"Pages: (\S+)", go("t3rig", "one", "run"))[1]
+    go("wait", "one", "1", "ready-check")
+    go("label", "one", "2", "workflow::small")
+    go("end", "one", "1", "It comes after that one.", "--line", "T3RIG WAIT #2")
+    go("label", "one", "2", "Ready")
+    go("wait", "one", "2", "implement")
+    assert "Paint it" not in read(f"{page}needs") and "Waiting for #2" in read(f"{page}board")
+    go("push", "one", "2", "--file", "hello.txt", "--text", "hello")
+    go("end", "one", "2", "Built it.")
+    go("wait", "one", "2", "Approve")
+    assert "Paint it" not in read(f"{page}needs")
+    go("merge", "one", "2")
+    go("wait", "one", "2", "closed")
+    go("wait", "one", "1", "ready-check")
 
 
 # t3rig goes live with a new version of itself.

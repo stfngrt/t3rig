@@ -2,7 +2,8 @@
 // git yet. Only what was edited is sent, with the values in tasks.yaml that the page showed, so an old page
 // can't undo a newer tasks.yaml. Nothing that was typed is lost by an error, or by saving another part.
 
-const fieldsOf = (form) => [...form.querySelectorAll("[name]")];
+// A field that's disabled, such as the review rounds of a workflow without checks, doesn't count.
+const fieldsOf = (form) => [...form.querySelectorAll("[name]:enabled")];
 const original = (field) =>
   field.matches("select") ? ([...field.options].find((x) => x.defaultSelected) ?? field.options[0])?.value : field.defaultValue;
 const isEdited = (field) => field.value !== original(field);
@@ -57,7 +58,7 @@ const clearErrors = (form) => {
 const showError = (form, { detail, field, now }) => {
   const last = field?.split(".").at(-1);
   const found = field && (fieldsOf(form).find((x) => x.name === field) ?? (form.matches("[data-new]") && fieldsOf(form).find((x) => x.name === last)));
-  if (!found || found.closest("[data-reviews][hidden]")) return say(form, `Not saved: ${detail}`, true);
+  if (!found) return say(form, `Not saved: ${detail}`, true);
   const place = found.closest(".setting, .look");
   const error = Object.assign(document.createElement("p"), { className: "error wrong", id: "wrong", textContent: detail });
   place.append(error);
@@ -291,7 +292,9 @@ const drawSteps = (form) => {
   const checks = steps.some((x) => returns[x]);
   form.querySelector("[data-reviews]").hidden = !checks;
   form.querySelector("[data-no-checks]").hidden = checks;
-  const rounds = fieldsOf(form).find((x) => x.name.split(".").at(-1) === "reviews").value;
+  const number = form.querySelector("[data-reviews] input");
+  number.disabled = !checks; // Or it could stop a save while nobody sees it.
+  const rounds = number.value;
   form.querySelector("[data-reviews] .hint").textContent =
     rounds === "0"
       ? "No check runs, so nobody reviews the card before you."

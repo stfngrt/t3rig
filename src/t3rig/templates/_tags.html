@@ -3,7 +3,7 @@
 {% macro look(label) %}
 <div class="look">
   <label>Colour <input type="color" name="color" value="{{ label.color }}"></label>
-  <label>Description <input name="description" value="{{ label.description }}" maxlength="255"></label>
+  <label>Description <input name="description" value="{{ label.description }}"></label>
   <button>Save</button> <output role="status"></output>
 </div>
 {% endmacro %}

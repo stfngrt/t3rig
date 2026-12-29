@@ -96,7 +96,7 @@
 
 {% macro name_field(what) %}
 <div class="setting">
-  <label>Name <input name="name" required maxlength="100" spellcheck="false" autocapitalize="off" autofocus></label>
+  <label>Name <input name="name" required spellcheck="false" autocapitalize="off" autofocus></label>
   <p class="hint">Letters, digits, <code>.</code>, <code>_</code> and <code>-</code>. It can't be changed later. The {{ what }}'s tag is made from it.</p>
 </div>
 {% endmacro %}

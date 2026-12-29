@@ -244,7 +244,9 @@ def combine(
     ]
     notes = []
     for kind, name in list(add):
-        for x in [x for x in there_now if x[0] == kind and x[1].casefold() == name.casefold()]:
+        # One that the page removed isn't the merge's, such as `ui` when it's `UI` now.
+        same = [x for x in there_now if (x[0], x[1].casefold()) == (kind, name.casefold())]
+        for x in [x for x in same if x not in remove]:
             if x[1] != name or comparable({kind: {name: add[kind, name]}}) != comparable(
                 {kind: {name: there_now[x]}}
             ):

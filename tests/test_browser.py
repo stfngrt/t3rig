@@ -11,7 +11,7 @@ from test_tryout import go, press  # noqa: F401
 
 from t3rig.project import load_project
 
-pytestmark = pytest.mark.browser  # Left out of a plain `pytest`: they take about a minute.
+pytestmark = pytest.mark.browser  # Left out of a plain `pytest`: they take about a few minutes.
 ROUND = """It's about the fence.
 
 ### Question 1: Which colour?
@@ -862,6 +862,41 @@ def test_a_role_and_a_workflow_with_it_are_made_ordered_and_undone(  # noqa: PLR
     press(page.get_by_role("button", name="Go back: remove polish"))
     expect(page.get_by_text("tasks.yaml says the same as the last commit")).to_be_visible()
     assert tasks.read_bytes() == before
+
+
+def test_a_hidden_number_of_reviews_blocks_nothing_and_long_texts_stay_whole(go, run, page):  # noqa: F811
+    address = run()
+    page.goto(f"{address}/settings/workflow/new")
+    name = "long-" * 30 + "name"
+    page.get_by_label("Name").fill(name)
+    for role in ("implement", "review"):
+        page.get_by_label("Role for a new step").select_option(role)
+        page.get_by_role("button", name="+ Add a step").click()
+    rounds = page.get_by_label("Review rounds")
+    rounds.fill("")
+    page.get_by_role("button", name="Take step 2, review, out").click()
+    expect(rounds).to_be_hidden()
+    page.get_by_role("button", name="Create").click()
+    expect(page.get_by_role("heading", name=name)).to_be_visible()
+
+    # The same on the page of one that's there. With a check again, the number is needed again.
+    page.goto(f"{address}/settings/workflow?name=change")
+    rounds.fill("")
+    page.get_by_role("button", name="Take step 3, review, out").click()
+    page.get_by_role("button", name="Save").click()
+    expect(page.get_by_text("Saved", exact=True)).to_be_visible()
+    page.get_by_label("Role for a new step").select_option("review")
+    page.get_by_role("button", name="+ Add a step").click()
+    expect(rounds).to_be_visible()
+    rounds.fill("2")
+    page.get_by_role("button", name="Save").click()
+    expect(page.get_by_text("Saved", exact=True)).to_be_visible()
+    expect(rounds).to_have_value("2")
+
+    page.goto(f"{address}/settings/tags")
+    tag = page.locator("form", has=page.get_by_role("heading", name=f"workflow::{name}"))
+    tag.get_by_label("Description").press_sequentially("x" * 300, delay=0)
+    expect(tag.get_by_label("Description")).to_have_value("x" * 300)
 
 
 def test_nothing_typed_is_lost_when_a_save_is_refused_or_another_part_is_saved(

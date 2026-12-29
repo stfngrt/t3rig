@@ -382,6 +382,18 @@ def test_findings_of_a_check_whose_target_was_changed(rig, target):  # noqa: F81
     assert rig.runs["1"]["steps"][rig.runs["1"]["step"]] == back
 
 
+def test_a_card_keeps_its_builder_when_a_step_can_wait_no_more(rig):  # noqa: F811
+    """Without a check, the builder is the first step that can't wait for other cards."""
+    create(rig, "workflow", "plain", {"steps": ["ready-check", "implement"]})
+    change(rig, {"tasks.ready-check.waits": True, "default_workflow": "plain"})
+    worktree(rig)
+    rig.tick()
+    change(rig, {"tasks.ready-check.waits": False})
+    r = restart(rig)
+    assert r.project.builder(r.project.workflows["plain"]) == 0  # For the next card.
+    assert r.project.builder(r.flow(r.runs["1"])) == 1
+
+
 def test_the_last_number_of_reviews_stays_if_the_workflow_is_gone(rig):  # noqa: F811
     change(rig, {"workflows.change.reviews": 1})
     reviewing(rig)

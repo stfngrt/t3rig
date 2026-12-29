@@ -196,6 +196,74 @@ def test_it_cant_reach_the_real_ones(go, tmp_path, monkeypatch):
     )
 
 
+POLISH = {
+    "kind": "role",
+    "name": "polish",
+    "fields": {"instructions": "Polish it.", "provider": "claude-code", "mode": "auto"},
+}
+
+
+def ask(page, path, **body):
+    """What the page's own script would send, and the status and answer."""
+    headers = {"X-T3rig": "1", "Content-Type": "application/json"}
+    request = urllib.request.Request(f"{page}{path}", json.dumps(body).encode(), headers)
+    try:
+        with urllib.request.urlopen(request, timeout=10) as reply:
+            return reply.status, reply.read().decode()
+    except urllib.error.HTTPError as error:
+        return error.code, error.read().decode()
+
+
+def test_labels_are_listed_created_and_changed(go):
+    go("start", "one")
+    assert go("labels", "one").strip() == "there are no labels"
+    assert "label workflow::change" in go("t3rig", "one", "setup")
+    assert "column Ready" not in go("t3rig", "one", "setup")  # It's all there now.
+    page = re.search(r"Pages: (\S+)", go("t3rig", "one", "run"))[1]
+    tag = {"tag": "workflow::change", "color": "#112233", "description": "Most changes"}
+    assert ask(page, "api/settings/tags", **tag)[0] == 200
+    assert "workflow::change #112233 Most changes" in go("labels", "one")
+    assert "Most changes" in read(f"{page}settings/tags/list")
+
+    # A role is there all the same when its tag can't be created. The page can do that later.
+    go("fail", "one", "labels")
+    assert ask(page, "api/settings/create", **POLISH)[0] == 200
+    assert "task::polish" not in go("labels", "one")
+    assert ask(page, "api/settings/tags/create", tag="task::polish")[0] == 200
+    assert "task::polish" in go("labels", "one")
+
+
+def test_a_card_goes_through_a_workflow_made_on_the_page(go):
+    go("start", "one")
+    page = re.search(r"Pages: (\S+)", go("t3rig", "one", "run"))[1]
+    assert ask(page, "api/settings/create", **POLISH)[0] == 200
+    flow = {"kind": "workflow", "name": "shiny", "fields": {"steps": ["implement", "polish"]}}
+    assert ask(page, "api/settings/create", **flow)[0] == 200
+
+    go("add", "one", "1", "--title", "Say hello", "--label", "workflow::shiny")
+    go("wait", "one", "1", "implement")
+    remove = {"kind": "role", "name": "polish"}
+    assert "shiny" in ask(page, "api/settings/remove", **remove)[1]
+    flow = {"kind": "workflow", "name": "shiny"}
+    code, said = ask(page, "api/settings/remove", **flow)
+    assert code == 400 and "#1" in said, said
+    # Without the role in it, the workflow is no reason any more, but the card still is.
+    steps = {"workflows.shiny.steps": ["implement"]}
+    assert ask(page, "api/settings", changes=steps)[0] == 200
+    code, said = ask(page, "api/settings/remove", **remove)
+    assert code == 400 and "#1" in said and "shiny" not in said, said
+
+    go("push", "one", "1", "--file", "hello.txt", "--text", "hello")
+    go("end", "one", "1", "Built it.")
+    go("wait", "one", "1", "polish")  # It keeps the steps it started with.
+    assert "Polish it." in go("show", "one", "--full")
+    go("end", "one", "1", "Polished it.")
+    go("wait", "one", "1", "Approve")
+    go("merge", "one", "1")
+    go("wait", "one", "1", "closed")
+    assert tryout.until(lambda: ask(page, "api/settings/remove", **remove)[0] == 200, 10)
+
+
 @pytest.mark.parametrize("program", ["glab", "git"])
 def test_a_call_can_hang_or_fail(go, tmp_path, program):
     go("start", "one")

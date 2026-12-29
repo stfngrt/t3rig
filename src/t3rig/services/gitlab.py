@@ -238,6 +238,14 @@ class GitLab(forge.Forge):
                 made.append(f"column {name}")
         return made
 
+    def create_label(self, name: str) -> None:
+        if name not in {label.name for label in self.labels()}:
+            self.post("/labels", name=name, color=forge.SELECTOR_COLOR)
+
+    def change_label(self, name: str, color: str, description: str) -> None:
+        fields = {"color": color, "description": description}
+        self.send("PUT", f"/labels/{quote(name, safe='')}", **fields)
+
 
 GITLAB_REQUESTS = """
 query($path:ID!, $cursor:String) {

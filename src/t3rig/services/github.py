@@ -340,6 +340,14 @@ class GitHub(forge.Forge):
                 made.append(f"label {name}")
         return made
 
+    def create_label(self, name: str) -> None:
+        if name.casefold() not in {label.name.casefold() for label in self.labels()}:
+            self.post("/labels", name=name, color=forge.SELECTOR_COLOR.removeprefix("#"))
+
+    def change_label(self, name: str, color: str, description: str) -> None:
+        fields = {"color": color.removeprefix("#"), "description": description}
+        self.send("PATCH", f"/labels/{quote(name, safe='')}", **fields)
+
 
 PROJECT = """
 query($id:ID!, $cursor:String) {

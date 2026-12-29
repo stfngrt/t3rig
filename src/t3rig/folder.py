@@ -14,8 +14,31 @@ from typing import Any
 
 from t3rig import tasks_file
 from t3rig.project import parse_project
-from t3rig.settings import counting, listed, old_name, settings, settings_file, shown, with_changes
-from t3rig.tasks_file import by_hand, data, edit, in_git, locked, part, read, values, write
+from t3rig.settings import (
+    KINDS,
+    counting,
+    everyday,
+    listed,
+    old_name,
+    settings,
+    settings_file,
+    shown,
+    with_changes,
+)
+from t3rig.tasks_file import (
+    Entry,
+    by_hand,
+    comparable,
+    data,
+    edit,
+    entries,
+    in_git,
+    locked,
+    part,
+    read,
+    values,
+    write,
+)
 from t3rig.threads import TaskError
 from t3rig.worktrees import _git
 
@@ -150,6 +173,12 @@ def merge(
         return None, record["notes"]
 
 
+def entry_of(name: str) -> Entry:
+    """The role or workflow that a setting is of."""
+    kind, _, item = part(name).partition(".")
+    return kind, item
+
+
 def startable(own: str, committed: str, path: Path) -> None:
     """Fails if t3rig couldn't start with a tasks.yaml that was changed by hand: going live may
     restart it. Not if the committed one breaks a rule too, maybe only for this version."""
@@ -205,24 +234,54 @@ def combine(
             f"aren't settings of the page: {', '.join(found[:5])}{more}. Commit them or take them "
             "out"
         )
-    changed = [name for name in mine if name not in before or mine[name] != before[name]]
+    old, own_entries, there_now = map(entries, raw)
+    add = {x: value for x, value in own_entries.items() if x not in old}
+    remove = [x for x in old if x not in own_entries]
+    changed = [
+        name
+        for name in mine
+        if entry_of(name) not in add and (name not in before or mine[name] != before[name])
+    ]
     notes = []
-    if gone := [name for name in changed if name not in new]:
+    for kind, name in list(add):
+        for x in [x for x in there_now if x[0] == kind and x[1].casefold() == name.casefold()]:
+            if x[1] != name or comparable({kind: {name: add[kind, name]}}) != comparable(
+                {kind: {name: there_now[x]}}
+            ):
+                raise TaskError(
+                    f"the merge adds the {KINDS[kind]} {x[1]}, and the page has added another one "
+                    "with that name. Remove the page's, or give it another name by copying it"
+                )
+            add.pop((kind, name))
+    for x in [x for x in remove if there_now.get(x, old[x]) != old[x]]:
+        notes.append(
+            f"The merge changed the {KINDS[x[0]]} {x[1]}, which was removed on the page, so it "
+            "stays removed."
+        )
+
+    def belongs(name: str) -> bool:
+        """Whether the merge still has what this setting is of. A workflow has a number of reviews
+        if it has checks, as it may only have with the page's steps."""
+        steps = f"{part(name)}.steps"
+        return name in new or (name.endswith(".reviews") and steps in new and steps in changed)
+
+    if gone := [name for name in changed if not belongs(name)]:
         was = listed({name: mine[name] for name in gone})
         notes.append(
             f"The merge took out what these settings belong to, so they're left out: {was}."
         )
     lines = {}
     for name in changed:
-        if name in gone or mine[name] == new[name]:
+        if name in gone or mine[name] == new.get(name):
             continue
         lines[name] = tasks_file.written(raw[1], name)
-        if new[name] != before.get(name):
+        if name in new and new[name] != before.get(name):
             notes.append(
                 "The page and the merge both changed a setting in tasks.yaml, and the page's value "
                 f"stays: {listed({name: mine[name]})}, and the merge's is {shown(new[name])}."
             )
-    result = edit(merged, lines) if lines else merged
+    left = [x for x in remove if x in there_now]
+    result = edit(merged, lines, add, left, own) if lines or add or left else merged
     try:
         parse_project(result, path, there)
     except TaskError as error:
@@ -234,10 +293,13 @@ def combine(
             raise TaskError(
                 f"the merged tasks.yaml with the settings from the page breaks a rule: {error}"
             ) from error
-    kept = {name: tasks_file.written(raw[1], name) for name in changed if name in before}
+    kept = {name: tasks_file.written(raw[1], name) for name in changed}
+    added = {x: value for x, value in own_entries.items() if x not in old}
     same = False
     with suppress(TaskError):
-        same = sorted(edit(committed, kept).splitlines()) == sorted(own.splitlines())
+        same = sorted(edit(committed, kept, added, remove, own).splitlines()) == sorted(
+            own.splitlines()
+        )
     if not same:
         notes.append(
             "Comments or the layout of tasks.yaml differed from the last commit's, and the merge's "
@@ -389,23 +451,52 @@ def as_before(
                 f"tasks.yaml couldn't be read, so changes since the merge are out. {where}"
             )
         return old, separate, notes
+    path = Path(record["path"])
+    # Each of these alone: what it is, the settings, the added and the removed.
+    steps: list[tuple[str, dict[str, Any], dict[Entry, Any], list[Entry]]] = []
+    for x, value in entries(now).items():
+        if x not in entries(after):
+            steps.append((f"the new {KINDS[x[0]]} {x[1]}", {}, {x: value}, []))
     parts: dict[str, dict[str, Any]] = {}
     for name, value in since.items():
         parts.setdefault(part(name), {})[name] = value
-    for new in parts.values():
-        try:
-            if record["older"] or separate is not None:  # There, these win over tasks.yaml.
-                separate = with_separate(old, separate, new, Path(record["path"]), there)
-            else:
-                lines = {name: tasks_file.written(now, name) for name in new}
-                text = edit(old, lines)
-                parse_project(text, Path(record["path"]), there)
-                old = text
-        except TaskError as error:
-            notes.append(
-                f"Saved after the merge, but it doesn't fit the version before: {listed(new)}. "
-                f"{error}."
-            )
+    steps += [(listed(new), new, {}, []) for new in parts.values()]
+    for x in entries(after):
+        if x not in entries(now) and x in entries(data(old)):
+            steps.append((f"{x[1]} is removed", {}, {}, [x]))
+
+    def saved_since(text: str, several: list) -> str:
+        new = {name: tasks_file.written(now, name) for step in several for name in step[1]}
+        add = {x: value for step in several for x, value in step[2].items()}
+        text = edit(text, new, add, [x for step in several for x in step[3]], own or "")
+        parse_project(text, path, there)
+        return text
+
+    if not record["older"] and separate is None:
+        with suppress(TaskError):  # All at once, as one may need another.
+            return saved_since(old, steps) if steps else old, separate, notes
+    why: dict[str, TaskError] = {}
+    left = steps
+    while left:
+        todo, left = left, []
+        for step in todo:
+            try:
+                if record["older"] or separate is not None:  # There, these win over tasks.yaml.
+                    if not step[1]:
+                        raise TaskError("An older t3rig keeps only settings beside its state")
+                    separate = with_separate(old, separate, step[1], path, there)
+                else:
+                    old = saved_since(old, [step])
+            except TaskError as error:
+                why[step[0]] = error
+                left.append(step)
+        if len(left) == len(todo):
+            break  # None of these fits, also with the others.
+    for step in left:
+        notes.append(
+            f"Saved after the merge, but it doesn't fit the version before: {step[0]}. "
+            f"{why[step[0]]}."
+        )
     return old, separate, notes
 
 
@@ -438,7 +529,7 @@ def with_separate(
 ) -> str:
     """The older t3rig's file of settings with these too."""
     project = parse_project(old, path, there)
-    known, before = settings(project), counting(project)
+    known, before = everyday(project), counting(project)
     try:
         changes = json.loads(separate or "{}")
     except ValueError:

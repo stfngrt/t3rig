@@ -699,7 +699,7 @@ def test_code_and_token_are_in_no_file_log_page_or_error(rig, monkeypatch, caplo
             shown.append(client.post("/api/devices/remove", json={"id": token[:5]}).text)
             for path in ("/", "/board", "/needs", "/settings", "/cards/1", "/api/board"):
                 shown.append(client.get(path).text)
-            monkeypatch.setattr(rig.server, "settings", lambda: 1 / 0)
+            monkeypatch.setattr(rig.server.devices, "listed", lambda: 1 / 0)
             assert client.get("/settings").status_code == 500  # With its error in the log.
     output = capfd.readouterr()
     ours = [x for x in caplog.records if not x.name.startswith("http")]  # Not the test's client.

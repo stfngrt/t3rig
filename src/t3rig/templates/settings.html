@@ -1,82 +1,87 @@
 {% extends "base.html" %}
 {% block title %}Settings{% endblock %}
 {% from "_sign_in.html" import renewal %}
-
-{% macro shown(value, unset) %}{{ unset if value is none else value }}{% endmacro %}
-
-{% macro field(name, label, unset="", list="", least=1) %}
-{% set setting = settings[name] %}
-<div class="setting{% if setting.uncommitted or setting.differs or setting.gone %} changed{% endif %}">
-  <label>{{ label }}
-    <input name="{{ name }}" value="{{ shown(setting.value, '') }}" placeholder="{{ unset }}" data-seen="{{ setting.file|tojson|forceescape }}"
-      {%- if list %} list="{{ list }}" spellcheck="false">
-      {%- else %} type="number" min="{{ least }}" step="1"{% if not unset %} required{% endif %}>
-      {%- endif %}
-  </label>
-  {% if setting.gone %}
-  <p>It isn't in tasks.yaml any more. That counts from t3rig's next start.</p>
-  {% elif setting.differs %}
-  <p>tasks.yaml has another value: {{ shown(setting.file, unset) }}.{% if not unmoved %} That counts from t3rig's next start.
-     {% for value, does in ((setting.file, "Use " ~ shown(setting.file, unset) ~ " now"), (setting.value, "Keep " ~ shown(setting.value, unset))) %}
-     <button type="button" data-keep="{{ name }}" data-value="{{ value|tojson|forceescape }}" data-seen="{{ setting.file|tojson|forceescape }}" aria-label="{{ does }} for {{ name }}">{{ does }}</button>
-     {% endfor %}{% endif %}</p>
-  {% endif %}
-  {% if setting.uncommitted %}
-  <p>Not in git yet. In git: {{ shown(setting.git, unset) }}
-     <button type="button" data-back="{{ name }}" data-seen="{{ setting.file|tojson|forceescape }}" aria-label="Go back to git's value for {{ name }}">Go back</button></p>
-  {% endif %}
-</div>
-{% endmacro %}
-
-{% macro save() %}
-<div class="save"><button>Save</button> <output aria-live="polite"></output></div>
-{% endmacro %}
+{% import "_settings.html" as ui with context %}
+{% block head %}<script src="/static/settings.js" defer></script>{% endblock %}
 
 {% block main %}
 <header class="top">
   <h1>Settings</h1>
   <p class="summary">Changes here are written into tasks.yaml in the project's main folder. Putting them into git is up to you. They count from the next decision or the next step that starts. Agents at work finish as they are.</p>
 </header>
-{% if problem %}<p class="error">Nothing can be saved here now. {{ problem }}</p>{% endif %}
-{% if unmoved %}<p class="error">What was changed here before isn't in tasks.yaml yet, but counts all the same. {{ unmoved }}. Saving a setting tries again.</p>{% endif %}
-{% for name, values in suggested.items() %}
-<datalist id="{{ name }}">{% for value in values %}<option value="{{ value }}"></option>{% endfor %}</datalist>
-{% endfor %}
+{{ ui.problems() }}
+{{ ui.suggestions() }}
 <div class="settings">
-  <section>
+  <nav class="links" aria-label="More settings" data-fresh="links">
+    <a href="/settings/tags">Tags &gt;</a>
+    {% if uncommitted %}<a href="/settings/changes">Not in git yet ({{ uncommitted }}) &gt;</a>{% endif %}
+  </nav>
+  <form data-settings data-fresh="cards" autocomplete="off">
+    <h2>Cards</h2>
+    {{ ui.number("max_parallel", labels.max_parallel) }}
+    {{ ui.number("wake_lead_minutes", labels.wake_lead_minutes, unset="never") }}
+    <div class="{{ ui.marked('default_workflow') }}">
+      <label>Cards without a tag get
+        <select {{ ui.named("default_workflow") }}>
+          <option value="">no workflow</option>
+          {% for name in workflows %}<option{% if name == default %} selected{% endif %}>{{ name }}</option>{% endfor %}
+        </select>
+      </label>
+      {{ ui.notes("default_workflow", "no workflow") }}
+    </div>
+    {{ ui.save() }}
+  </form>
+
+  <form data-settings data-fresh="workflows" autocomplete="off">
+    <h2>Workflows <a class="button" href="/settings/workflow/new">+ New workflow</a></h2>
+    {% for name, flow in workflows.items() %}
+    <section class="entry" aria-label="Workflow {{ name }}">
+      <h3><b>{{ name }}</b>
+        {% if name == default %}<small>used for cards without a tag</small>{% endif %}
+        {% if ("workflows", name) in new %}<small class="note">not in git yet</small>{% endif %}
+        <a href="/settings/workflow?name={{ name|urlencode }}" aria-label="Edit {{ name }}">Edit</a></h3>
+      <p class="line">{{ lines[name] }}</p>
+      {% if name in faults %}<p class="error">{{ faults[name] }}.</p>{% endif %}
+      {{ ui.notes("workflows." ~ name ~ ".steps") }}
+      {{ ui.missing_tag("workflow::" ~ name) }}
+      {% if "workflows." ~ name ~ ".reviews" in settings %}{{ ui.number("workflows." ~ name ~ ".reviews", "Review rounds", least=0) }}
+      {% else %}<p class="setting fact">No checks</p>{% endif %}
+    </section>
+    {% else %}<p class="fact">None yet: a card can only have a role as its tag.</p>
+    {% endfor %}
+    <p class="hint">* a check. Review rounds: how often each check may look at a card. With 0 none runs, with 1 its findings are fixed and not looked at again, and from 2 up it looks again after a fix, up to that many times.</p>
+    {{ ui.save() }}
+  </form>
+
+  <form data-settings data-fresh="roles" autocomplete="off">
+    <h2>Roles <a class="button" href="/settings/role/new">+ New role</a></h2>
+    {% for name, task in tasks.items() %}
+    {% set at = "tasks." ~ name %}
+    <section class="entry" aria-label="Role {{ name }}">
+      <h3><b>{{ name }}</b> <small>{{ task.provider }} · {{ task.mode }}</small>
+        {% if ("tasks", name) in new %}<small class="note">not in git yet</small>{% endif %}
+        <a href="/settings/role?name={{ name|urlencode }}" aria-label="Edit {{ name }}">Edit</a></h3>
+      {{ ui.missing_tag("task::" ~ name) }}
+      <div class="two">
+        {{ ui.text(at ~ ".model", "Model", task.model, "model-" ~ task.provider) }}
+        {{ ui.text(at ~ ".effort", "Effort", task.effort, "effort-" ~ task.provider) }}
+      </div>
+    </section>
+    {% endfor %}
+    {{ ui.save() }}
+    {% if only_in_file %}<p class="hint">Also in tasks.yaml, and in use from t3rig's next start: {{ only_in_file|map(attribute=1)|join(", ") }}.</p>{% endif %}
+  </form>
+
+  <section data-fresh="sign-in" aria-label="T3 sign-in">
     <h2>T3 sign-in</h2>
     {% if sign_in.problem %}<p class="error">{{ sign_in.problem }}.</p>
     {% else %}
-    <div class="setting"><label>Access level <b>{{ sign_in.access }}</b></label></div>
-    <div class="setting"><label>{{ "Ended" if sign_in.ended else "Lasts until" }} <b>{{ sign_in.ends|when }}</b></label></div>
+    <div class="setting"><p>Access level <b>{{ sign_in.access }}</b>. {{ "Ended" if sign_in.ended else "Lasts until" }} <b>{{ sign_in.ends|when }}</b></p></div>
     {% endif %}
     <div class="save">{{ renewal(sign_in) }} <output role="status" data-renewed></output></div>
   </section>
-  <form data-settings autocomplete="off">
-    <h2>Cards</h2>
-    {{ field("max_parallel", "Cards worked on at once") }}
-    {{ field("wake_lead_minutes", "Minutes until the lead is woken, while cards are open", "never") }}
-    {{ save() }}
-  </form>
-  <form data-settings autocomplete="off">
-    <h2>Review rounds</h2>
-    <p class="fact">How often each check of a workflow may look at a card: with 0 none runs, with 1 its findings are fixed and not looked at again, and from 2 up it looks again after a fix, up to that many times.</p>
-    {% for name in workflows %}
-    {% if "workflows." ~ name ~ ".reviews" in settings %}{{ field("workflows." ~ name ~ ".reviews", name, least=0) }}
-    {% else %}<div class="setting"><label>{{ name }} <span class="fact">No checks</span></label></div>{% endif %}
-    {% endfor %}
-    {{ save() }}
-  </form>
-  {% for name, task in tasks.items() %}
-  <form data-settings autocomplete="off">
-    <h2>{{ name }} <small>{{ task.provider }}</small></h2>
-    {{ field("tasks." ~ name ~ ".model", "Model", "T3's default", "model-" ~ task.provider) }}
-    {{ field("tasks." ~ name ~ ".effort", "Effort", "T3's default", "effort-" ~ task.provider) }}
-    {{ save() }}
-  </form>
-  {% endfor %}
   {% if network or devices %}
-  <section class="devices">
+  <section class="devices" data-fresh="devices">
     <h2>Paired devices</h2>
     <p class="fact">To add one, run <code>t3rig pair</code> in a terminal on the computer t3rig runs on.</p>
     <ul>

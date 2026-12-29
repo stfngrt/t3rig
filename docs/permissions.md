@@ -7,7 +7,8 @@ t3rig login --access auto-accept-edits
 ```
 
 A task's `mode` in `tasks.yaml` decides what its agent may do without asking, from most to least
-restricted. It can't be above the level you signed in with.
+restricted. It can't be above the level you signed in with. The [Settings page](tasks.md#roles-and-workflows) can change it too, as
+"May do".
 
 | `mode` | Roughly |
 |---|---|
@@ -59,14 +60,18 @@ they still arrive.
 - `For: operator` in an agent's question is a hint, not a permission. The lead's command refuses to answer such a question
   without your words, but t3rig can't check that you said them. "Answered for you" shows them to you.
 - Anyone who can use the pages, paired devices too, can change the [settings on the page](tasks.md#settings), which t3rig
-  writes into `tasks.yaml`. Nothing else in the file can be changed there, such as `mode` or `go_live`.
+  writes into `tasks.yaml`: what roles are told, which ones a card goes through, and what they may do. `skills`, `merge_requests` and `go_live`
+  can't be changed there.
+- On the computer t3rig runs on, anyone who can use the pages can let a role do more, up to the level of the T3 sign-in.
+  That includes an agent that may run shell commands.
 - Anyone who can use the pages can set a workflow's [review rounds](tasks.md#reviews) to 0. Its cards then reach
   Approve without a review, and t3rig says so there. Merging stays with whoever may merge on the code host.
 - t3rig's pages work only on this computer and on [paired devices](tasks.md#paired-devices), and other
   websites can't use them. That doesn't stop an agent that may run shell commands: it could answer a card
   there as you, renew the T3 sign-in, or pair a device.
-- A paired device can do all that the pages can, such as approving cards, which starts agents. Remove a lost one
-  on the page "Settings".
+- A paired device can do all that the pages can, such as approving cards, which starts agents, except let a role do more:
+  t3rig refuses that, whether by a change, a new role, a copy, going back or bringing one back. It can rewrite what a role is
+  told, also one that already runs at `auto`. Remove a lost device on the page "Settings".
 - Anyone who can open an issue writes its description, which agents do get. On a public project, read a
   stranger's card before approving it.
 

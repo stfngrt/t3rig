@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Tags{% endblock %}
+{% block head %}<script src="/static/settings.js" defer></script>{% endblock %}
+
+{% block main %}
+<div class="settings entry-page">
+<p class="back"><a href="/settings">&lt; Settings</a></p>
+<header class="top">
+  <h1>Tags</h1>
+  <p class="summary">A card's tag is a label in {{ tracker }}. It chooses the workflow the card gets, or the one role that works on it. t3rig never deletes a label.</p>
+</header>
+<div data-source="/settings/tags/list" hx-get="/settings/tags/list" hx-trigger="load"><p class="fact">Reading the labels from {{ tracker }}…</p></div>
+</div>
+{% endblock %}

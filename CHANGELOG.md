@@ -79,8 +79,17 @@ the version is 0.x, a minor version can change behaviour.
 - **A Settings page:** change how many cards are worked on at once, each step's model and effort, each
   workflow's `reviews` and how often the lead is woken, without a pull request or a restart. t3rig writes the change
   into `tasks.yaml` and leaves everything else in the file as it is. The page says what isn't in git yet, and goes back to
-  git's value with a button. All other settings can only be changed in the file. Until now, the changes
+  git's value with a button. Other settings can only be changed in the file, except
+  those in the next entry. Until now, the changes
   were in a file of their own: the first start of `t3rig run` moves them into `tasks.yaml`.
+- **Manage roles, workflows and tags on the Settings pages:** create, copy, change and remove them, with each role's
+  instructions and what it may do, and put a workflow's steps in order by dragging or with the keyboard. It's all
+  written into `tasks.yaml`, and "Not in git yet" lists what differs from the last commit, with a way back. A new role or workflow gets its label in the
+  tracker, and the page "Tags" changes the labels' colours and descriptions. What something still needs can't be
+  removed. A role can only be allowed more on the computer t3rig runs on, up to the level of the T3 sign-in. The docs now say role for
+  what `tasks.yaml` has under `tasks`.
+- **A card at work keeps the steps it started with** when its workflow changes, on the page or in `tasks.yaml`. Until now it
+  stopped. `t3rig check` warns about a check whose `returns_to` isn't an earlier step.
 - **Settings that aren't committed stay when a merge goes live,** also if it changes `tasks.yaml` too, and when t3rig goes
   back to the version before. `python -m t3rig.update pull` does the same for a merge without a card.
 - **A model or effort that T3 doesn't know stops only its card,** in Needs answer with T3's reason. t3rig

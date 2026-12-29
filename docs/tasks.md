@@ -255,7 +255,7 @@ A workflow has `steps`, and [`reviews`](#reviews): how often each of its checks 
 it's left out. With `then`, a finished card isn't Done: it waits for your
 approval, labelled for the workflow named there.
 
-Some of these can be changed without a pull request or a restart, on the [Settings page](#settings).
+The [Settings page](#settings) changes most of these without a pull request or a restart.
 
 (reviews)=
 ### How often a card is reviewed
@@ -509,7 +509,9 @@ as the check command, then says which it was, so going live stops as for any oth
   commit set again. If the merge changed the same setting, the page's value stays, and the message to the lead
   about Done says so. It also names a setting that's left out because the merge took out its task, its workflow or that
   workflow's checks.
-- **If something else in it was changed by hand,** such as an instruction, going live stops and names it,
+- **Whole roles and workflows** that you created, changed or removed on the page are kept in the same way. Going live stops if the merge removes a role that
+  a workflow of yours needs, or adds a role or workflow with the name of a new one of yours.
+- **If something else in it was changed by hand,** such as `skills`, going live stops and names it,
   unless the merge has the same change. Comments and layout are no reason to stop: the merge's replace them.
 - **If the result would break a rule,** going live stops, and the folder is as before.
 - **Going back** to the previous version of t3rig brings back `tasks.yaml` as it was, with the settings saved since the
@@ -675,38 +677,31 @@ goes past that is refused at once.
 (settings)=
 ## Settings
 
-The page "Settings" changes the settings that vary from day to day, and no others:
+The page "Settings" changes how cards are worked on, without a pull request or a restart. Everything it saves is
+written into `tasks.yaml`, the one place for settings.
 
-| Setting | In `tasks.yaml` |
+| On the page | In `tasks.yaml` |
 |---|---|
-| How many cards are worked on at once | `max_parallel` |
-| Each task's model and effort | `tasks.<task>.model`, `tasks.<task>.effort` |
-| How often each of a workflow's checks may look at a card, from 0 up | [`workflows.<workflow>.reviews`](#reviews) |
-| How often the lead is woken while cards are open | `wake_lead_minutes` |
+| **Cards:** how many are worked on at once, when the lead is woken, and the workflow of cards without a tag | `max_parallel`, `wake_lead_minutes`, `default_workflow` |
+| **Workflows:** their steps, how often [each check may look](#reviews), and what follows after your yes | `workflows.<workflow>`: `steps`, `reviews`, `then` |
+| **{term}`Roles <role>`:** their instructions, provider, model, effort, what they may do, and the rarer settings | `tasks.<role>`: every key but `skills`, which is only shown |
 
-It also shows the [T3 sign-in](permissions.md): its {term}`access level`, until when it lasts and a button to
-renew it at that level.
-
-Everything else can only be changed in the file, such as what agents may do, the provider and the instructions, so
-that a change to it leaves a trace in a pull request. t3rig refuses it here.
+A workflow's review rounds and a role's model and effort can be changed on the first page. "Edit" leads to the rest.
+Everything else can only be changed in the file, such as the columns, `merge_requests` and `go_live`.
+The page also shows the [T3 sign-in](permissions.md), with its {term}`access level`, until when it lasts and a button to
+renew it at that level, and the [paired devices](#paired-devices), if t3rig has a network address.
 
 - **A change counts** from the next decision or the next step that starts, also after a restart. Agents at
   work finish as they are. If there are fewer places than cards being worked on, none is stopped: new ones
-  wait. A card that goes back to a step whose model or effort changed gets [a new thread](#same-thread).
-- **It's written into `tasks.yaml`** in the project's {term}`main folder`, the one place for settings. Only the lines concerned
+  wait. A card that goes back to a step whose model, effort or access changed gets [a new thread](#same-thread).
+- **It's written into `tasks.yaml`** in the project's {term}`main folder`. Only the lines concerned
   change: comments, order and quotes stay. An emptied setting's line goes, and a comment behind it stays. Saving
   "Review rounds" replaces `max_review_rounds` and `check_once`.
-- **t3rig doesn't commit it.** A setting that differs from the last commit says "Not in git yet", with the
-  value in git and "Go back", which writes that one. Whether a change goes into git is your decision. Until then
-  it stays in the file, also when [a merge goes live](#live-settings). Without git, or if the file isn't in it, nothing is said.
-- **A change you make in the file by hand** counts at the next start. Until then the page shows the value in use, and
-  says that the file has another one, with a button for each: use the file's now, or keep the one in use and write it into the
-  file. Saving keeps your other changes. If the same setting changed since
-  the page was loaded, saving is refused and the page says so.
 - **An empty field** is a setting that's left out: T3's default, or never waking the lead. A workflow
   without checks has "No checks" instead of a field.
 - **The rules of `tasks.yaml` count here too:** `effort` needs a model, and more than one place needs
-  worktrees, and a workflow with only checks can't have 0 reviews. A refused change says why and saves nothing. As in `tasks.yaml`, t3rig can't tell whether T3
+  worktrees, and a workflow with only checks can't have 0 reviews. A refused change says why, beside its field, and saves
+  nothing. As in `tasks.yaml`, t3rig can't tell whether T3
   knows a model or effort. If T3 refuses it when a step starts, the card stops in Needs answer with T3's
   reason. Correct the setting, then move the card to Ready.
 - **If the file can't be changed,** the page says why and nothing is saved: it's read-only or broken, or the value is shared
@@ -715,7 +710,51 @@ that a change to it leaves a trace in a pull request. t3rig refuses it here.
   `t3rig run`. Those that no longer count or fit are left out, and its output names them. If `tasks.yaml` can't be written, they
   go on counting, and the page says why.
 
-Below them are the [paired devices](#paired-devices), if t3rig has a network address.
+(roles-and-workflows)=
+### Roles and workflows
+
+"New role" and "New workflow" create one, and "Copy" on the page of an existing one takes over everything but its name.
+
+- **A name** has letters, digits, `.`, `_` and `-`. It can't differ from another one's only by upper and lower case, and
+  it can't be changed: make a copy with the new name, then remove the old one.
+- **Order the steps** of a workflow by dragging them, or with the arrows. A role can be a step more than once.
+- **A {term}`check` needs the role it sends work back to** as an earlier step. Saving a workflow without that is refused, and so is
+  changing a role if it would break a workflow that way. A workflow that's written like that in
+  `tasks.yaml` still works, but its page and `t3rig check` warn about it.
+- **What a role may do** can only be raised up to the access level of the T3 sign-in, and only on the computer t3rig runs on. The page
+  asks first. A new role starts at `approval-required`. See {doc}`permissions`.
+- **Removing one is refused while something needs it,** and the page says what: a workflow, another role, a card at work, or
+  an open card with its tag that isn't in Done. The role `paper` always stays, since it writes the [daily paper](#the-daily-paper), and
+  so does the workflow of cards without a tag. Until t3rig has read the board, nothing can be removed.
+
+**Cards at work keep the steps they started with,** and what follows them, whether the change came from the page or from the file.
+The next card, or a new {term}`attempt`, gets the new ones. Within those steps, a changed role counts from the next step
+that starts, and a changed number of reviews from the next decision. If someone takes a role out of `tasks.yaml` that a card at work still
+needs, the card stops in Needs answer and names it.
+
+(tags)=
+### Tags
+
+A new role or workflow gets its label in the tracker, such as `workflow::careful-ui`. If that fails, it's saved all the same, and
+the page shows the reason and a button "Create". The page "Tags" lists all of them, with what each does and how many
+open cards have it. Their colours and descriptions can be changed there, and are kept only in the tracker.
+
+Labels that no role or workflow has any more are under "Not used any more". t3rig never deletes one, since older cards may
+have it. A card with such a label stops, as with any [label t3rig doesn't know](#choose-the-work).
+
+(not-in-git)=
+### Not in git yet
+
+**t3rig doesn't commit your changes.** Whether they go into git is your decision. Until then
+they stay in the file, also when [a merge goes live](#live-settings).
+
+- **What differs from the last commit** says "Not in git yet", with the value in git and "Go back", which writes that one. The page
+  "Not in git yet" lists it all, also new roles and workflows, and removed ones with "Bring back". Without git, or if the file isn't in it, nothing is said.
+- **A new one that you remove is gone for good,** so the page asks first.
+- **A change you make in the file by hand** counts at the next start. Until then the page shows the value in use, and
+  says that the file has another one, with a button for each: use the file's now, or keep the one in use and write it into the
+  file. Saving keeps your other changes.
+- **If the same setting changed since the page was loaded,** saving is refused and the page says so. What you typed stays.
 
 (pausing)=
 ## Pausing
@@ -958,8 +997,8 @@ packages.
 
 | | `Board`, for a tracker | `Merging`, for a code host |
 |---|---|---|
-| Reads | `cards`, `card`, `comments`, `comment_url`, `own_comments` | `merge_request`, `merge_requests`, `every_merge_request`, `merge_request_notes`, `own_remarks`, `commit_url` |
-| Changes | `comment`, `move`, `update`, `close`, `setup` | Nothing |
+| Reads | `cards`, `card`, `comments`, `comment_url`, `own_comments`, `labels` | `merge_request`, `merge_requests`, `every_merge_request`, `merge_request_notes`, `own_remarks`, `commit_url` |
+| Changes | `comment`, `move`, `update`, `close`, `setup`, `create_label`, `change_label` | Nothing |
 
 - **Every method is needed.** Only two may do less: `setup` may create nothing, and `move` may refuse to
   put a card in no column. It then raises `TrackerError`, says what to do instead and changes nothing.

@@ -3,7 +3,7 @@ website, no program, no code and no numbers as ids: its cards are `APP-12` and t
 
 from dataclasses import replace
 
-from t3rig.boards import BoardConfig, Card, Comment, Missing, Service, TrackerError
+from t3rig.boards import BoardConfig, Card, Comment, Label, Missing, Service, TrackerError
 from t3rig.services import TRACKERS
 
 ME, FRIEND, STRANGER = 1, 2, 3
@@ -18,6 +18,7 @@ class Memory:
         self.rows: dict[str, Card] = {}
         self.notes: list[tuple[int, str, int, str]] = []  # Id, card, author and text.
         self.gone: set[str] = set()  # The closed cards.
+        self.labels = {"other": Label("other", "#112233", "Not t3rig's")}
         self.locked = False  # Whether it can't say who has access.
         self.broken = 0  # The page that can't be read. All its lists have one.
 
@@ -105,3 +106,17 @@ class MemoryBoard:
 
     def setup(self, selectors):
         return []
+
+    def labels(self):
+        self.store.read()
+        return list(self.store.labels.values())
+
+    def create_label(self, name):
+        self.store.read()
+        self.store.labels.setdefault(name, Label(name, "#737278"))
+
+    def change_label(self, name, color, description):
+        self.store.read()
+        if name not in self.store.labels:
+            raise Missing(name)
+        self.store.labels[name] = Label(name, color, description)

@@ -3,15 +3,14 @@
 import json
 from collections.abc import Callable
 from contextlib import suppress
-from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Any
 
 from t3rig import questions
 from t3rig.boards import Card, card_ref
 from t3rig.mcp import SignIn
-from t3rig.project import APPROVE, Project
-from t3rig.scheduler import Scheduler, by_id, digest, fingerprint, unreviewed
+from t3rig.project import APPROVE
+from t3rig.scheduler import Scheduler, by_id, digest, fingerprint, planned, unreviewed
 from t3rig.threads import TaskError
 
 CONFLICT = "conflict"  # Stands in for the state of a card with several columns' labels.
@@ -140,7 +139,7 @@ def stop(scheduler: Scheduler, card: Card, records: list[dict]) -> dict[str, Any
             kind = "live"
         elif run:
             kind, about, since = "questions", run.get("asked"), run.get("asked_at")
-        elif chosen and last.get("result") == "done" and wrote_spec(scheduler, last):
+        elif chosen and last.get("result") == "done" and planned(scheduler.project, last):
             kind, about = "spec", [about, digest(card)]  # The yes is to this very text.
         else:
             kind = "stopped"
@@ -150,14 +149,6 @@ def stop(scheduler: Scheduler, card: Card, records: list[dict]) -> dict[str, Any
         return None
     key = fingerprint(json.dumps([kind, about]))[:16]
     return {"kind": kind, "key": key, "since": since, "workflow": last.get("workflow")}
-
-
-def wrote_spec(scheduler: Scheduler, last: dict) -> bool:
-    """Whether this finished step ended a workflow that another one follows after a yes. One that's
-    gone from `tasks.yaml` counts too: its card may be labelled for the build already."""
-    kind, _, name = (last.get("workflow") or "").partition("::")
-    flow = scheduler.project.workflows.get(name)
-    return kind == "workflow" and (flow is None or flow.then is not None)
 
 
 def places_wanted(scheduler: Scheduler) -> bool:
@@ -201,7 +192,7 @@ def snapshot(scheduler: Scheduler) -> dict[str, Any]:
         working, upcoming = False, []
         if run:
             working = "thread" in run and "target" not in run
-            upcoming = to_come(project, run)
+            upcoming = to_come(scheduler, run)
         elif card.state in {None, "ready"} and not card.conflict:
             steps = []
             with suppress(TaskError):
@@ -259,7 +250,7 @@ def snapshot(scheduler: Scheduler) -> dict[str, Any]:
             # Whether the work the person decides about was reviewed, as in the card's comment.
             "unreviewed": note,
             # Whether its builder is at work, or next.
-            "building": run is not None and run["step"] == project.place_from(run["choice"]),
+            "building": run is not None and run["step"] == scheduler.place_from(run),
             "waits": False,  # What it needs isn't from the person just now. See `merges.view`.
         }
         if card.conflict:
@@ -310,14 +301,14 @@ def many(count: int) -> str:
     return f"{count} question{'' if count == 1 else 's'}"
 
 
-def to_come(project: Project, run: dict) -> list[str]:
+def to_come(scheduler: Scheduler, run: dict) -> list[str]:
     """The steps of a run from the one it's at, without checks that won't look any more."""
     steps, at = run["steps"], run["step"]
     here = steps[at : at + 1] if "thread" in run else []  # It finishes, whatever changed since.
     try:
-        flow = replace(project.select(frozenset({run["choice"]}))[1], steps=tuple(steps))
-        left = project.upcoming(flow, at + len(here), run.get("checked"))
-    except (TaskError, KeyError):  # Gone from `tasks.yaml`: the next poll stops the card.
+        flow = scheduler.flow(run)
+        left = scheduler.project.upcoming(flow, at + len(here), run.get("checked"))
+    except TaskError:  # Gone from `tasks.yaml`: the next poll stops the card.
         return steps[at:]
     return here + [steps[i] for i in left]
 

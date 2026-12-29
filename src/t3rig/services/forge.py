@@ -6,7 +6,7 @@ import subprocess
 from collections.abc import Iterator
 from typing import Any
 
-from t3rig.boards import MERGED, BoardConfig, Card, Missing, TrackerError
+from t3rig.boards import MERGED, BoardConfig, Card, Label, Missing, TrackerError
 
 TIMEOUT_SECONDS = 60
 STATE_COLORS = {
@@ -132,8 +132,21 @@ class Forge:
         )
 
     def post(self, path: str, **fields: str) -> Any:
+        return self.send("POST", path, **fields)
+
+    def send(self, method: str, path: str, **fields: str) -> Any:
         args = [arg for key, value in fields.items() for arg in ("-f", f"{key}={value}")]
-        return run_json([*self.cli, f"{self.base}{path}", "-X", "POST", *args])
+        return run_json([*self.cli, f"{self.base}{path}", "-X", method, *args])
+
+    def labels(self) -> list[Label]:
+        return [
+            Label(
+                row["name"],
+                "#" + (row.get("color") or "").removeprefix("#").lower(),
+                row.get("description") or "",
+            )
+            for row in self.pages("/labels")
+        ]
 
     def place(self, labels: frozenset[str]) -> tuple[str | None, tuple[str, ...]]:
         """A card's `state` and `conflict`, from its labels."""

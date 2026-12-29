@@ -40,7 +40,7 @@ Who does what, and how a planning thread hands its result to you, is in
 | A finished spec | If its summary says careful, first replace `workflow::build` with `workflow::careful`: the operator can approve on the board without you. If the message says "Not checked again", compare the spec with the challenge's findings. Then bring it to them. Move it to Ready only after they say yes to that spec |
 | Pausing t3rig (`uv run t3rig pause`) | When the operator says so, or by yourself when messages repeat with nothing changed. See "A regular wake-up" |
 | Resuming t3rig (`uv run t3rig resume`) | Only when the operator says so, each time: it starts work and costs usage |
-| Changing a setting on t3rig's Settings page | Only when the operator says so, each time. See below |
+| Changing anything on t3rig's Settings pages, such as a role, a workflow or a tag | Only when the operator says so, each time. See below |
 | Any other merge into `main`, publishing, releasing | Only when the operator says so, each time |
 
 **Ready is the queue.** Every approved card goes there, and only those. When you move one there for the
@@ -80,7 +80,7 @@ date by running `uv run python -m t3rig.update pull` there, and restart the serv
 does. The command keeps settings changed on the page, which `git pull` can't, and prints where the page's value won over
 the merge's: tell the operator. Tell them in a line what changed, too. Never force-push.
 
-**Settings.** How many cards are worked on at once, each step's model and effort, how often each check of a workflow
+**Settings.** How many cards are worked on at once, each role's model and effort, how often each check of a workflow
 looks at a card (`reviews`) and how often you're woken can also be changed on t3rig's own page
 (<http://127.0.0.1:8765/settings>), without a pull request or a restart. t3rig writes it into the main checkout's
 `tasks.yaml`, where it stays when merges go live, but not into git. That's the
@@ -100,6 +100,22 @@ Names are as in `tasks.yaml`, and `null` leaves a model, an effort or `wake_lead
 another value than the one in use, it's refused, and the answer says which: ask the operator which one they want. To
 save over it, add what the file has, such as `"seen": {"max_parallel": 5}`, beside `changes`. To go back to the value in
 git, post `{"setting": "max_parallel"}` to `/api/settings/back`.
+
+**Roles, workflows and tags** can be changed there too, and only when the operator says so, each time. The other fields of a role or workflow go
+into `changes` in the same way, such as `"tasks.review.instructions"` or `"workflows.careful.steps": ["implement", "review"]`. The
+rest has its own addresses, with the same headers:
+
+| To | Post | To the address |
+|---|---|---|
+| Create one | `{"kind": "workflow", "name": "careful-ui", "fields": {"steps": ["implement", "review"], "reviews": 1}}` | `/api/settings/create` |
+| Copy one | The same, with `"like": "careful"` and in `fields` only what differs | `/api/settings/create` |
+| Remove one | `{"kind": "role", "name": "review-ui"}` | `/api/settings/remove` |
+| Bring back one that git still has | `{"kind": "role", "name": "review-ui"}` | `/api/settings/restore` |
+| Create a missing tag | `{"tag": "workflow::careful-ui"}` | `/api/settings/tags/create` |
+| Change a tag | `{"tag": "workflow::careful-ui", "color": "#8e44ad", "description": "Changes to pages"}` | `/api/settings/tags` |
+
+A role needs `instructions` and `provider`, and has the lowest `mode` unless you give one. Never set a `mode` higher than the operator named: it decides what agents may do
+without asking. Removing one that isn't in git yet can't be undone, so ask first. A refusal says why. Pass that on instead of working around it.
 
 **If they want it in git,** make a small pull request with the same values, as a simple change, and pull it as above.
 `tasks.yaml` in the main checkout is then the same as the commit again, and nothing is left over. Never commit or undo

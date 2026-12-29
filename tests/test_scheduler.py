@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from t3rig.boards import Card, Comment, TrackerError
+from t3rig.boards import Card, Comment, Label, TrackerError
 from t3rig.cli import main
 from t3rig.page import BoardServer
 from t3rig.project import load_project
@@ -23,6 +23,21 @@ class FakeBoard:
         self.notes = {"1": ["user comment"]}
         self.said: list[Comment] = []  # What `own_comments` lists.
         self.fail = False
+        self.tags: dict[str, Label] = {}
+
+    def labels(self):
+        if self.fail:
+            raise TrackerError("offline")
+        return list(self.tags.values())
+
+    def create_label(self, name):
+        if self.fail:
+            raise TrackerError("offline")
+        self.tags.setdefault(name, Label(name, "#737278"))
+
+    def change_label(self, name, color, description):
+        self.labels()
+        self.tags[name] = Label(name, color, description)
 
     def cards(self):
         return list(self.rows.values())
@@ -777,7 +792,10 @@ def test_this_repository_asks_before_building_and_skips_it_after_a_spec(monkeypa
     looks = {name: flow.reviews for name, flow in own.workflows.items() if own.has_checks(flow)}
     assert looks == {"change": 1, "careful": 1, "build": 1, "spec": 1}
     # Where a card's place, and a no at its merge request, begin.
-    assert own.place_from("workflow::small") == 0 and own.place_from("workflow::careful") == 1
+    assert (
+        own.place_from(own.workflows["small"]) == 0
+        and own.place_from(own.workflows["careful"]) == 1
+    )
     board = FakeBoard()
     for card, name in [("2", "build"), ("3", "small"), ("4", "careful")]:
         labels = frozenset({f"workflow::{name}"})

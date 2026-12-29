@@ -71,6 +71,8 @@ SCHEMA = (
     card TEXT, branch TEXT, state TEXT, opened TEXT, ended TEXT, live INTEGER, wanted INTEGER,
     changed REAL)""",
     "CREATE INDEX IF NOT EXISTS merge_requests_by_card ON merge_requests (card)",
+    # What was so when a step ran and a changed tasks.yaml no longer tells: see `Scheduler.facts`.
+    "CREATE TABLE IF NOT EXISTS step_facts (step INTEGER PRIMARY KEY, facts TEXT NOT NULL)",
     # How far the merge requests from before were read, by code host.
     "CREATE TABLE IF NOT EXISTS filling (host TEXT PRIMARY KEY, progress TEXT)",
     # See questions.py. A round is the `turn` of a thread that asked it. `holder` is who the
@@ -138,12 +140,18 @@ class History:
 
     def add(self, record: dict[str, Any]) -> None:
         with database(self.state) as db:
-            db.execute(INSERT_STEP + REPLACE_STEP, row(identify(record), record))
+            query = f"{INSERT_STEP}{REPLACE_STEP} RETURNING id"
+            step = db.execute(query, row(identify(record), record)).fetchone()[0]
+            if facts := record.get("facts"):
+                db.execute(
+                    "INSERT OR REPLACE INTO step_facts VALUES (?, ?)", [step, json.dumps(facts)]
+                )
 
     def read(
         self, cards: Iterable[str] | None = None, since: datetime | None = None
     ) -> list[dict[str, Any]]:
-        """Every step, or only those of these cards, or those that ended since then."""
+        """Every step, or only those of these cards, or those that ended since then. One from a
+        t3rig that kept its `facts` has those too."""
         wanted, values = ["1"], []
         if cards is not None:
             wanted.append("card IN (SELECT value FROM json_each(?))")
@@ -151,9 +159,16 @@ class History:
         if since is not None:
             wanted.append("julianday(ended) >= julianday(?)")
             values.append(since.isoformat())
-        query = f"SELECT {', '.join(STEP)} FROM steps WHERE {' AND '.join(wanted)} ORDER BY id"
+        query = (
+            f"SELECT facts, {', '.join(STEP)} FROM steps LEFT JOIN step_facts ON step = id "
+            f"WHERE {' AND '.join(wanted)} ORDER BY id"
+        )
         with database(self.state) as db:
-            return [dict(zip(STEP, found, strict=True)) for found in db.execute(query, values)]
+            return [
+                dict(zip(STEP, found, strict=True))
+                | ({"facts": json.loads(facts)} if facts else {})
+                for facts, *found in db.execute(query, values)
+            ]
 
 
 def import_files(state: Path) -> None:

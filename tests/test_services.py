@@ -20,14 +20,14 @@ and `commit`: the link to the commit `abc`.
 import json
 import re
 from dataclasses import replace
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 import pytest
 from memory_tracker import Memory
 from test_code_host import FRIEND, ME, STRANGER, Host
 from test_merges import GITHUB, GITLAB
 
-from t3rig.boards import BoardConfig, Missing, TrackerError
+from t3rig.boards import BoardConfig, Label, Missing, TrackerError
 from t3rig.project import APPROVE, STATES
 from t3rig.services import CODE_HOSTS, TRACKERS
 from t3rig.worktrees import card_branch
@@ -80,7 +80,9 @@ class Cards(Paged):
         super().__init__(kind, "owner/app")
         self.project_id, self.clears = project_id, not project_id
         self.rows = {}
-        self.named = [{"id": i, "name": f"other {i}"} for i in range(MANY)]  # The labels.
+        self.named = [
+            {"id": i, "name": f"other {i}", "color": "112233"} for i in range(MANY)
+        ]  # The labels.
         self.boards = []
 
     def connect(self, config):
@@ -180,12 +182,24 @@ class Cards(Paged):
         return self.rows[card_id]["notes"]
 
     def labelled(self, method, path, fields):
+        if path.startswith("/labels/"):
+            assert method == {"gitlab": "PUT", "github": "PATCH"}[self.kind]
+            name = unquote(path.removeprefix("/labels/"))
+            found = next((x for x in self.named if x["name"] == name), None)
+            if not found:
+                raise Missing("404")
+            assert fields["color"].startswith("#") == (self.kind == "gitlab")
+            found |= fields
+            return found
         if path != "/labels":
             return None
         if method == "POST":
-            self.named.append({"id": len(self.named), "name": fields["name"]})
+            self.read(1)
+            assert fields["name"] not in [x["name"] for x in self.named], "409"
+            assert fields["color"].startswith("#") == (self.kind == "gitlab")
+            self.named.append({"id": len(self.named), "description": None} | fields)
             return self.named[-1]
-        return self.named
+        return list(self.named)
 
     def graphql(self, fields):
         """GitHub Projects. The options' ids are their names, and the items' those of the cards."""
@@ -393,6 +407,36 @@ def test_a_closed_card_can_still_be_read(tracker):
 def test_a_repeated_setup_makes_nothing(tracker):
     tracker.board.setup(["workflow::change", "task::review"])
     assert tracker.board.setup(["workflow::change", "task::review"]) == []
+
+
+def named(tracker, name):
+    return next((label for label in tracker.board.labels() if label.name == name), None)
+
+
+def test_labels_are_listed_created_and_changed(tracker):
+    names = ["workflow::careful-ui", "task::a.model", "task::ä"]
+    before = tracker.board.labels()
+    assert before and not {label.name for label in before} & set(names)
+    for name in names:
+        tracker.board.create_label(name)
+        assert named(tracker, name) == Label(name, "#737278")
+    tracker.board.change_label(names[0], "#1f75cb", "For the UI: “careful”")
+    changed = Label(names[0], "#1f75cb", "For the UI: “careful”")
+    assert named(tracker, names[0]) == changed
+    tracker.board.create_label(names[0])  # One that exists stays as it is.
+    assert named(tracker, names[0]) == changed
+    tracker.board.change_label(names[0], "#1f75cb", "")
+    assert named(tracker, names[0]).description == ""
+    assert len(tracker.board.labels()) == len(before) + len(names)
+    with pytest.raises(Missing):
+        tracker.board.change_label("workflow::gone", "#1f75cb", "")
+
+
+def test_labels_that_cant_be_read_are_an_error(tracker):
+    tracker.broken = 1
+    for ask in (tracker.board.labels, lambda: tracker.board.create_label("task::x")):
+        with pytest.raises(TrackerError):
+            ask()
 
 
 def test_comments_are_all_there_in_order_each_with_its_link(tracker):

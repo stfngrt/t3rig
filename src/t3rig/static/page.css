@@ -210,14 +210,16 @@ body:has(.paused) .pause { display: none; }
 
 /* "Done" and the merge requests that have ended: a compact row for each, by day. */
 .list-page { max-width: 1060px; }
-.list-page .part { max-width: none; }
+.list-page .part { max-width: none; margin-bottom: 8px; }
 .filter { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
 .filter .find { flex: 1 1 260px; }
 @media (hover: none) { .find kbd { display: none; } }
 .filter select { min-height: 38px; max-width: 100%; padding: 5px 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 4px; }
 .day { margin-top: 22px; padding-bottom: 5px; border-bottom: 1px solid var(--line); font-size: .875rem; font-weight: 600; color: var(--muted); }
 .rows li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 20px; align-items: baseline; padding: 8px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
-.rows .title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-weight: 600; line-height: 1.35; text-decoration: none; }
+.rows .title { font-weight: 600; line-height: 1.35; text-decoration: none; }
+.rows .title:not(:has(.cut)), .rows .cut { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.rows .title:has(.cut) { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 5px; }
 .rows .title small { white-space: nowrap; }
 .rows .title:hover { text-decoration: underline; }
 .rows .ref, .rows .title small, .needs h2 small { color: var(--muted); font-size: .875rem; font-weight: 400; }

@@ -30,6 +30,7 @@ HOW = {  # How a card ended, in words.
 }
 FEW = 5  # How many cards are filled in at a time,
 PAGES = 2  # and how many pages of merge requests.
+GAP = timedelta(minutes=10)  # So long without a list of them, and some may have ended unseen.
 LONGEST = 60  # Minutes between two tries to get what's missing. The first wait is one.
 GONE = "the tracker doesn't have it any more"
 
@@ -224,7 +225,12 @@ def named(scheduler: "Scheduler", requests: list[MergeRequest]) -> list[MergeReq
 
 def keep_requests(scheduler: "Scheduler", requests: list[MergeRequest]) -> None:
     """Keep what the code host just listed: every open one, and the last ones that ended. One that
-    was open and isn't listed any more ended unseen, so `fill` looks for it."""
+    was open and isn't listed any more ended unseen, so `fill` looks for it. After a `GAP`, more
+    may have ended than were listed, or come and gone, so `fill` reads the newest ones too."""
+    moment = scheduler.clock()
+    if scheduler.last_listing is None or moment - scheduler.last_listing > GAP:
+        scheduler.unread = True
+    scheduler.last_listing = moment
     with database(scheduler.path) as db:
         write_requests(scheduler, db, requests)
         listed = json.dumps([request.url for request in requests])
@@ -323,16 +329,18 @@ def fill_card(scheduler: "Scheduler", copy: dict[str, Any]) -> bool:
 
 
 def progress(db: sqlite3.Connection, scheduler: "Scheduler") -> dict[str, Any]:
-    """How far this code host's merge requests were read: the next `page`, whether all were read
-    once (`done`), and since a failure, `tries`, `again` and `problem`."""
+    """How far this code host's merge requests were read: the next `page`, when the first one was
+    (`began`), whether all were read once (`done`), when the last whole reading began (`upto`), and
+    since a failure, `tries`, `again` and `problem`."""
     host = (scheduler.project.code_host.address,)
     found = db.execute("SELECT progress FROM filling WHERE host = ?", host).fetchone()
     return json.loads(found[0]) if found else {"page": 1, "done": False}
 
 
 def fill_requests(scheduler: "Scheduler") -> bool:
-    """Read the merge requests from before, once and a few pages at a time, and later again until
-    those are found that ended unseen."""
+    """Read the merge requests from before, once and a few pages at a time. Later, read back again
+    if some may have ended unseen: to where the last reading began, and until all `wanted` are
+    found."""
     wanted = "SELECT count(*) FROM merge_requests WHERE wanted"
     changes = False
     for _ in range(PAGES):
@@ -340,9 +348,13 @@ def fill_requests(scheduler: "Scheduler") -> bool:
             at = progress(db, scheduler)
             (missing,) = db.execute(wanted).fetchone()
         waits = at.get("again", "") > utc(scheduler.clock())
-        if (at["done"] and not missing) or waits or scheduler.stopping.is_set():
+        nothing = at["done"] and at["page"] == 1 and not missing and not scheduler.unread
+        if nothing or waits or scheduler.stopping.is_set():
             break
         changes, page, over = True, at["page"], False
+        began, upto = at.get("began"), at.get("upto", "")
+        if page == 1:  # An hour less, since the code host's clock can differ.
+            began = utc(scheduler.clock() - timedelta(hours=1))
         try:
             requests = named(scheduler, scheduler.code.every_merge_request(page))
         except Exception as error:
@@ -350,7 +362,10 @@ def fill_requests(scheduler: "Scheduler") -> bool:
             at |= {"tries": tries + 1, "again": later(scheduler, tries)}
             at["problem"] = str(error) or repr(error)
         else:
-            at, over = {"page": page + 1, "done": at["done"]}, not requests
+            at = {"page": page + 1, "done": at["done"], "began": began, "upto": upto}
+            over = not requests
+            if page == 1:
+                scheduler.unread = False
         with database(scheduler.path) as db:
             if "problem" not in at:
                 write_requests(scheduler, db, requests)
@@ -361,8 +376,10 @@ def fill_requests(scheduler: "Scheduler") -> bool:
                     state = iif(state = 'opened', 'unknown', state) WHERE wanted""",
                     (changed(),),
                 )
-            if over or (at["done"] and not missing):
-                at = {"page": 1, "done": True}
+            if "problem" not in at:
+                known = any(r.opened and utc(r.opened) < upto for r in requests)
+                if over or (at["done"] and not missing and known):
+                    at = {"page": 1, "done": True, "upto": began}
             about = {"host": scheduler.project.code_host.address, "progress": json.dumps(at)}
             put(db, "filling", "host", about)
         if "problem" in at:
@@ -370,12 +387,21 @@ def fill_requests(scheduler: "Scheduler") -> bool:
     return changes
 
 
+def look(scheduler: "Scheduler") -> None:
+    """List the merge requests as the pages do, for a t3rig without them."""
+    if scheduler.project.merge_requests:
+        keep_requests(scheduler, named(scheduler, scheduler.code.merge_requests()))
+
+
 def keep_filling(scheduler: "Scheduler", interval: float) -> None:
     """`fill` for a t3rig without pages, in a thread of its own."""
-    said = ""
+    said, due = "", scheduler.clock()
     while not scheduler.stopping.wait(interval):
         try:
             fill(scheduler)
+            if scheduler.clock() >= due:
+                due = scheduler.clock() + timedelta(minutes=LONGEST)
+                look(scheduler)
             said = ""
         except Exception as error:
             if said != str(error):

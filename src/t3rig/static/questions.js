@@ -82,10 +82,15 @@ const rounds = (() => {
       }
       if (!chosen(set) && !box(set).value) continue;
       const by = everywhere.querySelector(`[data-given="${id}"]`)?.dataset.by;
-      take(set, by ? `Answered meanwhile. ${by}.` : "This was answered meanwhile, or the card has moved on.");
+      take(set, by ? `Answered meanwhile. ${by}.` : "This was answered meanwhile, or it isn't asked any more.");
       const form = next?.querySelector("form.round");
       if (form) form.querySelector(".send").before(set);
-      else lost.push(set);
+      else {
+        const part = document.createElement("div"); // It has no round any more, only its looks.
+        part.className = "round";
+        part.append(set);
+        lost.push(part);
+      }
     }
     for (const form of old.querySelectorAll("form.round")) {
       const text = form.querySelector(":scope > output").textContent;

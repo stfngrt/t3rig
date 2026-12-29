@@ -137,7 +137,9 @@ def _pair(project: Project) -> None:
     print(f"On the device, open {about['address']} and enter this code:\n\n  {new_code(path)}\n")
     print("It works once, for 10 minutes. An older code has ended.")
     if not about["there"]:
-        print("That address isn't there yet. t3rig keeps trying, and its output says when it is.")
+        print(
+            "That address isn't there yet. t3rig keeps trying: its output says why and when it is."
+        )
 
 
 def _run(args: argparse.Namespace) -> None:

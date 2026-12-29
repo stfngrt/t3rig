@@ -383,14 +383,14 @@ def test_the_guard_doesnt_rely_on_uvicorns_setting(rig):
 
 
 def test_t3rig_starts_without_the_network_address_and_takes_it_later(rig, monkeypatch):
-    real, there = page.take, []
+    real, there = page.addresses, []
 
-    def take(host, port):
+    def addresses(host, port):
         if not there:
             raise OSError("Cannot assign requested address")
         return real(host, port)
 
-    monkeypatch.setattr(page, "take", take)
+    monkeypatch.setattr(page, "addresses", addresses)
     said = []
     rig.scheduler.out = rig.server.print = said.append
     with served(rig, monkeypatch) as port:
@@ -424,11 +424,84 @@ def test_a_port_thats_taken_only_there(rig, monkeypatch):
             until(lambda: answers(f"http://127.0.0.2:{port}/") == 401)
 
 
+def named(monkeypatch, *ips):
+    """`rig.test` stands for these, which the test can change. Other names are as they are."""
+    real, now = socket.getaddrinfo, list(ips)
+
+    def getaddrinfo(host, port, *args, **more):
+        if host != "rig.test" or more.get("flags"):
+            return real(host, port, *args, **more)
+        return [x for ip in now for x in real(ip, port, type=socket.SOCK_STREAM)]
+
+    monkeypatch.setattr(page.socket, "getaddrinfo", getaddrinfo)
+    return now
+
+
+def test_a_name_is_served_at_all_its_addresses_also_later_ones(rig, monkeypatch):
+    # This computer has only loopback addresses for sure, so here two of them don't count as such.
+    real = page.plain_ip
+    lan = {"127.0.0.2": "192.0.2.2", "127.0.0.3": "192.0.2.3", "127.0.0.4": "192.0.2.4"}
+    monkeypatch.setattr(page, "plain_ip", lambda ip: real(lan.get(ip, ip)))
+    now = named(monkeypatch, "127.0.1.1", "127.0.0.2", "127.0.0.3", "127.0.0.2")
+    said = []
+    rig.server.print = said.append
+    rig.app = create_app(rig.server, "rig.test")
+
+    def at(ip):
+        try:
+            return httpx2.get(f"http://{ip}:{port}/", headers={"Host": "rig.test"}).status_code
+        except httpx2.TransportError:
+            return None
+
+    with served(rig, monkeypatch, host="rig.test") as port:
+        until(lambda: at("127.0.0.2") == at("127.0.0.3") == 401)
+        assert at("127.0.1.1") is None and at("127.0.0.4") is None
+        now.append("127.0.0.4")  # Such as IPv4, which came up after IPv6.
+        until(lambda: at("127.0.0.4") == 401)
+        assert at("127.0.0.2") == 401
+    where = [x.partition(" (")[2] for x in said if x.startswith("Pages for")]
+    assert where == ["on 127.0.0.2, 127.0.0.3)", "on 127.0.0.4)"]
+
+
+def test_a_name_that_only_this_computer_reaches_counts_as_not_there(rig, monkeypatch):
+    named(monkeypatch, "127.0.1.1")
+    said = []
+    rig.server.print = said.append
+    with served(rig, monkeypatch, host="rig.test") as port:
+        until(lambda: any("only for 127.0.1.1, which no other device" in x for x in said))
+        time.sleep(0.2)
+        assert answers(f"http://127.0.1.1:{port}/") is None
+        assert not json.loads(page_file(rig.state).read_text())["there"]
+    assert len([x for x in said if "will keep trying" in x]) == 1
+
+
+@pytest.mark.parametrize("paired", [False, True])
+def test_an_unfinished_request_doesnt_keep_t3rig_from_stopping(rig, monkeypatch, paired):
+    monkeypatch.setattr(guard, "BODY_SECONDS", 1)
+    monkeypatch.setattr(page, "STOP_SECONDS", 60 if not paired else 1)
+    with served(rig, monkeypatch) as port:
+        away = f"http://127.0.0.2:{port}"
+        until(lambda: answers(away) == 401)
+        path, cookie = "/api/pair", ""
+        if paired:
+            with httpx2.Client(base_url=away, headers=CHANGE) as client:
+                enter(client, new_code(rig.state))
+                ((name, token),) = client.cookies.items()
+            path, cookie = "/api/settings", f"Cookie: {name}={token}\r\n"
+        head = f"POST {path} HTTP/1.1\r\nHost: 127.0.0.2:{port}\r\nX-T3rig: 1\r\n{cookie}"
+        phone = socket.create_connection(("127.0.0.2", port))
+        phone.sendall(f"{head}Content-Length: 50\r\n\r\n".encode())
+        time.sleep(0.2)
+        began = time.monotonic()
+    assert time.monotonic() - began < 5  # `served` stops it, with the connection still open.
+    phone.close()
+
+
 def test_a_name_for_every_address_is_never_served(monkeypatch):
     found = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("0.0.0.0", 0))]
     monkeypatch.setattr(page.socket, "getaddrinfo", lambda *_, **__: found)
     with pytest.raises(OSError, match="every address"):
-        page.take("everything.invalid", 0)
+        page.addresses("everything.invalid", 0)
 
 
 def test_removing_a_device_ends_its_open_stream_at_once(rig, monkeypatch):

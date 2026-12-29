@@ -1,12 +1,13 @@
 """The merge requests as the pages show them: what state each is really in, what happens next and
 who does it. The state comes from the code host, and what's next from where the card is."""
 
-import re
-from dataclasses import dataclass, replace
+from collections.abc import Collection
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
 from t3rig.boards import MERGED, MergeRequest, TrackerError, card_ref
+from t3rig.finished import named
 from t3rig.project import APPROVE
 from t3rig.scheduler import Scheduler, now, tried
 from t3rig.services import CODE_HOSTS
@@ -39,7 +40,7 @@ def look_up(scheduler: Scheduler) -> Listing:
         found = scheduler.code.merge_requests()
     except (KeyError, TypeError, AttributeError) as error:
         raise TrackerError(f"the code host gave an unexpected answer: {error!r}") from error
-    return Listing([replace(r, iid=str(scheduler.named(r.iid))) for r in found], now())
+    return Listing(named(scheduler, found), now())
 
 
 def host_state(request: MergeRequest) -> str:
@@ -62,27 +63,34 @@ def host_state(request: MergeRequest) -> str:
 
 
 def view(
-    scheduler: Scheduler, board: dict[str, Any], listing: Listing | None, paused: bool = False
+    scheduler: Scheduler,
+    board: dict[str, Any],
+    listing: Listing | None,
+    paused: bool = False,
+    kept: Collection[str] = (),
 ) -> dict[str, Any]:
     """The board with its merge requests: the open ones, those that wait for the operator first,
-    and the last merged ones. Cards in Approve say what state theirs is in."""
+    and the last merged ones. Cards in Approve say what state theirs is in. `kept` has the finished
+    cards, which have a page too."""
     places = {c["id"]: (c, col["state"]) for col in board["columns"] for c in col["cards"]}
     runs, closed = dict(scheduler.runs), dict(scheduler.closed)
     host = CODE_HOSTS[scheduler.project.code_host.kind].name
     over = {run["mr"]["iid"] for run in runs.values() if "live" in run} | set(closed.values())
     opened, merged = [], []
     for request in listing.requests if listing else []:
-        card_id = card_of(request, places.keys() | runs.keys() | closed.keys())
+        card_id = request.card(places.keys() | runs.keys() | closed.keys())
         card, column = places.get(card_id, (None, None))
         row = {"title": request.title, "url": request.url, "opened": request.opened}
         row |= {
             "ref": card_ref(card_id) if card_id else "",
-            "card": f"/cards/{card_id}" if card else "",
+            "card": f"/cards/{card_id}" if card or card_id in kept else "",
         }
         if request.state == "merged" or request.iid in over:  # The poll can see a merge first.
             label, then = fate(scheduler, request, card_id, card, runs, closed)
             merged.append(row | {"merged": request.merged, "label": label, "next": then})
             continue
+        if request.state == "closed":
+            continue  # Only among the finished ones: see done.py.
         state = host_state(request)
         if card_id and column != APPROVE and state in {"unknown", "ready"}:
             state = "building" if card else "unknown"
@@ -130,14 +138,6 @@ def view(
         "columns": columns,
         "merge_requests": about | {"open": opened, "merged": merged[:MERGED]},
     }
-
-
-def card_of(request: MergeRequest, known: set[str]) -> str | None:
-    """The card whose branch this is from, by id, also if that card is gone from the board."""
-    card_id = (request.branch or "").removeprefix("issue-")
-    if card_id == request.branch or not card_id:
-        return None
-    return card_id if card_id in known or re.fullmatch(r"[0-9]+", card_id) else None
 
 
 def without_card(state: str, request: MergeRequest, host: str) -> str:

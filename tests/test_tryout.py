@@ -44,6 +44,11 @@ def press(page, button):
         pass
 
 
+def read(address):
+    with urllib.request.urlopen(address, timeout=10) as reply:
+        return reply.read().decode()
+
+
 def states(page):
     """What the page says of each open pull request."""
     with urllib.request.urlopen(f"{page}api/board", timeout=10) as reply:
@@ -91,6 +96,26 @@ def test_a_card_goes_from_ready_to_live(go, tmp_path):
     assert "Looks right." in shown and "t3rig: Live." in shown
     assert "t3rig: card #1 is now in Approve" in shown  # To the lead.
     assert "the operator commented on the merge request of card #1" in shown
+
+    # Its pages stay, also after a restart while GitLab and GitHub fail. The paper leads there.
+    press(page, "paper")
+    busy = tryout.until(lambda: re.findall(r"(T\d+)[^\n]*running", go("show", "one")), 10)
+    story = {"kicker": "k", "headline": "It greets", "summary": "s", "body": "b", "about": ["#1"]}
+    edition = {"stories": [story], "briefs": [], "risk": None, "next": None}
+    go("end", "one", busy[-1], f"```json\n{json.dumps(edition)}\n```")
+    assert tryout.until(lambda: "It greets" in read(page), 10)
+    told = re.search(r"paper/[\d-]+/1", read(page))[0]
+    for again in (False, True):
+        if again:
+            go("fail", "one", "glab", "10000")
+            go("fail", "one", "gh", "10000")
+            go("halt", "one")
+            page = re.search(r"Pages: (\S+)", go("t3rig", "one", "run"))[1]
+        for path in ("cards/1", "done", "merge-requests"):
+            assert "Say hello" in read(f"{page}{path}"), path
+        assert "Looks right." in read(f"{page}cards/1")
+        assert 'href="/cards/1"' in read(page + told)
+
     other = go("show", "two")
     assert "card 1: Another card [Ready]" in other and "T1" not in other
 

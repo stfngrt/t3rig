@@ -240,8 +240,9 @@ card moves between its steps, or someone pauses or resumes t3rig.
 **The pages** show the same and more, to someone who looks.
 
 - "Merge requests" lists the open ones, also without a card, with [the state each is really
-  in](tasks.md#merge-request-states), what happens next and who does it, and whether the last merged ones are
-  live.
+  in](tasks.md#merge-request-states), what happens next and who does it, and all that were
+  merged or closed, with whether they're live.
+- "Done" lists [every finished card](tasks.md#finished-cards), with a search. Its page stays readable.
 - [Each card has a page](tasks.md#card-pages) with its description, steps and comments, where it can be
   answered. The titles on the other pages lead there.
 - "Needs you" starts with the cards that hold up others, and says how long each has waited. It lists cards in Needs answer, cards in Approve with their merge request's state and link,

@@ -50,6 +50,11 @@ class GitLab(forge.Forge):
             cards.append(Card(card_id, row["title"], body, row["web_url"], labels, *place))
         return cards
 
+    def card(self, card_id: str) -> Card:
+        row = forge.run_json([*self.cli, f"{self.base}/issues/{quote(card_id, safe='')}"])
+        body, labels = row.get("description") or "", frozenset(row["labels"])
+        return Card(str(row["iid"]), row["title"], body, row["web_url"], labels, None)
+
     def commit_url(self, sha: str) -> str:
         return f"https://{self.config.address}/-/commit/{sha}"
 
@@ -79,6 +84,23 @@ class GitLab(forge.Forge):
             next(self.pages("/merge_requests?state=opened&with_merge_status_recheck=true"), None)
         return [self.described(row) for row in rows]
 
+    def every_merge_request(self, page: int) -> list[MergeRequest]:
+        path = "/merge_requests?state=all&order_by=created_at&sort=desc"
+        return [
+            MergeRequest(
+                str(row["iid"]),
+                row["web_url"],
+                row["state"],
+                row.get("sha") or "",
+                title=row["title"],
+                branch=row["source_branch"] if self.from_here(row) else None,
+                opened=row["created_at"],
+                merged=row.get("merged_at") or "",
+                closed=row.get("closed_at") or "",
+            )
+            for row in self.page(path, page)
+        ]
+
     def described(self, row: dict[str, Any]) -> MergeRequest:
         status = row["detailedMergeStatus"]
         pipeline = ((row["headPipeline"] or {}).get("status") or "").lower() or None
@@ -97,6 +119,7 @@ class GitLab(forge.Forge):
             branch=row["sourceBranch"] if row["sourceProject"] == row["targetProject"] else None,
             opened=row["createdAt"],
             merged=row["mergedAt"] or "",
+            closed=row["closedAt"] or "",
             comments=status == "DISCUSSIONS_NOT_RESOLVED" or not row["mergeableDiscussionsState"],
             # That it must pass is no reason of its own while it's running.
             refused=""
@@ -224,10 +247,11 @@ query($path:ID!, $cursor:String) {
       nodes { ...facts }
     }
     merged: mergeRequests(state:merged, first:10, sort:MERGED_AT_DESC) { nodes { ...facts } }
+    closed: mergeRequests(state:closed, first:10, sort:CLOSED_AT_DESC) { nodes { ...facts } }
   }
 }
 fragment facts on MergeRequest {
-  iid title webUrl state createdAt mergedAt diffHeadSha conflicts detailedMergeStatus
+  iid title webUrl state createdAt mergedAt closedAt diffHeadSha conflicts detailedMergeStatus
   mergeableDiscussionsState sourceBranch sourceProject { id } targetProject { id }
   headPipeline { status }
 }

@@ -6,7 +6,7 @@ from functools import partial
 from typing import Any
 from urllib.parse import quote
 
-from t3rig.boards import BoardConfig, Card, Comment, MergeRequest, Service, TrackerError
+from t3rig.boards import BoardConfig, Card, Comment, MergeRequest, Missing, Service, TrackerError
 from t3rig.services import forge
 
 # What GitHub's check runs and commit statuses end with. The rest, such as "cancelled", is neither.
@@ -44,8 +44,9 @@ def rollup(commits: list[dict[str, Any]]) -> str | None:
     return verdict(results)
 
 
-# There's no order by the time of the merge, so more are asked for than are listed. `rules` are the
-# newer kind of branch protection. The older one is empty for an account that may not read it.
+# There's no order by the time of the merge or the close, so more are asked for than are listed.
+# `rules` are the newer kind of branch protection. The older one is empty for an account that may
+# not read it.
 GITHUB_REQUESTS = """
 query($owner:String!, $name:String!, $cursor:String) {
   repository(owner:$owner, name:$name) {
@@ -73,10 +74,13 @@ query($owner:String!, $name:String!, $cursor:String) {
     merged: pullRequests(states:MERGED, first:50, orderBy:{field:UPDATED_AT, direction:DESC}) {
       nodes { ...facts }
     }
+    closed: pullRequests(states:CLOSED, first:50, orderBy:{field:UPDATED_AT, direction:DESC}) {
+      nodes { ...facts }
+    }
   }
 }
 fragment facts on PullRequest {
-  number title url state createdAt mergedAt headRefName headRefOid isCrossRepository
+  number title url state createdAt mergedAt closedAt headRefName headRefOid isCrossRepository
 }
 """
 
@@ -97,6 +101,14 @@ class GitHub(forge.Forge):
             body, place = row.get("body") or "", self.place(labels)
             cards.append(Card(card_id, row["title"], body, row["html_url"], labels, *place))
         return cards
+
+    def card(self, card_id: str) -> Card:
+        row = forge.run_json([*self.cli, f"{self.base}/issues/{quote(card_id, safe='')}"])
+        if "pull_request" in row:
+            raise Missing(f"{card_id} is a pull request")
+        labels = frozenset(label["name"] for label in row["labels"])
+        body = row.get("body") or ""
+        return Card(str(row["number"]), row["title"], body, row["html_url"], labels, None)
 
     def comments(self, card_id: str) -> list[tuple[int, str]]:
         rows = list(self.pages(f"/issues/{card_id}/comments"))
@@ -152,6 +164,24 @@ class GitHub(forge.Forge):
         behind = self.all_behind(owner, name, hidden) if hidden else set()
         return [self.described(row, row["headRefOid"] in behind) for row in rows]
 
+    def every_merge_request(self, page: int) -> list[MergeRequest]:
+        return [
+            MergeRequest(
+                str(row["number"]),
+                row["html_url"],
+                "merged"
+                if row.get("merged_at")
+                else {"open": "opened"}.get(row["state"], "closed"),
+                row["head"]["sha"],
+                title=row["title"],
+                branch=row["head"]["ref"] if self.from_here(row) else None,
+                opened=row["created_at"],
+                merged=row.get("merged_at") or "",
+                closed="" if row.get("merged_at") else row.get("closed_at") or "",
+            )
+            for row in self.page("/pulls?state=all&sort=created&direction=desc", page)
+        ]
+
     def all_behind(self, owner: str, name: str, shas: list[str]) -> set[str]:
         """Which of these commits miss some of the default branch, in one request. See `behind`."""
         asked = " ".join(
@@ -167,14 +197,15 @@ class GitHub(forge.Forge):
         about = MergeRequest(
             str(row["number"]),
             row["url"],
-            "merged" if row["state"] == "MERGED" else "opened",
+            {"OPEN": "opened"}.get(row["state"], row["state"].lower()),
             row["headRefOid"],
             title=row["title"],
             branch=None if row["isCrossRepository"] else row["headRefName"],
             opened=row["createdAt"],
             merged=row["mergedAt"] or "",
+            closed=row["closedAt"] or "" if row["state"] == "CLOSED" else "",
         )
-        if about.state == "merged":
+        if about.state != "opened":
             return about
         state = row["mergeStateStatus"]
         pipeline = rollup(row["commits"]["nodes"])

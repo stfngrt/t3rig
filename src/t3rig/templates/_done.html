@@ -1,0 +1,23 @@
+{# A part of the finished cards. `alone`: the page asked for just this, so it gets the count too. #}
+{% from "_rows.html" import marked, more, ending %}
+{% if alone %}<p id="count" hx-swap-oob="innerHTML">{% include "_count.html" %}</p>{% endif %}
+{% set asked = {"q": found.q, "workflow": found.workflow, "how": found.how} %}
+{% for group in found.groups %}
+{% if group.day %}<h2 class="day">{{ group.day }}</h2>{% endif %}
+<ul class="rows">
+  {% for card in group.rows %}
+  <li>
+    <a class="title" id="card-{{ card.card }}" href="/cards/{{ card.card }}"><span class="ref">{{ card.ref }}</span> {{ marked(card.pieces) }}</a>
+    <p class="fact"><span>{{ card.said }}</span>
+      <span>{{ card.workflow.partition("::")[2] or "no workflow" }}</span>
+      <time datetime="{{ card.ended }}">{{ (card.ended|clock)[:5] }}</time>
+      {% if card.merge_request %}<a href="{{ card.merge_request.url }}">{{ ending(card.merge_request)|capitalize or "Merge request" }} on {{ host }} ↗</a>{% endif %}</p>
+    {% if card.place %}<p class="place">In {{ card.place.where }}: {{ marked(card.place.pieces) }}</p>{% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+{% if not found.every %}<p class="none">No card has finished yet. Each one stays here once it’s done, closed or taken off the board.</p>
+{% elif not found.start %}<p class="none">No finished card {% if found.q %}has “{{ found.q }}”{% if found.workflow or found.how %} with this filter{% endif %}{% else %}fits this filter{% endif %}. <a href="/done">Clear the search</a></p>{% endif %}
+{% endfor %}
+{{ more(found, "/done", asked) }}

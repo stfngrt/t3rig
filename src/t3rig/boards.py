@@ -7,15 +7,20 @@ asks which service is in use. All methods raise `TrackerError` if the service ca
 gives an answer that can't be used, and t3rig then tries again at its next poll.
 """
 
-from collections.abc import Callable
+import re
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-MERGED = 10  # How many merged merge requests are listed, the last ones.
+MERGED = 10  # How many merged merge requests are listed, the last ones, and as many closed ones.
 
 
 class TrackerError(Exception):
     """A tracker command failed or couldn't run."""
+
+
+class Missing(TrackerError):
+    """The service answered that there's no such thing, so asking again is no use."""
 
 
 @dataclass(frozen=True)
@@ -90,9 +95,15 @@ class Board(Protocol):
         raise TrackerError rather than return an incomplete list."""
         ...
 
+    def card(self, card_id: str) -> Card:
+        """One card, also a closed one. Where it is isn't told: `state` is None. Raise `Missing`,
+        a TrackerError, if there's no such card."""
+        ...
+
     def comments(self, card_id: str) -> list[tuple[int, str]]:
-        """A card's comments, oldest first, with their ids. Only from people with access to the
-        project, since agents are given them. Raise TrackerError if that can't be found out."""
+        """A card's comments, also a closed one's, oldest first, with their ids. Only from people
+        with access to the project, since agents are given them. Raise TrackerError if that can't be
+        found out."""
         ...
 
     def comment_url(self, card: Card, comment_id: int) -> str:
@@ -148,14 +159,22 @@ class MergeRequest:
     conflict: bool = False
     # Its newest pipeline's status. t3rig acts on "failed" and "success"; any other is neither.
     pipeline: str | None = None
-    # Only `merge_requests` fills in the rest, for the page that lists them.
+    # `merge_request` leaves out the rest, which is for the page that lists them.
     title: str = ""
     branch: str | None = None  # None if it's from a fork: anyone can name a branch there.
     opened: str = ""  # When, as ISO 8601.
     merged: str = ""
+    closed: str = ""  # When it was closed without merging.
     comments: bool = False  # Open ones that the host wants resolved before a merge.
     refused: str = ""  # Another reason why the host doesn't allow the merge, for a person.
     mergeable: bool = False  # The host says that nothing is in the way.
+
+    def card(self, known: Collection[str]) -> str | None:
+        """The card whose branch this is from, by id, also if that card is gone from the board."""
+        card_id = (self.branch or "").removeprefix("issue-")
+        if card_id == self.branch or not card_id:
+            return None
+        return card_id if card_id in known or re.fullmatch(r"[0-9]+", card_id) else None
 
 
 class Merging(Protocol):
@@ -175,8 +194,15 @@ class Merging(Protocol):
         ...
 
     def merge_requests(self) -> list[MergeRequest]:
-        """Every open one, also from forks, and the `MERGED` that were merged last. It's asked for
-        at every poll, so the number of requests mustn't grow with the merge requests."""
+        """Every open one, also from forks, and the `MERGED` that were merged last, and as many
+        closed without merging. It's asked for at every poll, so the number of requests mustn't
+        grow with the merge requests."""
+        ...
+
+    def every_merge_request(self, page: int) -> list[MergeRequest]:
+        """One page of all there ever were, in any state and also from forks: the newest first, by
+        when they were opened. Pages count from 1, and one after the last is empty. Asked for only
+        to fill in what t3rig hasn't seen, so what's in the way of a merge isn't needed."""
         ...
 
     def merge_request_notes(self, iid: str) -> list[tuple[int | str, str]]:

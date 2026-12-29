@@ -6,6 +6,7 @@ from t3rig.boards import (
     BoardConfig,
     Card,
     Comment,
+    Missing,
     TrackerError,
     by_person,
 )
@@ -288,6 +289,16 @@ def test_github_lists_the_accounts_own_new_comments(monkeypatch):
 )
 def test_who_wrote_a_comment(body, person):
     assert by_person(body) == person
+
+
+@pytest.mark.parametrize("said", ["404 Not found (HTTP 404)", "deleted (HTTP 410)", "(HTTP 502)"])
+def test_what_isnt_there_is_told_from_other_failures(tmp_path, said):
+    program = tmp_path / "gh"
+    program.write_text(f"#!/bin/sh\necho 'gh: {said}' >&2\nexit 1\n")
+    program.chmod(0o755)
+    with pytest.raises(TrackerError) as error:
+        run_json([str(program), "api", "user"])
+    assert isinstance(error.value, Missing) == ("HTTP 4" in said) and said in str(error.value)
 
 
 @pytest.mark.parametrize("program", ["glab", "gh"])

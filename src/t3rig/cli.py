@@ -8,10 +8,12 @@ from contextlib import suppress
 from datetime import datetime
 from pathlib import Path
 from shutil import which
+from threading import Thread
 
 from t3rig import __version__
 from t3rig.boards import TrackerError
 from t3rig.devices import new_code
+from t3rig.finished import fill, keep_filling
 from t3rig.guard import HOST
 from t3rig.mcp import ACCESS_LEVELS, login
 from t3rig.merges import look_up
@@ -194,7 +196,9 @@ def _run(args: argparse.Namespace) -> None:
                 print("t3rig is paused, so nothing new starts until `t3rig resume`.", flush=True)
             if args.once:
                 scheduler.tick()
+                fill(scheduler)
             elif args.no_page:
+                Thread(target=keep_filling, args=(scheduler, args.interval), daemon=True).start()
                 poll(scheduler, args.interval)
             else:
                 serve(scheduler, args.interval, args.host, args.port)

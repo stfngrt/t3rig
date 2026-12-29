@@ -1,6 +1,14 @@
 {% extends "base.html" %}
 {% block title %}Merge requests{% endblock %}
+{% block head %}<script src="/static/lists.js" defer></script>{% endblock %}
 {% block main %}
+<div class="list-page">
 <header class="top"><h1>Merge requests</h1></header>
 <div sse-swap="merges">{{ merges|safe }}</div>
+<h2 class="part" id="finished">{% if found.card %}Merged and closed, of card {{ found.ref }}{% else %}Merged and closed{% endif %}</h2>
+{% if found.card %}<p class="fact"><a href="/merge-requests">Show those of all cards</a></p>{% endif %}
+<div sse-swap="filling_requests">{{ filling_requests|safe }}</div>
+<div data-find hx-get="{{ address("/merge-requests/list", shown=1, card=found.card) }}" hx-target="[data-list]" hx-trigger="refresh" hx-sync="this:replace"></div>
+<div data-list>{% include "_ended.html" %}</div>
+</div>
 {% endblock %}

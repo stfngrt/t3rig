@@ -89,8 +89,9 @@ class Host:
         return note
 
     def opened(self, sha, number=7, fork=False):
+        about = {"title": f"Request {number}", "created_at": "2026-01-01T00:00:00Z"}
         if self.kind == "gitlab":
-            return {
+            return about | {
                 "iid": number,
                 "web_url": f"https://gitlab.com/{self.repo}/-/merge_requests/{number}",
                 "state": "opened",
@@ -99,7 +100,7 @@ class Host:
                 "source_project_id": 66 if fork else 5,
                 "target_project_id": 5,
             }
-        return {
+        return about | {
             "number": number,
             "html_url": f"https://github.com/{self.repo}/pull/{number}",
             "state": "open",
@@ -113,6 +114,10 @@ class Host:
     def merged(self):
         done = {"state": "merged"} if self.kind == "gitlab" else {"state": "closed"}
         self.request |= done | {"merged_at": "2026-01-02T00:00:00Z"}
+
+    def refused(self):
+        """The merge request is closed without merging."""
+        self.request |= {"state": "closed", "closed_at": "2026-01-03T00:00:00Z"}
 
     def answer(self, command):
         if command[1] == "issue":  # gh issue edit

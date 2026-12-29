@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% from "_rows.html" import ending %}
+{% block title %}{{ copy.ref }} {{ copy.title }}{% endblock %}
+{% macro said(text) %}
+{% if text.excerpt %}
+<details class="long"><summary><span class="excerpt">{{ text.excerpt }}</span> <b class="open">Show all of it</b><b class="fold">Fold it again</b></summary>
+<div class="said">{{ text.text|markdown(3) }}</div></details>
+{% else %}<div class="said">{{ text.text|markdown(3) }}</div>{% endif %}
+{% endmacro %}
+{% set results = {"done": "done", "changes": "sent the card back", "blocked": "stopped", "waiting": "waited for other cards", "withdrawn": "withdrawn"} %}
+{% block main %}
+<div class="card-page">
+<header class="top">
+  <p class="fact">{{ copy.ref }} · {{ copy.workflow or "no workflow" }}{% for label in copy.labels if label != copy.workflow %} · {{ label }}{% endfor %}</p>
+  <h1>{{ copy.title }}</h1>
+</header>
+<p class="outcome"><b>{{ copy.said }}</b> <time datetime="{{ copy.ended }}">{{ copy.ended|on }}</time></p>
+{% if copy.filled %}<p class="fact">It ended before t3rig kept copies, so how and when are only as far as its records say.</p>{% endif %}
+{% for request in copy.merge_requests %}
+<p>{% if request.title and request.title != copy.title %}{{ request.title }}: {% endif %}<a href="{{ request.url }}">Merge request on {{ host or "the code host" }} ↗</a>{% if ending(request) %}, {{ ending(request) }}{% if request.ended %} {{ request.ended|on }}{% endif %}{% endif %}</p>
+{% else %}<p class="fact">{{ "t3rig knows of no merge request for it." if merging else "" }}</p>
+{% endfor %}
+<p class="links">
+  <a href="{{ copy.url }}">Open in the tracker ↗</a>
+  {% if merging and copy.merge_requests %}<a href="/merge-requests?card={{ copy.card|urlencode }}#finished">In “Merge requests”</a>{% endif %}
+  <a href="/done">All finished cards</a>
+</p>
+{% if copy.last %}
+<h2 class="part">What {{ copy.last.task }} said last</h2>
+{{ said(copy.last.said) }}
+{% endif %}
+<h2 class="part">Description</h2>
+{% if copy.body is none %}<p class="fact">{{ "It can’t be had: " ~ copy.problem if copy.again is none else "t3rig doesn’t have it yet, and will ask the tracker for it." }}</p>
+{% elif copy.body.text %}{{ said(copy.body) }}{% else %}<p class="fact">It has none.</p>{% endif %}
+{% if copy.steps %}
+<h2 class="part">Steps</h2>
+<ol class="way">
+  {% for step in copy.steps %}
+  <li>
+    {%- if step.said.text and not (copy.last and step.ended == copy.last.ended and step.task == copy.last.task) %}<details><summary>{{ step.task }}{% if step.round and step.round > 1 %} (round {{ step.round }}){% endif %} <span>{{ results.get(step.result, step.result) }}, {{ step.ended|on }}</span></summary>
+    <div class="said">{{ step.said.text|markdown(3) }}</div>
+    {% if step.link %}<p class="fact"><a href="{{ step.link }}">Its thread in T3 ↗</a></p>{% endif %}</details>
+    {%- else %}<p>{% if step.link %}<a href="{{ step.link }}">{{ step.task }}</a>{% else %}{{ step.task }}{% endif %}{% if step.round and step.round > 1 %} (round {{ step.round }}){% endif %} <span>{{ results.get(step.result, step.result) }}, {{ step.ended|on }}{% if step.said.text %}, as above{% endif %}</span></p>{% endif %}
+  </li>
+  {% endfor %}
+</ol>
+{% endif %}
+<h2 class="part">Comments</h2>
+{% if copy.unknown_comments %}
+{% if copy.again is none %}<p class="error">They can’t be had: {{ copy.problem }}.</p>
+{% elif copy.problem %}<p class="error">t3rig couldn’t get them, and tries again: {{ copy.problem }}</p>
+{% else %}<p class="fact">t3rig doesn’t have them yet. Load the page again in a moment.</p>{% endif %}
+{% else %}
+<ol class="comments">
+  {% for comment in copy.comments %}
+  <li>{{ said(comment) }}<p class="fact"><a href="{{ comment.url }}">Open it in the tracker ↗</a></p></li>
+  {% else %}<li class="fact">None from people with access to the project.</li>
+  {% endfor %}
+</ol>
+{% endif %}
+<p class="fact copied">{% if copy.copied %}This copy is from {{ copy.copied|on }}. What was changed or written later is only in the tracker.{% else %}This copy isn’t complete yet.{% endif %}</p>
+</div>
+{% endblock %}

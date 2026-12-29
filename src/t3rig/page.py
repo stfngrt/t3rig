@@ -13,14 +13,15 @@ from pathlib import Path
 from time import monotonic
 from types import FrameType
 from typing import Annotated, Any
+from urllib.parse import urlencode
 
 import uvicorn
-from fastapi import Body, FastAPI, HTTPException, Request
+from fastapi import Body, FastAPI, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from jinja2 import Environment, PackageLoader
 
-from t3rig import merges, paper, settings
+from t3rig import done, finished, merges, paper, settings
 from t3rig.boards import card_ref
 from t3rig.devices import Devices
 from t3rig.guard import HOST, LOCAL, Guard, cookie_name
@@ -29,6 +30,7 @@ from t3rig.mcp import LOGIN, read_sign_in, renew
 from t3rig.moves import moves
 from t3rig.pause import pause, read_pause, resume, when
 from t3rig.scheduler import QUESTIONS, Scheduler, now, unmarked
+from t3rig.services import CODE_HOSTS
 from t3rig.snapshot import (
     about_sign_in,
     held,
@@ -47,7 +49,12 @@ RETRY_SECONDS = 10  # Until the network address is tried again.
 STOP_SECONDS = 60  # How long a stop waits for requests at the network address, such as from a phone
 # that's gone. As long as one call of a tracker's program may take.
 STREAM_SECONDS = 24 * 60 * 60  # Then a paired device connects again, which renews its cookie.
-FRAGMENTS = ("pause", "summary", "board", "log", "badge", "renew", "needs", "merges", "writing")
+FRAGMENTS = (
+    *("pause", "summary", "board", "log", "badge", "renew", "needs", "merges", "writing"),
+    *("filling_cards", "filling_requests"),
+)
+Start = Annotated[int, Query(ge=0)]  # The first row of a list's part,
+Shown = Annotated[int, Query(ge=1)]  # and how many it has.
 MARKS = {"done": "✓", "changes": "↩", "blocked": "!", "waiting": "…", "withdrawn": "×"}
 
 
@@ -70,6 +77,20 @@ def ago(timestamp: str | None) -> str:
 def clock(timestamp: str) -> str:
     """The time of day, on this machine's clock."""
     return f"{datetime.fromisoformat(timestamp).astimezone():%H:%M:%S}"
+
+
+def on(timestamp: str) -> str:
+    """A day and time, on this machine's clock."""
+    moment = datetime.fromisoformat(timestamp).astimezone()
+    return f"{moment.day} {moment:%B %Y, %H:%M}"
+
+
+def address(path: str, **asked: Any) -> str:
+    """A list's own address, with only what differs from the plain list."""
+    if asked["shown"] <= done.PART:
+        del asked["shown"]
+    query = urlencode({key: value for key, value in asked.items() if value})
+    return f"{path}?{query}" if query else path
 
 
 def waited(timestamp: str) -> str:
@@ -96,6 +117,7 @@ class BoardServer:
         self.merging = scheduler.configured.merge_requests
         self.listing: merges.Listing | None = None  # The merge requests, as last seen.
         self.listing_error = ""
+        self.fill_error = ""
         self.lock = threading.RLock()  # Held while polling, and to change a card from the page.
         self.devices = Devices(scheduler.path)
         self.network: str | None = None  # The address for paired devices, if there is one.
@@ -113,10 +135,14 @@ class BoardServer:
         self.templates.filters["ago"] = ago
         self.templates.filters["clock"] = clock
         self.templates.filters["when"] = when
+        self.templates.filters["on"] = on
         self.templates.filters["waited"] = waited
         self.templates.filters["markdown"] = markdown
         self.templates.filters["unmarked"] = unmarked
         self.templates.globals["login"] = LOGIN
+        self.templates.globals["address"] = address
+        code = scheduler.configured.code_host
+        self.templates.globals["host"] = CODE_HOSTS[code.kind].name if code else ""
         self.closing = False
         self.loop: asyncio.AbstractEventLoop | None = None
 
@@ -153,6 +179,26 @@ class BoardServer:
         if error and error != self.listing_error:
             self.log(f"Couldn't list the merge requests, will retry: {error}")
         self.listing_error = error
+        if not error:
+            self.beside(lambda: finished.keep_requests(self.scheduler, self.listing.requests))
+
+    def beside(self, action: Callable[[], Any]) -> Any:
+        """Do something for the finished cards and merge requests. If it fails, nothing else does,
+        and the reason is said once."""
+        try:
+            found, error = action(), ""
+        except Exception as caught:
+            found, error = None, str(caught) or repr(caught)
+        if error and error != self.fill_error:
+            self.log(f"Couldn't keep all of what has finished, will retry: {error}")
+        self.fill_error = error
+        return found
+
+    def fill(self) -> bool:
+        """Get what the copies of finished cards are missing. Blocking: run it in a thread. Not
+        while the polls fail: then these requests would most likely fail too."""
+        ready = self.checked and not self.error
+        return bool(ready and self.beside(lambda: finished.fill(self.scheduler)))
 
     def show(self) -> None:
         """Show the scheduler's cards as they are now. Safe from any thread."""
@@ -232,6 +278,12 @@ class BoardServer:
             await self.notify()
             await asyncio.sleep(self.interval)
 
+    async def keep_filling(self) -> None:
+        while True:
+            await asyncio.sleep(self.interval)
+            if await asyncio.to_thread(self.fill):
+                await self.notify()
+
     def schedule(self, at: str) -> None:
         """Write the paper every day at this time, such as "07:00", or never for ""."""
         if at:
@@ -276,15 +328,23 @@ class BoardServer:
         paused = read_pause(self.scheduler.path)
         board = held(self.board) if paused else self.board
         if self.merging:
-            board = merges.view(self.scheduler, board, self.listing, bool(paused))
+            kept = done.kept(self.scheduler.path)
+            board = merges.view(self.scheduler, board, self.listing, bool(paused), kept)
         return board, paused
 
     def has_board(self) -> bool:
         """Whether t3rig has read the board since it started. Until then it looks empty."""
         return bool(self.checked) or any(column["cards"] for column in self.board["columns"])
 
-    def on_board(self, card_id: str | None) -> bool:
-        return any(card["id"] == card_id for c in self.board["columns"] for card in c["cards"])
+    def columns(self) -> dict[str, str]:
+        """The state of the column each card on the board is in, by its id."""
+        return {card["id"]: c["state"] for c in self.board["columns"] for card in c["cards"]}
+
+    def copy(self, card_id: str) -> dict[str, Any] | None:
+        """A finished card to read, unless it's open again. One that's still open in Done has
+        nothing to answer, so its page is the same."""
+        open_ = self.columns().get(card_id, "done") != "done" or card_id in self.scheduler.runs
+        return None if open_ else done.card(self.scheduler, card_id)
 
     def about(self, board: dict[str, Any], card_id: str) -> dict[str, Any]:
         """What only a card's own page shows. Its card is None once it has left the board."""
@@ -300,6 +360,7 @@ class BoardServer:
             "body": source.body if source else "",
             "request": next(iter(rows), None),
             "default": self.scheduler.project.default,
+            "finished": self.copy(card_id) is not None,
         }
 
     def fragment(self, name: str, card_id: str | None = None) -> str:
@@ -331,6 +392,8 @@ class BoardServer:
             writing=self.writing,
             written=self.written,
             paper_error=self.paper_error,
+            filling=done.filling(self.scheduler) if name.startswith("filling") else None,
+            fill_error=self.fill_error,
             has_today=today in paper.editions(self.scheduler.path)[:1],
             **(self.about(board, card_id) if card_id else {}),
         )
@@ -358,9 +421,10 @@ class BoardServer:
                 return None
             values = paper.view(edition, day, days, today)
             values["story"] = values["stories"][place - 1] if place else None
-        # A card on the board has its own page here. A closed one is only in the tracker.
+        # What has no page here is only in the tracker.
+        pages = {url: f"/cards/{card}" for card, url in done.kept(path).items() if url}
         cards = [card for column in self.board["columns"] for card in column["cards"]]
-        pages = {card["url"]: f"/cards/{card['id']}" for card in cards}
+        pages |= {card["url"]: f"/cards/{card['id']}" for card in cards}
         return self.page(
             "paper",
             **{"when": "No paper yet", "place": place} | values,
@@ -369,11 +433,28 @@ class BoardServer:
             pages=pages,
         )
 
-    def card(self, card_id: str) -> str:
-        """A card's page. It loads the comments by itself, so a slow tracker doesn't hold it up."""
-        if not self.on_board(card_id):
-            return self.page("card", "nocard", ref=card_ref(card_id), checked=self.checked)
+    def card(self, card_id: str) -> str | None:
+        """A card's page. It loads the comments by itself, so a slow tracker doesn't hold it up. A
+        finished one's page has them already. None if t3rig knows no such card."""
+        if copy := self.copy(card_id):
+            return self.page("card", "finished", copy=copy)
+        if card_id not in self.columns():
+            return None
         return self.page("card", card=self.fragment("card", card_id), card_id=card_id)
+
+    def no_card(self, card_id: str) -> str:
+        return self.page("card", "nocard", ref=card_ref(card_id), checked=self.checked)
+
+    def done(self, **asked: Any) -> dict[str, Any]:
+        return done.cards(self.scheduler, self.columns(), **asked)
+
+    def ended_requests(self, **asked: Any) -> dict[str, Any]:
+        pages = done.kept(self.scheduler.path).keys() | self.columns().keys()
+        return done.requests(self.scheduler, pages, **asked)
+
+    def rows(self, name: str, found: dict[str, Any]) -> str:
+        """The part of a list that a page asks for by itself, with the new number of hits."""
+        return self.templates.get_template(f"_{name}.html").render(found=found, alone=True)
 
     def comments(self, card_id: str) -> str | None:
         """A card's comments, asked for now. None if it isn't on the board."""
@@ -445,7 +526,7 @@ def create_app(server: BoardServer, host: str | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         server.loop = asyncio.get_running_loop()
-        loops = [server.run(), *([server.watch()] if server.merging else [])]
+        loops = [server.run(), server.keep_filling(), *([server.watch()] if server.merging else [])]
         tasks = [asyncio.create_task(loop) for loop in loops]
         try:
             yield
@@ -479,7 +560,8 @@ def create_app(server: BoardServer, host: str | None = None) -> FastAPI:
 
     @app.get("/cards/{card_id}", response_class=HTMLResponse)
     def card_page(card_id: str) -> HTMLResponse:
-        return HTMLResponse(server.card(card_id), 200 if server.on_board(card_id) else 404)
+        html = server.card(card_id)
+        return HTMLResponse(html or server.no_card(card_id), 200 if html else 404)
 
     @app.get("/cards/{card_id}/comments", response_class=HTMLResponse)
     def card_comments(card_id: str) -> str:
@@ -495,8 +577,37 @@ def create_app(server: BoardServer, host: str | None = None) -> FastAPI:
     if server.merging:
 
         @app.get("/merge-requests", response_class=HTMLResponse)
-        def merge_requests_page() -> str:
-            return server.page("merges")
+        def merge_requests_page(card: str = "", shown: Shown = done.PART) -> str:
+            return server.page("merges", found=server.ended_requests(card=card, shown=shown))
+
+        @app.get("/merge-requests/list", response_class=HTMLResponse)
+        def merge_requests_list(
+            card: str = "", start: Start = 0, shown: Shown = done.PART
+        ) -> HTMLResponse:
+            found = server.ended_requests(card=card, start=start, shown=shown)
+            return listed("ended", found, "/merge-requests", card=card)
+
+    def listed(name: str, found: dict[str, Any], path: str, **asked: str) -> HTMLResponse:
+        """A part of a list. The page's address then is that of the list as it's shown."""
+        now_at = address(path, **asked, shown=max(found["end"], done.PART))
+        # Never kept by the browser: "Back" would show a part in place of the page.
+        headers = {"HX-Replace-Url": now_at, "Cache-Control": "no-store"}
+        return HTMLResponse(server.rows(name, found), headers=headers)
+
+    @app.get("/done", response_class=HTMLResponse)
+    def done_page(q: str = "", workflow: str = "", how: str = "", shown: Shown = done.PART) -> str:
+        return server.page("done", found=server.done(q=q, workflow=workflow, how=how, shown=shown))
+
+    @app.get("/done/list", response_class=HTMLResponse)
+    def done_list(
+        q: str = "",
+        workflow: str = "",
+        how: str = "",
+        start: Start = 0,
+        shown: Shown = done.PART,
+    ) -> HTMLResponse:
+        found = server.done(q=q, workflow=workflow, how=how, start=start, shown=shown)
+        return listed("done", found, "/done", q=found["q"], workflow=workflow, how=how)
 
     @app.get("/archive", response_class=HTMLResponse)
     def archive(q: str = "") -> str:

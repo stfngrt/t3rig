@@ -15,6 +15,10 @@ board
 card
   One issue on the {term}`board`. _Avoid:_ ticket.
 
+finished card
+  A {term}`card` that's done, closed or off the {term}`board`. t3rig keeps a copy of it for the page "Done",
+  only to read. _Avoid:_ archived card: the page "Archive" has the {term}`papers <paper>`.
+
 state
   Where a card is: ready, running, review, blocked, approve or done. `tracker.states` names the
   column for each. Approve exists only with `merge_requests`. A card in no mapped column is left

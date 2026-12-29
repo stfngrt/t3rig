@@ -1,0 +1,14 @@
+{# What the lists of finished cards and merge requests share. #}
+{% macro marked(pieces) %}{% for text, hit in pieces %}{% if hit %}<mark>{{ text }}</mark>{% else %}{{ text }}{% endif %}{% endfor %}{% endmacro %}
+
+{# The next part takes the place of this link. Without the script it's a page with more rows. #}
+{% macro more(found, path, asked) %}
+{% if found.end < found.count %}
+{% set next = [found.count - found.end, found.part]|min %}
+<p class="more-rows"><a class="button" href="{{ address(path, shown=found.end + found.part, **asked) }}"
+  hx-get="{{ address(path ~ "/list", shown=1, start=found.end, **asked) }}" hx-target="closest .more-rows" hx-swap="outerHTML" hx-sync="[data-find]:drop">Show {{ next }} more</a>
+  <span class="fact">{{ found.end }} of {{ found.count }} are shown</span></p>
+{% endif %}
+{% endmacro %}
+
+{% macro ending(request) %}{{ {"merged": "merged", "closed": "closed without merging", "opened": "still open"}.get(request.state, "") }}{% endmacro %}

@@ -6,7 +6,7 @@ import subprocess
 from collections.abc import Iterator
 from typing import Any
 
-from t3rig.boards import MERGED, BoardConfig, Card, TrackerError
+from t3rig.boards import MERGED, BoardConfig, Card, Missing, TrackerError
 
 TIMEOUT_SECONDS = 60
 STATE_COLORS = {
@@ -42,7 +42,9 @@ def run_json(command: list[str], *, json_output: bool = True) -> Any:
         raise TrackerError(f"`{name}` timed out") from error
     if result.returncode != 0:
         detail = result.stderr.strip() or result.stdout.strip()
-        raise TrackerError(f"`{name}` exited {result.returncode}: {detail}")
+        # Both programs end their error like this. 410 is GitHub's for a deleted issue.
+        failure = Missing if re.search(r"\(HTTP (404|410)\)", detail) else TrackerError
+        raise failure(f"`{name}` exited {result.returncode}: {detail}")
     try:
         return json.loads(result.stdout) if json_output else result.stdout
     except ValueError as error:
@@ -76,18 +78,23 @@ class Forge:
 
     def pages(self, path: str, key: str | None = None) -> Iterator[dict[str, Any]]:
         """The rows of a paged list, which some answers hold under a `key`."""
-        sep = "&" if "?" in path else "?"
         page = 1
         while True:
-            rows = run_json([*self.cli, f"{self.base}{path}{sep}per_page=100&page={page}"])
-            if key:
-                rows = rows.get(key) if isinstance(rows, dict) else None
-            if not isinstance(rows, list):
-                raise TrackerError("expected an issue tracker list")
+            rows = self.page(path, page, key)
             yield from rows
             if len(rows) < 100:
                 return
             page += 1
+
+    def page(self, path: str, page: int, key: str | None = None) -> list[dict[str, Any]]:
+        """One page of a list."""
+        sep = "&" if "?" in path else "?"
+        rows = run_json([*self.cli, f"{self.base}{path}{sep}per_page=100&page={page}"])
+        if key:
+            rows = rows.get(key) if isinstance(rows, dict) else None
+        if not isinstance(rows, list):
+            raise TrackerError("expected an issue tracker list")
+        return rows
 
     def query(self, text: str, **variables: str) -> dict[str, Any]:
         """The data that a GraphQL query, or a mutation, gives."""
@@ -100,7 +107,7 @@ class Forge:
 
     def listed(self, text: str, **variables: str) -> Iterator[dict[str, Any]]:
         """The merge requests that this query gives: all `open` ones, page by page, and once the
-        `merged` ones, the last one first."""
+        `merged` and the `closed` ones, the last one first."""
         cursor: dict[str, str] = {}
         while True:
             found = next(iter(self.query(text, **variables, **cursor).values()))
@@ -108,8 +115,9 @@ class Forge:
                 raise TrackerError(f"can't read the merge requests of {self.config.repo}")
             yield from found["open"]["nodes"]
             if not cursor:
-                merged = found["merged"]["nodes"]
-                yield from sorted(merged, key=lambda row: row["mergedAt"], reverse=True)[:MERGED]
+                for ended, at in (("merged", "mergedAt"), ("closed", "closedAt")):
+                    rows = found[ended]["nodes"]
+                    yield from sorted(rows, key=lambda row: row[at], reverse=True)[:MERGED]
             page = found["open"]["pageInfo"]
             if not page["hasNextPage"]:
                 return

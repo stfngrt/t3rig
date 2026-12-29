@@ -392,7 +392,8 @@ have to wait, at the end, but doesn't count them in its number. It does count an
 **One without a card** has no builder, and the page says so. t3rig can't tell the lead's own small ones from
 others.
 
-**Below are the 10 merged last,** and whether they're live: going live, running, going live failed, not live
+**Below are the merged and closed ones,** by day, with a link to each card's page. t3rig [keeps all it has
+seen](#finished-cards), and shows 50 at a time. For a merged one it says whether it's live: going live, running, going live failed, not live
 yet, because the card isn't finished, or unknown, if there was no card or t3rig has no record of it.
 Without `go_live`, they only say "Merged".
 
@@ -607,7 +608,7 @@ stays changed.
 ## The pages
 
 `t3rig run` serves the paper, the board, what needs you, with `merge_requests` the [merge
-requests](#merge-request-states), a [page for each card](#card-pages), the archive and the [settings](#settings) at
+requests](#merge-request-states), the [finished cards](#finished-cards), a [page for each card](#card-pages), the archive and the [settings](#settings) at
 <http://127.0.0.1:8765/>. They update by themselves, except the settings, which show how they were when the
 page was loaded. Each card on the board shows what the tracker can't: its steps, with links
 to their threads. The Ready column is the queue in its order, and its first card says what it waits for,
@@ -691,8 +692,8 @@ Then run `systemctl --user restart t3rig`. The service doesn't have to wait for 
 
 `/cards/<id>` has everything about one card: what it needs from you, its description, its steps with their
 results and threads, what comes next, and its comments. The card's title on the board, in "Needs you" and in
-the paper leads there, and so does "Card #12" in "Merge requests". Only cards on the board have a page: in
-the paper, a closed card's title still leads to the tracker.
+the paper leads there, and so does "Card #12" in "Merge requests". The page stays when the card has
+[finished](#finished-cards).
 
 The comments are those from [people with access](permissions.md#who-reaches-agents). They're loaded when you
 open the page and after you answer. Reload it for newer ones. If the tracker can't be reached, the page says
@@ -719,6 +720,30 @@ as a comment, as you wrote it, and moves the card to Ready:
   top or bottom, is refused. t3rig's own hidden markers are taken out.
 - **Questions from before t3rig had this page** are only on the card's page, among its comments.
 
+(finished-cards)=
+### Finished cards
+
+When a card is done, closed or taken off the board, t3rig keeps a copy of it on this computer. The page "Done"
+lists them all, the newest first and 50 at a time.
+
+- **Search** finds cards with all your words in their title, description or what their steps said, and shows
+  where. Comments aren't searched. You can also filter by workflow and by how the card ended. The address
+  holds the search, so Back, reloading and a link you share show the same list.
+- **The card's page** at `/cards/<id>` starts with how and when it ended, its merge request and what the last
+  step said. Then come the description, all steps and the comments, with long texts folded. There's nothing to
+  answer or move.
+- **It's a copy** from when the card ended, and the page says when that was. What's changed or written later is
+  only in the tracker. Pictures stay links. A card that's opened again has its usual page, and is copied again
+  when it ends again.
+- **t3rig notices** a card that a person closed or took off the board at the second poll without it. The comments
+  are fetched beside the polls. If that fails, the page says so and t3rig tries again, at most an hour later.
+  Nothing else waits for it.
+- **Cards and merge requests from before** t3rig kept copies are filled in once, a few at a time, for the cards
+  t3rig has steps of. The pages say how many are missing. Of those, how and when they ended is only as far as
+  t3rig's records say.
+
+t3rig never deletes a copy. The copies only feed these pages: they never start work or count as an approval.
+
 ## On this machine
 
 `~/.local/state/t3rig` (or under `$XDG_STATE_HOME`) has a file of running work per project,
@@ -727,6 +752,9 @@ as a comment, as you wrote it, and moves the card to Ready:
 - `steps` has a row per finished step: card, task, round, times, result, reply and thread link. A
   thread that its card came back to has a row for each time.
 - `papers` has a row per day, with the [paper](#the-daily-paper) as JSON.
+- `finished_cards` has the copy of each [finished card](#finished-cards), and `merge_requests` what t3rig has
+  seen of each merge request: title, link, card, state and times. `open_cards` has the open cards as last
+  seen, to notice when one is gone, and `filling` how far filling in the older ones has come.
 - `devices` has a row per [paired device](#paired-devices): its name, when it was paired and last used, and a
   hash of its token. `pairing` has the hash of the newest code. Neither can be read back from its hash.
 
@@ -764,13 +792,14 @@ packages.
 
 | | `Board`, for a tracker | `Merging`, for a code host |
 |---|---|---|
-| Reads | `cards`, `comments`, `comment_url`, `own_comments` | `merge_request`, `merge_requests`, `merge_request_notes`, `own_remarks`, `commit_url` |
+| Reads | `cards`, `card`, `comments`, `comment_url`, `own_comments` | `merge_request`, `merge_requests`, `every_merge_request`, `merge_request_notes`, `own_remarks`, `commit_url` |
 | Changes | `comment`, `move`, `update`, `close`, `setup` | Nothing |
 
 - **Every method is needed.** Only two may do less: `setup` may create nothing, and `move` may refuse to
   put a card in no column. It then raises `TrackerError`, says what to do instead and changes nothing.
 - **Never an incomplete list:** if a page of it can't be read, raise `TrackerError`. A card that's
   missing from `cards` stops the work on it.
+- **Say when there's no such card:** `card` then raises `Missing`. After any other error t3rig asks again.
 - **Only comments from people with access:** if the service can't say who that is, raise `TrackerError`.
   [Whose comments reach agents](permissions.md#who-reaches-agents) depends on this alone.
 - **A card's id** is letters, digits, `.`, `_` and `-`, such as `42` or `APP-12`. Its branch is

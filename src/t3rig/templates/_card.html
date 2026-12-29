@@ -4,6 +4,7 @@
 <div data-unit="{{ ref }}">
 {% if not card %}
 <header class="top"><h1>{{ ref }} isn’t on the board any more</h1></header>
+{% if finished %}<p><a href="">See what came of it</a></p>{% endif %}
 {% else %}
 <header class="top">
   <p class="fact">{{ card.ref }} · {{ column }} · {{ card.workflow or ("workflow::" ~ default ~ " (default)" if default else "no workflow") }}</p>
@@ -14,6 +15,7 @@
     {% for step in card.steps if step.result == "current" and step.link %}<a href="{{ step.link }}">Its thread</a>{% endfor %}
   </p>
 </header>
+{% if finished %}<p><a href="">It’s finished: see what came of it</a></p>{% endif %}
 {% if card.need %}<p class="need{% if card.waits %} waits{% endif %}">{{ card.need_here if card.stop and card.need_here else card.need }}</p>
 {% elif card.waiting_for %}<p>Waiting for {{ card.waiting_for|join(", ") }}</p>
 {% elif card.starts %}<p>{{ card.starts }}</p>{% endif %}

@@ -11,7 +11,7 @@
 <ul class="needs merges">
   {% for row in found.open %}
   <li data-state="{{ row.state }}"{% if not row.yours %} class="waits"{% endif %}>
-    <h2><a href="{{ row.url }}">{{ row.title }}</a></h2>
+    <h2><a href="{{ row.url }}">{{ row.title }} <small>on {{ found.host }} ↗</small></a></h2>
     <p><b>{{ row.label }}.</b> {{ row.next }}</p>
     <p class="fact">{{ about(row) }} · opened {{ row.opened|ago }}</p>
   </li>
@@ -19,17 +19,5 @@
   <li class="none">No open merge requests.</li>
   {% endfor %}
 </ul>
-{% if found.merged %}
-<h2 class="part">Merged last</h2>
-<ul class="needs merges">
-  {% for row in found.merged %}
-  <li class="{{ "failed" if row.label == "Going live failed" else "waits" }}">
-    <h2><a href="{{ row.url }}">{{ row.title }}</a></h2>
-    <p><b>{{ row.label }}.</b> {{ row.next }}</p>
-    <p class="fact">{{ about(row) }}{% if row.merged %} · merged {{ row.merged|ago }}{% endif %}</p>
-  </li>
-  {% endfor %}
-</ul>
-{% endif %}
 {% endif %}
 {% endif %}

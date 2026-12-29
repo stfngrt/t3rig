@@ -3,7 +3,7 @@ website, no program, no code and no numbers as ids: its cards are `APP-12` and t
 
 from dataclasses import replace
 
-from t3rig.boards import BoardConfig, Card, Comment, Service, TrackerError
+from t3rig.boards import BoardConfig, Card, Comment, Missing, Service, TrackerError
 from t3rig.services import TRACKERS
 
 ME, FRIEND, STRANGER = 1, 2, 3
@@ -58,6 +58,12 @@ class MemoryBoard:
     def cards(self):
         self.store.read()
         return [card for i, card in self.store.rows.items() if i not in self.store.gone]
+
+    def card(self, card_id):
+        self.store.read()
+        if card_id not in self.store.rows:
+            raise Missing(card_id)
+        return replace(self.store.rows[card_id], state=None)
 
     def comments(self, card_id):
         self.store.read()

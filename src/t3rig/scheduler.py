@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from t3rig import live, settings
+from t3rig import finished, live, settings
 from t3rig.boards import (
     Board,
     Card,
@@ -444,6 +444,10 @@ class Scheduler:
         self.failing: str | None = state.get("failing")  # When the polls began to fail.
         # Cards t3rig finished and closed, with the merge request it brought live, as `named`.
         self.closed: dict[str, str] = dict(state.get("closed", {}))
+        # Cards that t3rig finished in this poll, until `finished.follow` has kept them.
+        self.ended: dict[str, dict[str, str | None]] = dict(state.get("ended", {}))
+        self.unkept = ""  # Why the last poll couldn't keep them.
+        self.unseen: set[str] = set()  # Cards with steps that the last poll knew nothing of.
         # Cards that keep their place until they're merged and live, with whether the last poll
         # missed them. An older t3rig kept none, so then its runs say which.
         kept = {i: False for i, run in self.runs.items() if self.was_built(run)}
@@ -474,6 +478,7 @@ class Scheduler:
                 "skipped": sorted(self.skipped),
                 "failing": self.failing,
                 "closed": self.closed,
+                "ended": self.ended,
                 "places": self.places,
                 "mail": self.mail,
                 "heard": self.heard,
@@ -565,6 +570,22 @@ class Scheduler:
             }
         )
 
+    def note_end(self, card_id: str, how: str, run: dict) -> None:
+        """t3rig has finished this card. Save it together with that: `keep` then keeps a copy."""
+        url = run.get("mr", {}).get("url")
+        self.ended[card_id] = {"how": how, "at": now(), "request": url}
+
+    def keep(self) -> None:
+        """Keep a copy of the cards that have ended. If that fails, the board's work goes on, and
+        the next poll tries again."""
+        try:
+            finished.follow(self)
+            self.unkept = ""
+        except (TaskError, OSError) as error:
+            if self.unkept != str(error):
+                self.out(f"Couldn't keep the finished cards, will retry: {error}")
+            self.unkept = str(error)
+
     def retire(self, run: dict) -> None:
         """Settle the step's thread, once it has stopped. One archived before stays archived."""
         if sending := run.pop("sending", None):  # Its message may have arrived.
@@ -628,6 +649,7 @@ class Scheduler:
             self.tell_lead(card.id, card.url, target, why, link, bool(run.get("skipped")))
         if target == "done":
             self.places.pop(card.id, None)
+            self.note_end(card.id, "done", run)
         if target in {"blocked", "done"} and not talking and "live" not in run:
             del self.runs[card.id]
         else:
@@ -1658,6 +1680,7 @@ class Scheduler:
             self.move(card, "done")
         self.board.close(card)
         self.closed[card.id] = run["mr"]["iid"]
+        self.note_end(card.id, finished.by_t3rig(self), run)
         del self.runs[card.id]
         self.places.pop(card.id, None)
         self.tell_lead(card.id, card.url, "done")
@@ -1716,6 +1739,7 @@ class Scheduler:
         closed = card_id not in self.cards and run.get("live", {}).get("phase") == "closing"
         if closed:  # By t3rig, which stopped or lost the answer before it was done.
             self.closed[card_id] = run["mr"]["iid"]
+            self.note_end(card_id, finished.by_t3rig(self), run)
         if "thread" in run:
             self.record(card_id, run, "withdrawn")
         self.retire(run)
@@ -1816,6 +1840,7 @@ class Scheduler:
             if self.queued(card) and not self.paused():
                 if card.id in self.places or not self.full(new=True, builds=self.builds(card)):
                     attempt(self.claim, card)
+        self.keep()
         attempt(self.listen)
         self.notice()
         self.wake()

@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Settings{% endblock %}
+{% from "_sign_in.html" import renewal %}
 
 {% macro shown(value, unset) %}{{ unset if value is none else value }}{% endmacro %}
 
@@ -32,6 +33,15 @@
 <datalist id="{{ name }}">{% for value in values %}<option value="{{ value }}"></option>{% endfor %}</datalist>
 {% endfor %}
 <div class="settings">
+  <section>
+    <h2>T3 sign-in</h2>
+    {% if sign_in.problem %}<p class="error">{{ sign_in.problem }}.</p>
+    {% else %}
+    <div class="setting"><label>Access level <b>{{ sign_in.access }}</b></label></div>
+    <div class="setting"><label>{{ "Ended" if sign_in.ended else "Lasts until" }} <b>{{ sign_in.ends|when }}</b></label></div>
+    {% endif %}
+    <div class="save">{{ renewal(sign_in, editable) }} <output role="status" data-renewed></output></div>
+  </section>
   <form data-settings autocomplete="off">
     <h2>Cards</h2>
     {{ field("max_parallel", "Cards worked on at once") }}

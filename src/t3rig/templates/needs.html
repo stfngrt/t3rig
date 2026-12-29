@@ -4,5 +4,8 @@
 {% block main %}
 <header class="top"><h1>Needs you</h1></header>
 <p class="sent" role="status" data-sent></p>
+<!-- Outside the part that updates, so a reason stays. -->
+<p class="sent" role="status" data-renewed></p>
+<div sse-swap="renew">{{ renew|safe }}</div>
 <div sse-swap="needs" data-units>{{ needs|safe }}</div>
 {% endblock %}

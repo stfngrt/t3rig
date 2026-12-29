@@ -13,6 +13,7 @@ import http.server
 import json
 import os
 import re
+import secrets
 import shutil
 import signal
 import socket
@@ -29,11 +30,13 @@ from pathlib import Path
 from typing import Any
 
 from t3rig.cli import build_parser
+from t3rig.mcp import ACCESS_LEVELS
 from t3rig.project import load_project
 from t3rig.threads import MAX_MESSAGE, TaskError, is_busy, length
 
 REPO = "example/app"  # The only one the stand-ins know.
 REAL_PORT = 8765
+SIGN_IN_HOURS = 24 * 30  # As long as T3's.
 COMMAND_SECONDS = 120  # For a t3rig command, and a request to the stand-ins.
 START_SECONDS = 30
 STOP_SECONDS = 15
@@ -133,6 +136,8 @@ class StandIns:
         self.messages: dict[str, list[dict[str, str]]] = {}
         self.failing: dict[str, int] = {}
         self.hanging: dict[str, int] = {}
+        self.tokens: dict[str, float] = {}  # Each T3 sign-in, with when it ends.
+        self.codes: set[str] = set()  # For signing in, each once.
         self.last = 0
         self.thread("lead", title="The lead")
 
@@ -304,7 +309,44 @@ class StandIns:
                 thread.update(status="running", activeRunId=run, latestRunId=run)
             thread["settled"] = False
             return {}
+        if args[:3] == ["auth", "pairing", "create"]:
+            return {"credential": self.code("pairing")}
         raise Refused(f"the stand-in for t3 doesn't know {args}")
+
+    def code(self, kind: str) -> str:
+        code = f"{kind}-{secrets.token_hex(8)}"
+        self.codes.add(code)
+        return code
+
+    def oauth(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
+        """T3's side of `t3rig login`. A refusal repeats what it was sent, which t3rig mustn't."""
+        if path == "/oauth/mcp/register":
+            return {"client_id": "client"}
+        code = body["decision"]["code"] if path == "/oauth/mcp/decision" else body["code"]
+        self.fail("renewal")
+        if code not in self.codes:
+            raise Refused(f"unknown code {code}")
+        self.codes.remove(code)
+        if path == "/oauth/mcp/decision":
+            answer = {"state": body["authorization"]["state"], "code": self.code("oauth")}
+            to = body["authorization"]["redirect_uri"]
+            return {"redirectTo": f"{to}?{urllib.parse.urlencode(answer)}"}
+        token, lasts = f"token-{secrets.token_hex(8)}", SIGN_IN_HOURS * 3600
+        self.tokens[token] = time.time() + lasts
+        return {"access_token": token, "expires_in": lasts, "scope": "orchestration:operate"}
+
+    def sign_in(self, hours: float, access: str, origin: str | None = None) -> str:
+        """Sign t3rig in, without its own login, until this many hours from now."""
+        path = self.folder / "config" / "t3rig" / "credentials.json"
+        token, ends = f"token-{secrets.token_hex(8)}", time.time() + hours * 3600
+        origin = origin or json.loads(path.read_text())["origin"]
+        self.tokens = {token: ends}
+        record = {"origin": origin, "access_token": token, "access": access, "expires_at": ends}
+        new = path.with_suffix(".tryout")
+        new.touch(mode=0o600)
+        new.write_text(json.dumps(record))
+        new.rename(path)
+        return f"signed in to T3 at {access}, until {datetime.fromtimestamp(ends):%d %B %H:%M}"
 
     def mcp(self, request: dict[str, Any]) -> dict[str, Any]:
         if request["method"] != "tools/call":
@@ -595,9 +637,21 @@ class StandIns:
         return "\n".join(lines)
 
 
-def answer(stand_ins: StandIns, path: str, body: dict[str, Any]) -> dict[str, Any]:
+def answer_t3(
+    stand_ins: StandIns, path: str, body: dict[str, Any], token: str
+) -> tuple[int, dict[str, Any]]:
+    """What T3's own addresses reply, with the HTTP status."""
     if path == "/mcp":
-        return stand_ins.mcp(body)
+        if stand_ins.tokens.get(token, 0) <= time.time():
+            return 401, {"error": "invalid_token"}
+        return 200, stand_ins.mcp(body)
+    try:
+        return 200, stand_ins.oauth(path, body)
+    except Refused as error:
+        return 400, {"error": "invalid_grant", "message": f"{error}: {json.dumps(body)}"}
+
+
+def answer(stand_ins: StandIns, path: str, body: dict[str, Any]) -> dict[str, Any]:
     try:
         if path == "/program":
             return {"result": stand_ins.program(**body)}
@@ -617,10 +671,19 @@ def serve(folder: Path) -> None:
         timeout = 30
 
         def do_POST(self) -> None:
-            body = json.loads(self.rfile.read(int(self.headers["content-length"])))
+            text = self.rfile.read(int(self.headers["content-length"])).decode()
+            if self.path == "/oauth/mcp/token":
+                body = dict(urllib.parse.parse_qsl(text))
+            else:
+                body = json.loads(text)
+            token = self.headers.get("authorization", "").removeprefix("Bearer ")
             with lock:
-                said = json.dumps(answer(stand_ins, self.path, body)).encode()
-            self.send_response(200)
+                if self.path.startswith(("/mcp", "/oauth/")):
+                    status, reply = answer_t3(stand_ins, self.path, body, token)
+                else:
+                    status, reply = 200, answer(stand_ins, self.path, body)
+            said = json.dumps(reply).encode()
+            self.send_response(status)
             self.send_header("content-type", "application/json")
             self.send_header("content-length", str(len(said)))
             self.end_headers()
@@ -792,10 +855,11 @@ def start(name: str, tasks: Path | None, port: int | None) -> str:
             fields = {"name": program, "port": server, "life": LIFE_SECONDS}
             path.write_text(PROGRAM.format(python=sys.executable, **fields))
             path.chmod(0o755)
-        signed_in = {"origin": f"http://127.0.0.1:{server}", "access_token": "none"}
-        credentials = folder / "config" / "t3rig" / "credentials.json"
-        credentials.touch(mode=0o600)
-        credentials.write_text(json.dumps(signed_in | {"expires_at": time.time() + 10**6}))
+        origin = f"http://127.0.0.1:{server}"
+        userdata = Path(env["T3CODE_HOME"]) / "userdata"
+        userdata.mkdir(parents=True)
+        (userdata / "server-runtime.json").write_text(json.dumps({"origin": origin}))
+        ask(folder, "sign_in", hours=SIGN_IN_HOURS, access="auto", origin=origin)
         said, code = t3rig(folder, ["lead"], {"T3CODE_THREAD_ID": "lead"})
         if code:
             raise Refused(said)
@@ -816,9 +880,8 @@ def t3rig(folder: Path, args: list[str], more: dict[str, str] | None = None) -> 
     if args[:1] == ["run"]:
         args = ["run", "--port", port, "--interval", "1", *args[1:]]
     wanted = build_parser().parse_args(args)
-    if wanted.command == "login":
-        raise Refused("a try-out is signed in to its stand-in for T3 already")
-    if (folder / "app" / wanted.project).resolve() != own:
+    # Signing in has no project, and `environment` leads it to the stand-in for T3.
+    if wanted.command != "login" and (folder / "app" / wanted.project).resolve() != own:
         raise Refused(f"a try-out works only with its own tasks.yaml, {own}")
     if wanted.command == "run" and wanted.port == REAL_PORT:
         raise Refused(f"port {REAL_PORT} is the real t3rig's")
@@ -938,11 +1001,14 @@ def parser() -> argparse.ArgumentParser:
     checks.add_argument("result", choices=("success", "failure", "running"))
     add("merge", "Merge the pull request of a card, or of a branch without one.", "card")
     fail = add("fail", "Let the next calls fail.")
-    fail.add_argument("what", choices=("glab", "gh", "git", "t3", "send", "launch"))
+    fail.add_argument("what", choices=("glab", "gh", "git", "t3", "send", "launch", "renewal"))
     fail.add_argument("times", type=int, nargs="?", default=1)
     hang = add("hang", "Let the next calls hang: they never answer.")
     hang.add_argument("what", choices=("glab", "gh", "git", "t3"))
     hang.add_argument("times", type=int, nargs="?", default=1)
+    signed = add("sign-in", "Sign t3rig in to T3 anew, to set when that ends.")
+    signed.add_argument("hours", type=float, help="from now; below 0, it has ended")
+    signed.add_argument("--access", choices=ACCESS_LEVELS, default="auto")
     until_ = add("wait", "Wait until a card is in a column or `closed`, or a task works.", "card")
     until_.add_argument("what")
     until_.add_argument("--limit", type=float, default=30, help="seconds (default: 30)")
@@ -970,6 +1036,7 @@ def carry_out(command: str, name: str, **args: Any) -> tuple[str, int]:
         "checks": "end_checks",
         "fail": "fail_next",
         "hang": "hang_next",
+        "sign-in": "sign_in",
     }
     return ask(folder, does.get(command, command), **args), 0
 

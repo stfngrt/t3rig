@@ -28,6 +28,9 @@ wait
 Each part prints its own result, in any order, so look for three that passed: `wait` succeeds even if
 one failed.
 
+**Tests can't reach the real T3 or its sign-in:** `tests/conftest.py` gives each a home folder of its own, with a
+made-up sign-in and a `t3` that only fails.
+
 ## Trying t3rig out
 
 `tests/tryout.py` starts throwaway projects to use t3rig on, without GitLab, GitHub or T3. Each has its
@@ -74,12 +77,16 @@ In a script, use a function instead of the alias: `tryout() { uv run python test
   calls to `glab`, `gh` or `t3` never answer, until t3rig gives up after a minute. With `git`, both are
   about the next `git fetch` in `app`, such as t3rig's when it goes live. T3 refuses a model whose
   name doesn't start with `claude-` or `gpt-`.
+- **The T3 sign-in:** a try-out starts with one for 30 days at `auto`. `sign-in one 48` replaces it with one
+  that ends in 48 hours, `sign-in one -1` with one that has ended, and `--access` sets its level. Renew it on
+  the page or with `tryout t3rig one login --access auto`. `fail one renewal` lets the next renewal fail. The
+  stand-in for T3 refuses a sign-in that has ended.
 - **Its project** is in `app` in its folder, with a small `tasks.yaml` that has this repository's
   workflows. Change that one, or start with another: `start --tasks <file>`. A card's worktree is there
   too, for git by hand, such as `git merge origin/main` when its pull request is behind.
 - **Nothing waits for good:** each command gives up after a limit and says where things are. A forgotten
   try-out stops itself after four hours; `stop` still removes its folder.
-- **It can't reach the real ones.** It refuses port 8765, t3rig's real state folder and a `tasks.yaml` for
+- **It can't reach the real ones.** Its T3 sign-in and T3's address are in its own folder. It refuses port 8765, t3rig's real state folder and a `tasks.yaml` for
   anything but `example/app`, such as this repository's.
 - **`t3rig check` warns** that `origin` isn't `github.com/example/app`. That's right: it's a local folder.
 

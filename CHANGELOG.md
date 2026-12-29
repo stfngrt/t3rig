@@ -28,6 +28,10 @@ the version is 0.x, a minor version can change behaviour.
   the questions with the same box. An answer to an outdated question is refused, and nothing is posted twice.
 - **"Needs you" starts with what holds up other cards,** then the longest wait, and says how long each card has
   waited. A card whose merge request is missing or incomplete no longer shows up as a spec to approve.
+- **Renew the T3 sign-in from the page:** from three days before it ends, "Needs you" starts with it and has a
+  "Renew" button. The Settings page always shows its access level and until when it lasts, with the same button.
+  Renewing keeps the access level, and a failed renewal keeps the old sign-in. A running t3rig now uses a new
+  sign-in at once, also one from `t3rig login`, which no longer saves one that T3 gave no end.
 - **`talks`:** a step can ask the operator questions in rounds, in one thread, answered in T3 or on
   the card. This repository's `spec` step uses it.
 - **`lead`** makes a T3 thread the project's lead. t3rig messages it when a card stops or is done,

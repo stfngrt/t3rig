@@ -2,14 +2,19 @@
 
 import base64
 import hashlib
+import http.client
 import json
 import os
 import secrets
 import subprocess
+import tempfile
+import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from dataclasses import dataclass
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +27,9 @@ SCOPES = ("orchestration:read", "orchestration:operate")
 FULL_ACCESS_SCOPES = (*SCOPES, "settings:write", "source-control:write")
 # Most to least restricted. A credential can't launch a thread above its own level.
 ACCESS_LEVELS = ("approval-required", "auto-accept-edits", "auto", "full-access")
+LOGIN = "t3rig login --access <level>"
+SOON = timedelta(days=3)  # The pages ask to renew the sign-in from this long before it ends.
+LONGEST = 100 * 365 * 24 * 60 * 60  # Seconds. A sign-in that lasts longer is an odd reply.
 REDIRECT_URI = "http://127.0.0.1:1/t3rig-callback"  # Never contacted; T3 returns the redirect.
 
 
@@ -54,8 +62,8 @@ def _http(
 def _post_json(url: str, body: dict[str, Any]) -> dict[str, Any]:
     status, _, text = _http(url, json.dumps(body).encode(), {"content-type": "application/json"})
     if status >= 400:
-        path = urllib.parse.urlparse(url).path
-        raise T3Error(f"{path} refused with HTTP {status}: {_safe_error(text)}")
+        # Only the status: T3's own words could repeat the pairing code.
+        raise T3Error(f"T3 refused the sign-in with HTTP {status}")
     return json.loads(text)
 
 
@@ -71,15 +79,35 @@ def _safe_error(text: str) -> str:
 
 def _save_credential(path: Path, record: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    temporary = path.with_suffix(".tmp")
-    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(descriptor, "w") as handle:
-        json.dump(record, handle, indent=2)
-    os.replace(temporary, path)
+    # A name of its own, since the terminal and every t3rig here can write at once. Only its owner
+    # can read it.
+    descriptor, temporary = tempfile.mkstemp(dir=path.parent, prefix=path.stem, suffix=".tmp")
+    try:
+        with os.fdopen(descriptor, "w") as handle:
+            json.dump(record, handle, indent=2)
+        os.replace(temporary, path)
+    except BaseException:
+        os.unlink(temporary)
+        raise
 
 
-def login(access: str, t3_executable: str = "t3") -> dict[str, Any]:
-    """Approve t3rig as an MCP client with a one-time pairing code. Never prints a secret."""
+def login(access: str) -> dict[str, Any]:
+    """Sign in and save the credential. Returns it without the token."""
+    record = _sign_in(access)
+    _save_credential(credential_path(), record)
+    return {key: value for key, value in record.items() if key != "access_token"}
+
+
+def _sign_in(access: str) -> dict[str, Any]:
+    """A new credential, not saved yet. Its errors never hold what T3 replied."""
+    try:
+        return _approve(access)
+    except (LookupError, ValueError, TypeError, AttributeError, http.client.HTTPException):
+        raise T3Error("T3 gave an odd reply to the sign-in") from None
+
+
+def _approve(access: str) -> dict[str, Any]:
+    """Approve t3rig as an MCP client with a one-time pairing code."""
     origin = server_origin()
     client = _post_json(
         f"{origin}/oauth/mcp/register", {"client_name": "t3rig", "redirect_uris": [REDIRECT_URI]}
@@ -87,7 +115,7 @@ def login(access: str, t3_executable: str = "t3") -> dict[str, Any]:
     verifier = secrets.token_urlsafe(48)
     digest = hashlib.sha256(verifier.encode()).digest()
     state = secrets.token_urlsafe(12)
-    pairing_args = [t3_executable, "auth", "pairing", "create", "--ttl", "2m", "--json"]
+    pairing_args = ["t3", "auth", "pairing", "create", "--ttl", "2m", "--json"]
     pairing_args += ["--label", "t3rig-mcp-approval"]
     for scope in FULL_ACCESS_SCOPES if access == "full-access" else SCOPES:
         pairing_args += ["--scope", scope]
@@ -119,7 +147,7 @@ def login(access: str, t3_executable: str = "t3") -> dict[str, Any]:
     if query.get("state") != [state]:
         raise T3Error("sign-in failed: the OAuth state didn't match")
     if "code" not in query:
-        raise T3Error(f"sign-in refused: {query.get('error', ['no reason given'])[0]}")
+        raise T3Error("T3 refused the sign-in")
     status, _, text = _http(
         f"{origin}/oauth/mcp/token",
         urllib.parse.urlencode(
@@ -135,33 +163,116 @@ def login(access: str, t3_executable: str = "t3") -> dict[str, Any]:
         {"content-type": "application/x-www-form-urlencoded"},
     )
     if status >= 400:
-        raise T3Error(f"sign-in failed with HTTP {status}: {_safe_error(text)}")
+        raise T3Error(f"T3 refused the sign-in with HTTP {status}")
     token = json.loads(text)
+    lasts = float(token["expires_in"])
+    if not (0 < lasts < LONGEST and token["access_token"] and type(token["access_token"]) is str):
+        raise ValueError  # It would replace a credential that works with a dead one.
     now = time.time()
-    record = {
+    return {
         "origin": origin,
         "access_token": token["access_token"],
         "access": access,
         "scope": token.get("scope"),
         "issued_at": now,
-        "expires_at": now + float(token.get("expires_in", 0)),
+        "expires_at": now + lasts,
     }
-    _save_credential(credential_path(), record)
-    return {key: value for key, value in record.items() if key != "access_token"}
 
 
-def load_credential() -> dict[str, Any]:
+class _Unusable(Exception):
+    """What's wrong with the credential, for the person."""
+
+
+def _read_credential() -> dict[str, Any]:
+    """The credential, also one that has ended."""
     path = credential_path()
     try:
         if path.stat().st_mode & 0o077:
-            raise T3Error(f"{path} is readable by others; run `chmod 600 {path}`")
+            raise _Unusable("The file with the T3 sign-in is readable by others")
         record = json.loads(path.read_text())
+        datetime.fromtimestamp(record["expires_at"])
+        if not all(type(record[key]) is str for key in ("origin", "access_token")):
+            raise ValueError
     except FileNotFoundError:
-        raise T3Error("not signed in to T3's /mcp; run `t3rig login --access <level>`") from None
-    except (OSError, ValueError) as error:
-        raise T3Error(f"can't read {path}: {error}") from error
-    if record.get("expires_at", 0) <= time.time():
-        raise T3Error("your T3 sign-in has expired; run `t3rig login` again")
+        raise _Unusable("t3rig is not signed in to T3") from None
+    except (OSError, LookupError, ValueError, TypeError, OverflowError):
+        raise _Unusable("The file with the T3 sign-in can't be read") from None
+    return record
+
+
+@dataclass(frozen=True)
+class SignIn:
+    """What the pages may know of the credential, so never the token."""
+
+    problem: str = ""  # Why it can't be used. The rest is empty then.
+    access: str = ""
+    ends: str = ""  # In this computer's time zone.
+    key: str = ""  # Another one after each sign-in.
+    ended: bool = False
+    urgent: bool = True  # Whether the person should do something now.
+
+
+def read_sign_in() -> SignIn:
+    try:
+        record = _read_credential()
+    except _Unusable as error:
+        return SignIn(problem=str(error))
+    if record.get("access") not in ACCESS_LEVELS:
+        return SignIn(problem="The access level of the T3 sign-in isn't known")
+    ends = datetime.fromtimestamp(record["expires_at"]).astimezone()
+    left = ends - datetime.now().astimezone()
+    return SignIn(
+        access=record["access"],
+        ends=ends.isoformat(),
+        key=str(record["expires_at"]),
+        ended=left <= timedelta(0),
+        urgent=left <= SOON,
+    )
+
+
+_renewing = threading.Lock()
+
+
+def renew(key: str) -> SignIn:
+    """Sign in again at the credential's own access level, unless it's no longer the one with this
+    key: then someone else was faster. Until the new one is there, the old one stays."""
+
+    def current() -> SignIn:
+        found = read_sign_in()
+        if found.problem:
+            raise T3Error(f"{found.problem}. Run `{LOGIN}` in a terminal")
+        return found
+
+    with _renewing:
+        if (found := current()).key != key:
+            return found
+        record = _sign_in(found.access)
+        # Someone may have signed in from a terminal meanwhile, perhaps at a lower level.
+        if (found := current()).key != key:
+            return found
+        try:
+            _save_credential(credential_path(), record)
+        except OSError as error:
+            raise T3Error(f"The new T3 sign-in can't be saved: {error.strerror}") from None
+        return current()
+
+
+def credential_version() -> tuple[int, int] | None:
+    """Changes with every sign-in, also one from a terminal."""
+    try:
+        found = credential_path().stat()
+    except OSError:
+        return None
+    return found.st_ino, found.st_mtime_ns
+
+
+def load_credential() -> dict[str, Any]:
+    try:
+        record = _read_credential()
+    except _Unusable as error:
+        raise T3Error(f"{error} ({credential_path()}); run `{LOGIN}`") from None
+    if record["expires_at"] <= time.time():
+        raise T3Error(f"your T3 sign-in has expired; renew it on t3rig's pages, or run `{LOGIN}`")
     return record
 
 

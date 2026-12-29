@@ -1,0 +1,10 @@
+{% from "_sign_in.html" import renewal %}
+{% if about_sign_in %}
+<ul class="needs"><li class="sign-in">
+  <h2>{{ about_sign_in }}</h2>
+  <p>{% if sign_in.problem %}{{ sign_in.problem }}, so no step can start or finish.
+    {%- elif sign_in.ended %}It ended {{ sign_in.ends|when }}. No step can start or finish until it's renewed.
+    {%- else %}It ends {{ sign_in.ends|when }}. After that, no step can start or finish.{% endif %}</p>
+  {{ renewal(sign_in, editable) }}
+</li></ul>
+{% endif %}

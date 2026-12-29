@@ -31,14 +31,40 @@ document.addEventListener("change", async (event) => {
   form.querySelector("output").textContent = response.ok ? "Saved" : "Not saved";
 });
 
+// Why a request failed, in t3rig's words if it gave any.
+const refusal = async (response) => {
+  if (!response) return "can't reach t3rig";
+  const { detail } = await response.json().catch(() => ({}));
+  return typeof detail === "string" ? detail : `t3rig answered ${response.status}`;
+};
+
 // The settings. Only what was edited is sent, so an old page can't undo a newer tasks.yaml.
 const store = async (path, body, output) => {
   const response = await post(path, body).catch(() => null);
   if (response?.ok) return location.reload();
-  const detail = response && (await response.json().catch(() => ({}))).detail;
-  const why = typeof detail === "string" ? detail : response ? `t3rig answered ${response.status}` : "can't reach t3rig";
-  output.textContent = `Not saved: ${why}`;
+  output.textContent = `Not saved: ${await refusal(response)}`;
 };
+
+// The T3 sign-in. The key says which one the page showed, so clicking twice renews it once. On "Needs
+// you" its entry goes away by itself. The settings don't update, so they're loaded again.
+document.addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-renew]");
+  if (!button) return;
+  const output = document.querySelector("[data-renewed]");
+  button.disabled = true;
+  output.textContent = "Renewing…";
+  const response = await post("/api/sign-in/renew", { key: button.dataset.renew }).catch(() => null);
+  if (response?.ok && button.closest(".settings")) return location.reload();
+  output.textContent = response?.ok ? await response.text() : `Not renewed: ${await refusal(response)}`;
+  button.disabled = false;
+});
+
+// Someone else renewed it after it failed here: the reason is out of date.
+document.addEventListener("htmx:sseBeforeMessage", (event) => {
+  if (event.target.getAttribute("sse-swap") !== "renew" || event.detail.data.trim()) return;
+  const output = document.querySelector("[data-renewed]");
+  if (output.textContent.startsWith("Not renewed")) output.textContent = "";
+});
 
 document.addEventListener("submit", (event) => {
   const form = event.target.closest("[data-settings]");

@@ -44,6 +44,8 @@ from t3rig.threads import T3, T3Code, TaskError
 
 KEEPALIVE_SECONDS = 15
 RETRY_SECONDS = 10  # Until the network address is tried again.
+STOP_SECONDS = 60  # How long a stop waits for requests at the network address, such as from a phone
+# that's gone. As long as one call of a tracker's program may take.
 STREAM_SECONDS = 24 * 60 * 60  # Then a paired device connects again, which renews its cookie.
 FRAGMENTS = ("pause", "summary", "board", "log", "badge", "renew", "needs", "merges", "writing")
 MARKS = {"done": "✓", "changes": "↩", "blocked": "!", "waiting": "…", "withdrawn": "×"}
@@ -602,39 +604,42 @@ def listen(port: int) -> socket.socket:
         raise TaskError(f"can't serve the page on {HOST}:{port}: {error}; try --port") from error
 
 
-def is_wildcard(address: str) -> bool:
+def plain_ip(address: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address:
+    """An IPv4 address that's written as an IPv6 one is still the same."""
     found = ipaddress.ip_address(address)
-    return (getattr(found, "ipv4_mapped", None) or found).is_unspecified
+    return getattr(found, "ipv4_mapped", None) or found
 
 
 def network_host(host: str) -> str | None:
     """The address to serve on beside the local one, as a browser writes it, or None if that's the
-    same. Asks no name server, so a name can still turn out to be wrong: see `take`."""
+    same. Asks no name server, so a name can still turn out to be wrong: see `addresses`."""
     numeric = ""
     with suppress(OSError, UnicodeError):  # A name, such as a machine's .local name.
         flags = socket.AI_NUMERICHOST  # Reads "0" as the system does, which is 0.0.0.0.
         numeric = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM, flags=flags)[0][4][0]
-    if not host or (numeric and is_wildcard(numeric)):
+    if not host or (numeric and plain_ip(numeric).is_unspecified):
         # The Host check needs the one address the page is reached at.
         raise TaskError(f"--host {host!r}: give the one address to serve on, such as 192.0.2.10")
-    if numeric:
-        found = ipaddress.ip_address(numeric)
-        name = str(getattr(found, "ipv4_mapped", None) or found)
-    else:
-        name = host.lower()
+    name = str(plain_ip(numeric)) if numeric else host.lower()
     return None if name in (HOST, "localhost") else name
 
 
-def take(host: str, port: int) -> socket.socket:
-    """Take the network address, or raise OSError or ValueError if it isn't there."""
+def addresses(host: str, port: int) -> list[tuple[int, Any]]:
+    """What to serve on for the network address, each with its family. A name can stand for several,
+    and the other device picks one, so all of them count. Raises OSError or ValueError if there's
+    none that another device can reach."""
     found = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
-    if any(is_wildcard(address[0]) for *_, address in found):
+    every = list(dict.fromkeys((family, address) for family, *_, address in found))
+    if any(plain_ip(address[0]).is_unspecified for _, address in every):
         raise OSError("the name stands for every address of this computer")
-    for family, *_, address in found[:-1]:
-        with suppress(OSError):
-            return socket.create_server(address, family=family)
-    family, *_, address = found[-1]
-    return socket.create_server(address, family=family)
+    with suppress(ValueError):
+        ipaddress.ip_address(host)
+        return every  # Not a name, so it's what was asked for, such as 127.0.0.2 for a try-out.
+    usable = [x for x in every if not plain_ip(x[1][0]).is_loopback]
+    if not usable:
+        only = ", ".join(address[0] for _, address in every)
+        raise OSError(f"the name stands only for {only}, which no other device can reach")
+    return usable
 
 
 def page_file(state: Path) -> Path:
@@ -642,43 +647,84 @@ def page_file(state: Path) -> Path:
     return state.with_suffix(".page.json")
 
 
-class _Network(uvicorn.Server):
-    """Serves the same app at the network address, once it's there. Beside `_Uvicorn`, which has the
-    app's start and end, and the signals."""
-
-    def __init__(self, server: BoardServer, app: FastAPI, host: str, port: int) -> None:
-        super().__init__(_config(app, lifespan="off"))
-        self.server, self.host, self.port = server, host, port
-        shown = f"[{host}]" if ":" in host else host
-        self.address = f"http://{shown}:{port}/"
+class _Beside(uvicorn.Server):
+    """Serves the same app at one more address. `_Uvicorn` has the app's start and end, and the
+    signals."""
 
     def capture_signals(self) -> AbstractContextManager[None]:
         return nullcontext()
 
-    async def run_beside(self) -> None:
-        said = False
+
+class _Network:
+    """Serves the app at the network address, once it's there."""
+
+    def __init__(self, server: BoardServer, app: FastAPI, host: str, port: int) -> None:
+        self.server, self.app, self.host, self.port = server, app, host, port
+        shown = f"[{host}]" if ":" in host else host
+        self.address = f"http://{shown}:{port}/"
+        self.serving: dict[Any, tuple[_Beside, asyncio.Task[None]]] = {}
+        self.said: set[str] = set()  # Each problem is said once.
+        self.looking: asyncio.Task[None] | None = None
+
+    def start(self) -> None:
+        self.looking = asyncio.create_task(self.look())
+
+    async def look(self) -> None:
+        """Take each address as soon as it's there. A name can stand for more of them later, such as
+        when the network comes up in steps, so it's looked up for as long as t3rig runs."""
         while True:
             try:
-                sock = await asyncio.to_thread(take, self.host, self.port)
-                break
+                wanted = await asyncio.to_thread(addresses, self.host, self.port)
             except (OSError, ValueError) as error:
-                if not said:
-                    self.server.log(
-                        f"Can't serve the pages at {self.address} yet, will keep trying: {error}"
-                    )
-                said = True
+                wanted = []
+                if not self.serving:  # A name can fail for a moment later.
+                    self.say(self.address, error)
+            new = [x for x in wanted if x[1] not in self.serving and self.take(*x)]
+            if new:
+                self.tell_where([address[0] for _, address in new])
+                if new == wanted and new[0][1][0] == self.host:
+                    return  # The one address, not a name.
             await asyncio.sleep(RETRY_SECONDS)
-        with sock:
-            local = self.host in LOCAL
-            self.server.log(f"Pages{'' if local else ' for paired devices'}: {self.address}")
-            if not local:
-                self.tell(there=True)
-            await self.serve(sockets=[sock])
+
+    def take(self, family: int, address: Any) -> bool:
+        try:
+            sock = socket.create_server(address, family=family)
+        except OSError as error:
+            self.say(f"{address[0]}, port {self.port},", error)
+            return False
+        config = _config(self.app, lifespan="off", timeout_graceful_shutdown=STOP_SECONDS)
+        beside = _Beside(config)
+        self.serving[address] = beside, asyncio.create_task(beside.serve(sockets=[sock]))
+        return True
+
+    def say(self, where: str, error: Exception) -> None:
+        if where not in self.said:
+            self.server.log(f"Can't serve the pages at {where} yet, will keep trying: {error}")
+            self.said.add(where)
+
+    def tell_where(self, new: list[str]) -> None:
+        local = self.host in LOCAL
+        named = "" if new == [self.host] else f" (on {', '.join(new)})"
+        self.server.log(f"Pages{'' if local else ' for paired devices'}: {self.address}{named}")
+        if not local:
+            self.tell(there=True)
 
     def tell(self, there: bool) -> None:
         about = {"pid": os.getpid(), "address": self.address, "there": there}
         with suppress(OSError):  # Only `t3rig pair` needs it.
             save_state(page_file(self.server.scheduler.path), about)
+
+    def stop(self, force: bool = False) -> None:
+        """Safe from a signal handler."""
+        for beside, _ in list(self.serving.values()):
+            beside.should_exit, beside.force_exit = True, beside.force_exit or force
+
+    async def stopped(self) -> None:
+        if self.looking:
+            self.looking.cancel()
+            await asyncio.gather(self.looking, return_exceptions=True)
+        self.stop()
+        await asyncio.gather(*(task for _, task in self.serving.values()), return_exceptions=True)
 
 
 def _config(app: FastAPI, **more: Any) -> uvicorn.Config:
@@ -695,25 +741,21 @@ class _Uvicorn(uvicorn.Server):
     ) -> None:
         super().__init__(_config(app))
         self.on_exit, self.network = on_exit, network
-        self.beside: asyncio.Task[None] | None = None
 
     def handle_exit(self, sig: int, frame: FrameType | None) -> None:
         self.on_exit()
         super().handle_exit(sig, frame)
         if self.network:
-            self.network.should_exit, self.network.force_exit = True, self.force_exit
+            self.network.stop(self.force_exit)
 
     async def startup(self, sockets: list[socket.socket] | None = None) -> None:
         await super().startup(sockets)
         if self.network and self.started:
-            self.beside = asyncio.create_task(self.network.run_beside())
+            self.network.start()
 
     async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
-        if self.network and self.beside:
-            self.network.should_exit = True
-            if not self.network.started:
-                self.beside.cancel()
-            await asyncio.gather(self.beside, return_exceptions=True)
+        if self.network:
+            await self.network.stopped()
         await super().shutdown(sockets)
 
 

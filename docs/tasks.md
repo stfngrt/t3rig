@@ -651,7 +651,9 @@ t3rig run --host 192.0.2.10
 
 It then serves the pages there too, on the same port, and still at `127.0.0.1`. A name that the other device
 can find works as well, such as `rig.local`: then use only that name, not the number. If the computer has a
-firewall, it must let the port through. Then, for each device:
+firewall, it must let the port through. t3rig serves every address the name stands for, also those that come
+later, and says which. The computer's plain name often stands only for `127.0.1.1`, such as on Debian. No other
+device can reach that, so it counts as not there. Then, for each device:
 
 1. Run `t3rig pair` on this computer, in the project's folder. It shows the address and a code.
 2. Open the address on the device and enter the code. It opens the page you asked for, and you can bookmark it.

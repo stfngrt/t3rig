@@ -20,6 +20,7 @@ PAIR = "/api/pair"
 OPEN = ("/static/page.css", "/static/pair.js")  # All that the page for the code loads.
 READS = ("GET", "HEAD")
 MAX_BODY = 1000  # Bytes, for a code.
+BODY_SECONDS = 10  # For all of it. t3rig can't stop while a request is open.
 
 
 def cookie_name(state: Path) -> str:
@@ -108,12 +109,13 @@ class Guard:
         """Its errors never repeat what was sent: that can be the code with a typing error."""
         body = b""
         try:
-            async for part in request.stream():
-                body += part
-                if len(body) > MAX_BODY:
-                    break
-        except ClientDisconnect:
-            return Response(status_code=400)
+            async with asyncio.timeout(BODY_SECONDS):
+                async for part in request.stream():
+                    body += part
+                    if len(body) > MAX_BODY:
+                        break
+        except (ClientDisconnect, TimeoutError):
+            return Response(status_code=400, headers={"Connection": "close"})
         try:
             code = json.loads(body)["code"]
         except (ValueError, LookupError, TypeError):

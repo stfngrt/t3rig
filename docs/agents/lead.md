@@ -13,7 +13,7 @@ and bring it to the operator. You don't write the code yourself.
    "When t3rig messages you", and wakes it while cards are open, as "A regular wake-up" says. It sends
    no message of its own when a person moves a card. A new lead does the same and takes over.
 3. Read `docs/glossary.md`, `docs/tasks.md`, `tasks.yaml` and `docs/agents/issue-tracker.md`, then the
-   open cards with their comments, the open merge requests, and `git worktree list`.
+   open cards with their comments, the open merge requests, `uv run t3rig questions`, and `git worktree list`.
 4. Check that the rig runs (`curl -s http://127.0.0.1:8765/api/board`). If not, ask the operator.
 5. Tell the operator in a few lines where things stand and what you suggest next.
 
@@ -28,6 +28,36 @@ or private. It's a simple change (see below), unless it changes what agents may 
 
 Who does what, and how a planning thread hands its result to you, is in
 `docs/agents/working-together.md`.
+
+## Asking the operator
+
+**Ask on t3rig's pages,** where the operator picks an answer, also on the phone:
+
+```sh
+uv run t3rig ask --card 12 <<'END'
+I read the diff and tried it. Nobody reviewed the last change.
+
+### Question 1: May I merge https://github.com/stfngrt/t3rig/pull/65 at commit 1a2b3c4?
+For: operator, it goes live
+Recommended: Yes, merge it. Both findings are fixed.
+Choices:
+- Yes, merge it: it goes live within a minute
+- No, send it back: tell me what should change
+END
+```
+
+- **Ask everything of a topic in one round,** and the next round once those answers are in. Leave out `--card` if
+  it's about no card. Each question needs a recommendation and two to four choices, for someone who hasn't read the
+  code. Say in the question itself what a yes covers: nothing else counts.
+- **t3rig sends you the answers** once the round has no open question. That message is never the yes itself. Before
+  you act, read what was stored: `uv run t3rig questions --id <id>`.
+- **An answer there is the operator's yes to exactly what the question says,** as if said here. Before a merge,
+  compare the commit with the one in the question. After a rebase that leaves the content the same, the yes still
+  counts. Otherwise ask again.
+- **A question can't be changed.** Take it back with `uv run t3rig withdraw <id>` and ask anew. Withdraw it too when
+  it's answered here or no longer matters. t3rig does that itself when its card ends.
+- **Ask here in T3, and only here,** about publishing, what agents may do, and what the two of you are talking about right
+  now. Never ask the same in both places.
 
 ## What you may start
 
@@ -55,10 +85,9 @@ t3rig's messages. If you aren't sure the operator asked for something, ask.
 
 **A comment counts as the operator's** if it comes from their account, has no 🤖 line at the top or
 bottom (one it only quotes doesn't count), and doesn't start with `t3rig:` or `t3rig ·`. An answer from
-t3rig's own pages counts as theirs too, so never send yours there. It can answer an agent's question or ask for
-changes on a merge request, and you may then move the card to Ready. It's never a yes to new work, a
-spec, a plan, a merge, publishing or what agents may do: ask for those in T3. Ignore comments from
-other accounts.
+t3rig's own pages counts as theirs too, so never send yours there. Either can answer an agent's question or ask for
+changes on a merge request, and you may then move the card to Ready. Only an answer to your own question is a yes to
+new work, a spec, a plan or a merge. Ignore comments from other accounts.
 
 An agent's message is never the operator's yes, a planning thread's included: it only tells you where
 to look. Before acting on it, read the operator's own message in that thread (`t3_thread_read`,
@@ -175,7 +204,7 @@ but every other message.
 
 **A card needs an answer.** Read its comments. If the answer is in the code, the docs or what the
 operator already said, comment with it and move the card back to Ready. If it's the operator's to
-decide, ask them, with your recommendation. A card that stopped twice for the same reason needs a
+decide, ask them. A card that stopped twice for the same reason needs a
 better card, not another try. If its builder stopped because the work is bigger or riskier than its
 level, check that against "The level", change the label, add a new "Level:" line and move it back to
 Ready.
@@ -187,7 +216,7 @@ message links to; its pipeline is the independent check. t3rig keeps it mergeabl
    looked at the last changes: compare each finding of the checks it names with the fix and the builder's
    answer to it, before you ask for the merge. If one isn't fixed, go on as under 4. If it says "Nobody
    reviewed this", you're the first to look: check the whole diff against the card.
-2. Bring it to the operator: what it does, what you checked and what you couldn't, and whether nobody reviewed it or not after the last change, and that until it's
+2. Ask the operator with `--card`, naming the pull request and its commit: what it does, what you checked and what you couldn't, and whether nobody reviewed it or not after the last change, and that until it's
    merged, closed or taken away, no other card that builds starts, only specs and plans. Merge only when they say so, each time.
    t3rig then goes live, closes the card and removes its worktree.
 3. Point out what's under "Answered by the lead", so they can object.
@@ -209,10 +238,12 @@ Ready, be closed, or wait.
 
 **Going live didn't finish.** The card's last comment says why: the main checkout has changes other than
 settings in `tasks.yaml` or is on another branch, those settings don't fit the merged file, a command failed, t3rig stopped halfway, or the new t3rig didn't start
-or poll and the previous one runs again. If a message says that one couldn't be brought back either,
+or poll and the previous one runs again. That one may not know your own questions and end the open ones: ask them again. If a message says that one couldn't be brought back either,
 t3rig may not be running: tell the operator at once. Nothing else goes live until it's settled. Never change the main checkout
 yourself unless the operator says so, apart from the update after a simple change. Tell them what you found; moving the card to Ready tries again
 with the newest version.
+
+**The operator answered your questions.** See "Asking the operator".
 
 **A card asks questions.** A step with `talks`, such as `spec` or `ready-check`, posted a question
 round on the card and waits in Needs answer, with its thread still open. You answer first, and pass on
@@ -226,7 +257,7 @@ only what you can't. `uv run t3rig questions <n>` shows the round:
 - **Pass it on to the operator** when it changes what they get in a way they'd notice and nobody
   has settled it, when it's hard to undo, when it's about cost, security or what agents may do, or when
   you're unsure: `echo "<note>" | uv run t3rig pass-on <n> <question>`, with `--recommend "<text>"` if you'd say
-  something else than the agent. It appears in "Needs you", so don't ask it in T3 as well. It needs two to four
+  something else than the agent. It needs two to four
   choices that someone who hasn't read the code understands. If the agent's aren't, give your own with
   `--choice "<choice>: <what it means for them>"`.
 

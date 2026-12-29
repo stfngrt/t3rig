@@ -7,7 +7,7 @@ import re
 import pytest
 from playwright.sync_api import Error, expect, sync_playwright
 from test_finished import many
-from test_tryout import go, press  # noqa: F401
+from test_tryout import MERGE, go, press  # noqa: F401
 
 from t3rig.project import load_project
 
@@ -636,6 +636,44 @@ def test_a_paired_phone_does_what_the_page_here_does(go, away, phone):  # noqa: 
     ):
         phone.goto(f"{away}{path}")
         assert fits(phone), path
+
+
+def test_the_lead_asks_to_merge_and_a_paired_phone_says_yes(go, phone):  # noqa: F811
+    go("start", "one")
+    local = re.search(r"Pages: (\S+)/", go("t3rig", "one", "run", "--host", "127.0.0.2"))[1]
+    go("add", "one", "1", "--title", "Say hello", "--label", "workflow::build")
+    go("wait", "one", "1", "implement")
+    go("push", "one", "1")
+    go("end", "one", "1", "Built it.")
+    go("wait", "one", "1", "review")
+    go("end", "one", "1", "Looks right.")
+    go("wait", "one", "1", "Approve")
+    phone.goto(f"{local.replace('127.0.0.1', '127.0.0.2')}/needs")
+    pair(go, phone)
+    expect(phone.get_by_role("link", name="open the merge request")).to_be_visible()
+    said = go("t3rig", "one", "ask", "--card", "1", typed=MERGE)
+    go("t3rig", "one", "ask", typed=MERGE.replace("May I merge", "Without a card: may I read"))
+    merge = phone.get_by_role("group", name="May I merge")
+    expect(merge.get_by_text("From the lead: it goes live.")).to_be_visible()
+    expect(phone.get_by_text("Without a card: may I read")).to_be_visible()
+    entry = phone.locator('[data-unit="1"]')  # With what else the card needs.
+    expect(entry.get_by_role("link", name="open the merge request")).to_be_visible()
+    expect(entry).to_contain_text("The lead asks you 1 question.")
+    expect(phone.locator(".badge")).to_have_text("2")
+    assert fits(phone)
+    merge.get_by_text("Yes, merge it").tap()
+    entry.get_by_role("button", name="Send 1 answer").tap()
+    expect(phone.locator("[data-sent]")).to_contain_text("Sent 1 answer")
+    expect(phone.locator(".badge")).to_have_text("2")  # Its merge request is still there.
+    expect(merge).to_have_count(0)
+    number = re.search(r"has the id (\d+)", said)[1]
+    stored = go("t3rig", "one", "questions", "--id", number)
+    device = re.search(r"Answered by the operator on (.+), 20", stored)[1]
+    assert "> Yes, merge it" in stored and device == "Linux, Chrome"
+    phone.goto(phone.url.replace("/needs", "/cards/1"))
+    phone.get_by_text("From the lead, round 1").tap()
+    expect(phone.get_by_text(f"You, on {device}")).to_be_visible()
+    assert fits(phone)
 
 
 def test_a_link_from_another_website_opens_on_a_paired_device(go, away, page):  # noqa: F811

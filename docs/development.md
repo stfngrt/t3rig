@@ -81,12 +81,14 @@ In a script, use a function instead of the alias: `tryout() { uv run python test
 - **Any t3rig command** runs with `tryout t3rig <name> …`, also one that reads stdin, such as
   `echo Green | tryout t3rig one answer 1 1 --because "the logo"`. `run --once` polls once. To see what a stop
   halfway does, use `tryout halt <name>`, with `--hard` for a crash, and then `run` again.
+- **The lead asks:** `tryout t3rig one ask --card 1 < round.md` and `withdraw` run in the lead's thread. `show one`
+  has what that thread was sent. `start one --no-lead` makes a project without a lead.
 - **The agents' other replies:** `end --line "T3RIG CHANGES"` for findings, `--line "T3RIG BLOCKED"`, and
   `--line ""` for [questions](tasks.md#questions), such as `end one 1 "$(cat round.md)" --line ""`. A `ready-check` can end with
   `--line "T3RIG WAIT #2"`. `--status failed` is a run that broke. This is one that Claude's usage
   limit stopped, with a reset time that's soon: `end one 1 "You've hit your 5-hour limit · resets 3:20pm (Europe/Berlin)" --line ""
   --status failed`. t3rig goes on two minutes after that time.
-- **The operator:** `comment`, also `--on pull`, `line` or `review`, `move` to a column, and `label`, which
+- **The operator:** `say one 1 "Blue"` types in the T3 thread of the card's newest step. `comment`, also `--on pull`, `line` or `review`, `move` to a column, and `label`, which
   can also put a card in two columns.
 - **Labels:** there are none at first. `tryout t3rig one setup` creates the ones t3rig needs, and the Settings
   page those of a new role or workflow. `labels one` lists them, and `fail one labels` lets the next call
@@ -96,7 +98,7 @@ In a script, use a function instead of the alias: `tryout() { uv run python test
 - **Pull requests:** `pull` opens one without a card, from a new branch, which then stands for the card in
   `checks`, `merge` and `comment`. A comment `--on line` blocks the merge until `resolve`. The page "Merge
   requests" shows all of this.
-- **What goes wrong outside t3rig:** `checks` sets how the pull request's checks ended, and `fail` lets the
+- **What goes wrong outside t3rig:** `checks` sets how the pull request's checks ended, or with `none` that it has none, and `fail` lets the
   next calls to `glab`, `gh` or `t3` fail, or only sending to or launching a thread. `hang` lets the next
   calls to `glab`, `gh` or `t3` never answer, until t3rig gives up after a minute, and `hang one move` only the
   next move of a card. With `git`, both are

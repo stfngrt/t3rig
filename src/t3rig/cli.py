@@ -2,6 +2,7 @@
 
 import argparse
 import os
+import select
 import sys
 from collections.abc import Sequence
 from contextlib import suppress
@@ -12,7 +13,7 @@ from threading import Thread
 from typing import Any
 
 from t3rig import __version__, questions, settings
-from t3rig.boards import TrackerError, card_ref
+from t3rig.boards import Board, Missing, TrackerError, card_ref
 from t3rig.devices import new_code
 from t3rig.finished import fill, keep_filling, look
 from t3rig.folder import finish_all
@@ -29,6 +30,8 @@ from t3rig.state import import_files, load_state, running, save_state, single_ru
 from t3rig.t3 import T3Error
 from t3rig.threads import T3Code, TaskError
 from t3rig.worktrees import origin
+
+BESIDE_SECONDS = 0.5  # For a text on stdin that a command doesn't take.
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -68,6 +71,10 @@ def build_parser() -> argparse.ArgumentParser:
     command.add_argument("--port", type=int, default=8765, help="the page's port (default: 8765)")
     asking = {
         "questions": "Show the open questions, with whom each is, and the answers so far.",
+        "ask": "Put questions of the lead's own to the operator, on t3rig's pages. They come from "
+        "stdin, in the form that agents use. Only the lead's T3 thread can do this.",
+        "withdraw": "Take back a question that the lead asked with `t3rig ask`. Only the lead's T3 "
+        "thread can do this.",
         "answer": "Answer an agent's question as the lead, with the text from stdin. It always "
         "counts as the lead's answer, whoever runs this.",
         "pass-on": "Give an agent's question to the operator, with a note from stdin if there's "
@@ -75,9 +82,18 @@ def build_parser() -> argparse.ArgumentParser:
     }
     for name, text in asking.items():
         command = commands.add_parser(name, help=text, description=text)
-        some = {"nargs": "?"} if name == "questions" else {}
-        command.add_argument("card", help="the card's number, such as 12", **some)
-        if name != "questions":
+        about = "the card's number, such as 12"
+        if name == "questions":
+            which = command.add_mutually_exclusive_group()
+            which.add_argument("card", help=about, nargs="?")
+            text = "show the whole round that this question is in, open or not"
+            which.add_argument("--id", type=int, help=text)
+        elif name == "ask":
+            command.add_argument("--card", help=f"what they're about: {about}")
+        elif name == "withdraw":
+            command.add_argument("id", type=int, help="the question's id, as `t3rig ask` gave it")
+        else:
+            command.add_argument("card", help=about)
             command.add_argument("question", type=int, help="the question's number")
         if name == "answer":
             command.add_argument(
@@ -191,12 +207,65 @@ def _typed() -> str:
     return "" if sys.stdin is None or sys.stdin.isatty() else sys.stdin.read()
 
 
+def typed_beside() -> str:
+    """The start of a text on stdin for a command that takes none, or "". It never waits for long:
+    stdin can stay open with nothing on it."""
+    if sys.stdin is None or sys.stdin.isatty():
+        return ""
+    try:
+        stdin = sys.stdin.fileno()
+    except OSError:  # Not a real file, as in the tests.
+        return sys.stdin.read().strip()
+    while select.select([stdin], [], [], BESIDE_SECONDS)[0]:
+        found = os.read(stdin, 65_536)
+        if not found or found.strip():
+            return found.decode(errors="replace").strip()
+    return ""
+
+
+def _leads(path: Path) -> str:
+    """The thread this runs in, if it's the lead's. That prevents mistakes, such as a builder that
+    asks for its own merge. It doesn't stop an agent that pretends to be the lead."""
+    lead = load_state(lead_file(path)).get("thread")
+    if not lead:
+        raise TaskError("this project has no lead; `t3rig lead` makes a T3 thread the lead")
+    if os.environ.get("T3CODE_THREAD_ID") != lead:
+        raise TaskError("only the project's lead can do this, in its own T3 thread")
+    return lead
+
+
+def _ask(args: argparse.Namespace, path: Path, board: Board) -> None:
+    thread, card = _leads(path), None
+    asked = questions.read_own(unmarked(_typed()))
+    if args.card:
+        card_id = args.card.removeprefix("#")
+        card = next((card for card in board.cards() if card.id == card_id), None)
+        if card is None:
+            try:
+                board.card(card_id)
+            except Missing:
+                raise TaskError(f"there's no card {card_ref(card_id)}") from None
+            raise TaskError(f"card {card_ref(card_id)} is closed")
+        if card.state == "done":
+            raise TaskError(f"card {card.ref} is done")
+    about = {"card": card.id if card else "", "card_title": card.title if card else ""}
+    about |= {"card_url": card.url if card else "", "thread": thread}
+    placed = card is not None and bool(card.state or card.conflict)
+    for row in questions.ask_as_lead(path, about, asked, placed, datetime.now().astimezone()):
+        print(f"Question {row['number']} has the id {row['id']}: {questions.name(row)}")
+    print('The operator sees this on "Needs you". The answers come to this thread.')
+
+
 def _question(args: argparse.Namespace, path: Path) -> dict[str, Any]:
-    """The open question with this number. A card has at most one round of them."""
+    """The open question of an agent's with this number. A card has at most one round of them."""
     card = args.card.removeprefix("#")
-    rounds = questions.of_card(path, card)
+    every = questions.of_card(path, card)
+    rounds = [rows for rows in every if not rows[0]["from_lead"]]
     if not rounds or not any(row["open"] for row in rounds[-1]):
-        raise TaskError(f"card {card_ref(card)} has no open questions")
+        text = f"card {card_ref(card)} has no open questions"
+        if any(row["open"] for rows in every for row in rows):
+            text += " of an agent's. The lead's own are only for the operator to answer"
+        raise TaskError(text)
     found = next((row for row in rounds[-1] if row["number"] == args.question), None)
     if found is None:
         numbers = ", ".join(str(row["number"]) for row in rounds[-1])
@@ -205,14 +274,19 @@ def _question(args: argparse.Namespace, path: Path) -> dict[str, Any]:
 
 
 def _questions(args: argparse.Namespace, path: Path) -> None:
-    if args.card:
+    if args.id is not None:
+        rounds = [questions.round_with(path, args.id)]
+    elif args.card:
         card = args.card.removeprefix("#")
-        rounds = questions.of_card(path, card)[-1:]
+        every = questions.of_card(path, card)
+        own = [rows for rows in every if rows[0]["from_lead"]]
+        rounds = [rows for rows in every if not rows[0]["from_lead"]][-1:]
+        rounds += [rows for rows in own if rows is own[-1] or any(row["open"] for row in rows)]
         if not rounds:
             print(f"Card {card_ref(card)} has no questions.")
     else:
-        cards = dict.fromkeys(row["card"] for row in questions.still_open(path))
-        rounds = [questions.of_card(path, card)[-1] for card in cards]
+        found = [(row["card"], row["attempt"], row["turn"]) for row in questions.still_open(path)]
+        rounds = [questions.of_round(path, *asked) for asked in dict.fromkeys(found)]
         if not rounds:
             print("No questions are open.")
     print("\n\n\n".join(questions.listed(rows) for rows in rounds))
@@ -255,8 +329,20 @@ def _run(args: argparse.Namespace) -> None:
         _pair(project)
     elif args.command == "questions":
         _questions(args, state_file(project))
+    elif args.command == "ask":
+        _ask(args, state_file(project), board)
+    elif args.command == "withdraw":
+        path = state_file(project)
+        _leads(path)
+        row = questions.withdraw(path, args.id, datetime.now().astimezone())
+        print(f"Question {args.id} is withdrawn: {questions.name(row)}")
     elif args.command == "answer":
         path, at = state_file(project), datetime.now().astimezone()
+        if args.accept and typed_beside():
+            raise TaskError(
+                "--accept takes the recommendation, so the text on stdin would be lost. Leave out "
+                "one of them"
+            )
         row = _question(args, path)
         answer = questions.recommended(row) if args.accept else _typed()
         questions.answer_as_lead(path, row, unmarked(answer), args.because, args.said, at)

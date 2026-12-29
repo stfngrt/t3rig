@@ -82,6 +82,7 @@ STOP_SECONDS = 1  # A stop signal can reach a go-live command this long before i
 # Characters of the operator's comments that answer a round: the page's answers go with them.
 MAX_COMMENTS = MAX_MESSAGE - questions.ROOM - 10_000
 LOOK_SECONDS = 1  # Between two looks for new answers.
+LEAD_TURNS = 200  # How many of the lead's messages are searched for the operator's answers.
 TURNS = 20  # How many of a thread's messages are read to tell its earlier turns.
 GIVEN = 500  # How many ids of comments that agents were given are kept, the newest.
 FAILING = timedelta(minutes=10)  # Polls fail this long before the lead hears of it.
@@ -577,6 +578,7 @@ class Scheduler:
         self.listed: set[str] = set()  # The cards of the last poll.
         self.clock: Callable[[], datetime] = lambda: datetime.now(UTC)
         self.show: Callable[[], None] = lambda: None  # Has the pages show what's going live.
+        self.unlisted: set[str] = set()  # The lead's rounds whose card the last poll didn't find.
         self.counted: datetime | None = None  # Up to when the lead's time for questions ran.
         self.unmoved = ""  # Why `settings.move` couldn't write an older t3rig's settings.
         self.stopping = threading.Event()  # Set once t3rig was told to stop, by the page server.
@@ -1018,7 +1020,7 @@ class Scheduler:
     def send_lead(self, text: str) -> bool:
         """Send the project's lead a message, if it has one, and say whether it was told. Only
         t3rig's own words go in, with references and links: anyone may have written a card's title
-        or an error's text."""
+        or an error's text. `answer_lead` sends the one message with other words."""
         lead = self.lead()
         if not lead:
             return False
@@ -1157,11 +1159,11 @@ class Scheduler:
             return None, f"has another {' and '.join(changed)} now"
         return last, ""
 
-    def arrived(self, sending: dict, start: str) -> bool:
+    def arrived(self, sending: dict, start: str, among: int = TURNS) -> bool:
         """Whether the message in `sending` reached its thread, though t3rig stopped or got an error
         before it knew: a turn that wasn't there before begins with its `start`."""
         try:
-            detail = self.t3.show_thread(sending["thread"], TURNS)
+            detail = self.t3.show_thread(sending["thread"], among)
         except T3Error as exc:
             if GONE not in str(exc):
                 raise
@@ -1670,6 +1672,54 @@ class Scheduler:
         last, self.counted = self.counted, None if self.paused() else self.clock()
         spent = (self.counted - last).total_seconds() if last and self.counted else 0
         questions.spend(self.path, spent, self.clock(), self.lead() is not None)
+
+    def own_questions(self) -> None:
+        """The lead's own rounds: end those about a card that has ended, and send the lead the
+        answers of each one that has no open question any more."""
+        missed: set[str] = set()
+        for asked in questions.lead_rounds(self.path):
+            turn, rows = asked["turn"], asked["questions"]
+            if any(row["open"] for row in rows):
+                if not rows[0]["card"] or not self.is_over(rows[0]["card"], asked, missed):
+                    continue
+                questions.end_lead_round(self.path, turn, self.clock())
+                rows = questions.of_round(self.path, rows[0]["card"], questions.LEAD, turn)
+            if not any(row["answered"] for row in rows) or self.answer_lead(asked, rows):
+                questions.lead_has(self.path, turn)
+        self.unlisted = missed
+
+    def is_over(self, card_id: str, asked: dict[str, Any], missed: set[str]) -> bool:
+        """Whether the card of a round of the lead's was closed, is in Done, or was taken out of its
+        column. One that never was in a column hasn't started yet. Paging can skip a card, so a
+        missing one is looked at once more."""
+        card = self.cards.get(card_id)
+        if card is None:
+            missed.add(asked["turn"])
+            return card_id in self.closed or asked["turn"] in self.unlisted
+        if (card.state or card.conflict) and not asked["placed"]:
+            questions.note_placed(self.path, asked["turn"])
+        if card.conflict:
+            return False
+        return card.state == "done" or card.state is None and bool(asked["placed"])
+
+    def answer_lead(self, asked: dict[str, Any], rows: list[dict[str, Any]]) -> bool:
+        """Send the operator's answers to whoever leads now, once, however often t3rig is stopped
+        meanwhile. False if they have to wait, such as for a new lead."""
+        start, text = questions.for_lead(rows)
+        try:
+            if (sending := asked["sending"]) and self.arrived(sending, start, LEAD_TURNS):
+                return True
+            if not (lead := self.lead()):
+                return False
+            # No turn from before can start like this: see `questions.for_lead`.
+            questions.note_sending(self.path, asked["turn"], {"thread": lead, "before": []})
+            self.t3.send(lead, text)
+        except T3Error as error:  # The work goes on without the lead.
+            self.out(f"Couldn't send the lead the operator's answers: {error}")
+            return False
+        self.spoke = self.clock().isoformat()
+        self.save()
+        return True
 
     def still_asks(self, run: dict) -> bool:
         """Whether a conversation still waits at the round that was posted. T3 knows of an answer
@@ -2268,6 +2318,7 @@ class Scheduler:
                 attempt(self.advance, card, run)
         rounds = {(i, r["attempt"], r["asked"]) for i, r in self.runs.items() if r.get("asked")}
         questions.end_others(self.path, rounds, self.clock())
+        self.own_questions()
         self.release()
         if not errors:  # Before going live, which may wait for a new version's first poll.
             save_state(poll_file(self.path), {"at": self.clock().isoformat(), "pid": os.getpid()})

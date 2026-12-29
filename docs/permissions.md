@@ -57,6 +57,9 @@ they still arrive.
   commands could answer as you. Two things are certain: nothing sent with
   [t3rig's commands](tasks.md#lead-commands) ever counts as yours, only as the lead's, and an answer on the pages always
   belongs to the very question that was shown: if the lead changes anything in it meanwhile, the answer is refused.
+- **An answer to one of [the lead's own questions](tasks.md#lead-asks) can approve something,** such as a merge, also from
+  a paired device. So the point above weighs more there: an agent that posts an answer on the pages could say yes as you.
+  In this repository, publishing and what agents may do are asked only in T3.
 - `For: operator` in an agent's question is a hint, not a permission. The lead's command refuses to answer such a question
   without your words, but t3rig can't check that you said them. "Answered for you" shows them to you.
 - Anyone who can use the pages, paired devices too, can change the [settings on the page](tasks.md#settings), which t3rig

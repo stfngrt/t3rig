@@ -1,7 +1,7 @@
 {% from "_answer.html" import answer %}
 {% from "_round.html" import ask, current, earlier as rounds %}
 {% set ready = board.columns|selectattr("state", "equalto", "ready")|map(attribute="name")|first %}
-{% set results = {"done": "done", "changes": "sent the card back", "blocked": "stopped", "waiting": "waits for other cards", "withdrawn": "withdrawn", "current": ("waits for your answer" if card.need else "waits for an answer") if card and card.talking else "at work", "next": "comes next"} %}
+{% set results = {"done": "done", "changes": "sent the card back", "blocked": "stopped", "waiting": "waits for other cards", "withdrawn": "withdrawn", "current": ("waits for your answer" if card.need and (not card.round or card.round.mine or card.needs_input) else "waits for an answer") if card and card.talking else "at work", "next": "comes next"} %}
 <div data-unit="{{ ref }}">
 {% if not card %}
 <header class="top"><h1>{{ ref }} isn’t on the board any more</h1></header>
@@ -23,6 +23,7 @@
 {% if card.unreviewed %}<p><b>{{ card.unreviewed }}</b></p>{% endif %}
 {% if card.need and card.stop and card.stop.since %}<p class="fact">{{ card.stop.since|waited }}</p>{% endif %}
 {% if card.reason %}<div class="said">{{ card.reason|markdown(3) }}</div>{% endif %}
+{% if card.asks %}<section>{% for each in card.asks %}{{ current(each, "mine") }}{% endfor %}</section>{% endif %}
 {% if card.round %}
 <section id="round">
 {{ current(card, "mine") }}

@@ -35,6 +35,7 @@ Choices:
 - Flat
 - Round"""
 INSTALL = "uv run playwright install --only-shell chromium"
+expect.set_options(timeout=15_000)  # As long as for an action: a busy computer can be slow.
 
 
 @pytest.fixture(scope="module")  # Not for the session: other tests need an event loop of their own.
@@ -834,6 +835,7 @@ def test_a_role_and_a_workflow_with_it_are_made_ordered_and_undone(  # noqa: PLR
         drag(page, steps.first.locator(".handle"), steps.nth(2).locator(".handle"))
     expect(steps).to_contain_text(["ready-check", "implement", "polish"])
     expect(steps.nth(2)).to_contain_text("check, back to 2")
+    expect(page.locator(".wrong")).to_have_count(0)  # It's edited, so that may be right now.
     expect(page.get_by_label("The workflow")).to_contain_text(
         "ready-check → implement → polish* · 1 review round"
     )

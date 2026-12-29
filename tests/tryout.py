@@ -27,6 +27,7 @@ import time
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
+from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -518,7 +519,11 @@ class StandIns:
         return note
 
     def columns(self) -> list[str]:
-        return list(load_project(self.app / "tasks.yaml").tracker.states.values())
+        path = self.app / "tasks.yaml"
+        with suppress(TaskError):
+            return list(load_project(path).tracker.states.values())
+        time.sleep(0.5)  # While a merge goes live, git leaves the file empty for a moment.
+        return list(load_project(path).tracker.states.values())
 
     def of(self, key: str) -> list[dict[str, Any]]:
         """The threads of a card's steps, oldest first."""

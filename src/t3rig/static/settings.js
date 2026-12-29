@@ -197,6 +197,7 @@ document.addEventListener("input", (event) => {
   if (!form) return;
   redraw(form);
   if (form.dataset.sending) return;
+  if (event.target.closest(".setting, .look")?.querySelector(".wrong")) clearErrors(form);
   say(form, edited(form).length ? "Not saved yet" : "");
 });
 
@@ -377,6 +378,9 @@ document.addEventListener("pointerdown", (event) => {
   document.addEventListener("pointerup", end);
   document.addEventListener("pointercancel", end);
 });
+
+// Or the browser takes a step that's flicked into place for a scroll, and swallows the next tap.
+document.addEventListener("touchstart", (event) => event.target.closest(".steps .handle") && event.preventDefault(), { passive: false });
 
 forms().forEach(redraw);
 document.addEventListener("htmx:afterSwap", () => forms().filter((x) => x.matches("[data-tag]")).forEach(redraw));

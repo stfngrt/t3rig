@@ -239,8 +239,8 @@ def combine(
         same = sorted(edit(committed, kept).splitlines()) == sorted(own.splitlines())
     if not same:
         notes.append(
-            "Comments or the layout of tasks.yaml were changed by hand, and the merge's replaced "
-            f"them. The file from before is {saved.name}, beside t3rig's state."
+            "Comments or the layout of tasks.yaml differed from the last commit's, and the merge's "
+            f"replaced them. The file from before is {saved.name}, beside t3rig's state."
         )
     return result, notes
 
@@ -326,12 +326,15 @@ def restore(main: Path, state: Path, before: str) -> list[str]:
             reset(main, before)
             return []
         path, own, now = Path(record["path"]), None, head(main)
+        if (place := in_git(path, main)) is None:  # Then no merge changes it, so neither does this.
+            reset(main, before)
+            record_file(state).unlink()
+            return []
         if path.exists():
             write(replaced_file(state), path.read_bytes())
             with suppress(TaskError):
                 own = read(path)
-        place = in_git(path, main)
-        there = at_commit(place[0], before) if place else Path.exists
+        there = at_commit(place[0], before)
         old, separate, notes = as_before(record, own, there, replaced_file(state))
         beside = str(settings_file(state))
         here = {beside: text_of(settings_file(state))} | ({str(path): own} if own else {})
@@ -339,8 +342,11 @@ def restore(main: Path, state: Path, before: str) -> list[str]:
         pending = {now: here} | {before: {str(path): old, beside: separate}}
         keep(state, record | {"pending": pending})
         try:
-            if place:
-                run_git(place[0], "checkout", "--quiet", "HEAD", "--", place[1])
+            if separate is not None:
+                # Before the reset: after a stop, an older t3rig may start next, which reads this
+                # file and doesn't know `finish`. That takes it away if the reset fails.
+                write(settings_file(state), separate.encode())
+            run_git(place[0], "checkout", "--quiet", "HEAD", "--", place[1])
             reset(main, before)
         finally:
             finish(state)

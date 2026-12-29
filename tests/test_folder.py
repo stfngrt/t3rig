@@ -112,6 +112,22 @@ def test_after_the_same_values_are_merged_nothing_is_left_over(ready):
     assert to_lead(ready)[-1] == "t3rig: card #1 is now in Done. url"
 
 
+def test_a_comment_that_going_back_moved_isnt_blamed_on_a_person(ready):
+    text = TASKS.replace("max_parallel: 1\n", "max_parallel: 1\nwake_lead_minutes: 30  # Why.\n")
+    ready.tasks.write_text(text)
+    git(ready.main, "commit", "-qam", "wake")
+    git(ready.main, "push", "-q", "origin", "main")
+    ready.configured = replace(load_project(ready.tasks), go_live=ready.configured.go_live)
+    save(ready, wake_lead_minutes=None)
+    settings.go_back(ready, "wake_lead_minutes")
+    new = text.replace("Review it.", "Review it well.")
+    merged_with(ready, new)
+    is_live(ready)
+    assert ready.tasks.read_text() == new
+    said = to_lead(ready)[-1]
+    assert "by hand" not in said and "Comments or the layout" in said
+
+
 @pytest.mark.parametrize("which", ["workflow", "check"])
 def test_a_setting_whose_place_is_gone_is_left_out(ready, which):
     more = "  extra: {steps: [implement, review]}\n"
@@ -362,6 +378,19 @@ def test_going_back_fails_with_another_changed_file_and_loses_nothing(ready):
     assert ready.tasks.read_text() == text
 
 
+def test_going_back_leaves_a_tasks_yaml_elsewhere_alone(ready, tmp_path):
+    away = tmp_path / "away.yaml"
+    away.write_text(f"cwd: {ready.main}\n{TASKS}")
+    ready.configured = replace(load_project(away), go_live=ready.configured.go_live)
+    merged_with(ready, MERGES["changed"])
+    is_live(ready)
+    save(ready, max_parallel=3)
+    away.write_text(away.read_text().replace("Ask first.", "Ask me."))
+    text = away.read_text()
+    assert go_back(ready) == [] and away.read_text() == text
+    assert ready.tasks.read_text() == TASKS
+
+
 # A stop at any moment.
 
 
@@ -580,6 +609,35 @@ def test_this_versions_own_update_is_taken_back(older, monkeypatch, saves):
     assert json.loads(kept).get("max_parallel", 1) == want
     assert json.loads(kept)["workflows.plan.max_review_rounds"] == 1
     assert settings.current(load_project(older.tasks), older.path).parallel == want
+
+
+def test_a_stop_while_this_versions_own_update_is_taken_back(older, monkeypatch):
+    """The version before may start next. It reads only its own file, and finishes nothing."""
+    after, seen = os.environ["T3RIG_AFTER"], set()
+    for at in range(1, 30):
+        git(older.main, "reset", "-q", "--hard", after)
+        settings.settings_file(older.path).write_text(older.kept)
+        assert update.main(["start", "--service", "x"]) == 0
+        settings.move(load_project(older.tasks), older.path)
+        with monkeypatch.context() as patch:
+            crashing(patch, at)
+            try:
+                restore(older.main, older.path, older.before)
+                died = False
+            except Crash:
+                died = True
+        head = git(older.main, "rev-parse", "HEAD")
+        seen.add((died, head == older.before))
+        if head == after:  # Then it's this version that starts.
+            finish_all(older.tasks, older.path.parent)
+            assert "max_parallel: 2" in older.tasks.read_text(), at
+            assert not settings.settings_file(older.path).exists(), at
+        else:
+            assert git(older.main, "status", "--porcelain") == "", at
+            assert settings.settings_file(older.path).read_text() == older.kept, at
+        if not died:
+            break
+    assert seen == {(True, False), (True, True), (False, True)}
 
 
 def test_an_older_t3rig_with_another_file_isnt_updated_by_itself(older, monkeypatch, capsys):

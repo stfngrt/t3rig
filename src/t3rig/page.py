@@ -19,19 +19,19 @@ from fastapi.responses import HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from jinja2 import Environment, PackageLoader
 
-from t3rig import paper, settings
+from t3rig import merges, paper, settings
 from t3rig.boards import card_ref
 from t3rig.moves import moves
 from t3rig.pause import pause, read_pause, resume, when
 from t3rig.scheduler import Scheduler, now
-from t3rig.snapshot import held, needing, snapshot, summary
+from t3rig.snapshot import held, needing, snapshot, summary, urgent
 from t3rig.state import load_state, save_state
 from t3rig.threads import T3, T3Code, TaskError
 
 HOST = "127.0.0.1"  # No login, so only reachable from another machine with `--host`.
 ALLOWED_HOSTS = [HOST, "localhost"]
 KEEPALIVE_SECONDS = 15
-FRAGMENTS = ("pause", "summary", "board", "log", "badge", "needs", "writing")
+FRAGMENTS = ("pause", "summary", "board", "log", "badge", "needs", "merges", "writing")
 MARKS = {"done": "✓", "changes": "↩", "blocked": "!", "waiting": "…", "withdrawn": "×"}
 
 
@@ -61,6 +61,10 @@ class BoardServer:
         self.checked: str | None = None
         self.error = ""
         self.board = snapshot(scheduler)
+        scheduler.show = self.show
+        self.merging = scheduler.configured.merge_requests
+        self.listing: merges.Listing | None = None  # The merge requests, as last seen.
+        self.listing_error = ""
         self.lock = threading.RLock()  # Held while polling, and to change a card from the page.
         self.editable = True  # Whether the page may change the board.
         self.t3 = t3 or scheduler.t3  # For the paper, whose writing runs beside the polls.
@@ -101,10 +105,27 @@ class BoardServer:
             self.tried = moment.date()
             self.start_paper()
 
-    def refresh(self) -> None:
-        """Show the scheduler's cards as they are now, and poll soon. Safe from any thread."""
-        with self.lock:
+    def look_up(self) -> None:
+        """Ask the code host for the merge requests. Blocking: run it in a thread. It runs beside
+        the polls, so a host that fails or hangs holds up nothing else, and what it said last
+        stays."""
+        try:
+            self.listing, error = merges.look_up(self.scheduler), ""
+        except Exception as caught:
+            error = str(caught)
+        if error and error != self.listing_error:
+            self.log(f"Couldn't list the merge requests, will retry: {error}")
+        self.listing_error = error
+
+    def show(self) -> None:
+        """Show the scheduler's cards as they are now. Safe from any thread."""
+        with self.lock, suppress(TaskError):  # The next poll says what's wrong.
             self.board = snapshot(self.scheduler)
+        self.announce()
+
+    def refresh(self) -> None:
+        """`show`, and poll soon. Safe from any thread."""
+        self.show()
         self.poll_soon()
 
     def pause(self) -> None:
@@ -155,6 +176,13 @@ class BoardServer:
             with suppress(TimeoutError):
                 await asyncio.wait_for(self.wake.wait(), self.interval)
 
+    async def watch(self) -> None:
+        """Look the merge requests up as often as the board is polled."""
+        while True:
+            await asyncio.to_thread(self.look_up)
+            await self.notify()
+            await asyncio.sleep(self.interval)
+
     def schedule(self, at: str) -> None:
         """Write the paper every day at this time, such as "07:00", or never for ""."""
         if at:
@@ -184,7 +212,7 @@ class BoardServer:
         try:
             with self.lock:  # Not while a poll is moving cards.
                 desk = Scheduler(scheduler.configured, scheduler.board, self.t3, scheduler.path)
-                facts = paper.gather(desk, datetime.now().astimezone())
+                facts = paper.gather(desk, datetime.now().astimezone(), self.listing)
             paper.publish(scheduler.project, self.t3, scheduler.path, facts)
             self.written = now()
             self.log("Today's paper is written")
@@ -197,7 +225,10 @@ class BoardServer:
     def shown(self) -> tuple[dict[str, Any], dict[str, str] | None]:
         """The board as the pages show it, and the pause as it is right now."""
         paused = read_pause(self.scheduler.path)
-        return held(self.board) if paused else self.board, paused
+        board = held(self.board) if paused else self.board
+        if self.merging:
+            board = merges.view(self.scheduler, board, self.listing, bool(paused))
+        return board, paused
 
     def fragment(self, name: str) -> str:
         today = date.today().isoformat()
@@ -212,6 +243,8 @@ class BoardServer:
             working=working,
             summary=summary(board),
             needing=needing(board),
+            urgent=urgent(board),
+            listing_error=self.listing_error,
             events=list(self.events),
             checked=self.checked,
             error=self.error,
@@ -230,6 +263,7 @@ class BoardServer:
         return self.templates.get_template(f"{template or here}.html").render(
             fragments
             | {"here": here, "project": project, "name": project.rpartition("/")[2]}
+            | {"merging": self.merging}
             | {"editable": self.editable, "marks": MARKS, "every": self.every}
             | values
         )
@@ -307,13 +341,14 @@ def create_app(server: BoardServer, host: str = HOST) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         server.loop = asyncio.get_running_loop()
-        task = asyncio.create_task(server.run())
+        loops = [server.run(), *([server.watch()] if server.merging else [])]
+        tasks = [asyncio.create_task(loop) for loop in loops]
         try:
             yield
         finally:
-            task.cancel()
-            with suppress(asyncio.CancelledError):
-                await task
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
 
     # There's no login, so only this machine may change the board.
     server.editable = host in (*ALLOWED_HOSTS, "::1")
@@ -341,6 +376,12 @@ def create_app(server: BoardServer, host: str = HOST) -> FastAPI:
     @app.get("/needs", response_class=HTMLResponse)
     def needs_page() -> str:
         return server.page("needs")
+
+    if server.merging:
+
+        @app.get("/merge-requests", response_class=HTMLResponse)
+        def merge_requests_page() -> str:
+            return server.page("merges")
 
     @app.get("/archive", response_class=HTMLResponse)
     def archive(q: str = "") -> str:
@@ -404,6 +445,8 @@ def create_app(server: BoardServer, host: str = HOST) -> FastAPI:
     @app.get("/api/board")
     def board() -> dict[str, Any]:
         board, paused = server.shown()
+        if server.merging:
+            board["merge_requests"]["error"] = server.listing_error
         return board | {"checked": server.checked, "error": server.error, "paused": paused}
 
     @app.get("/api/stream")

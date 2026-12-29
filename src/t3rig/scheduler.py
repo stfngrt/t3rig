@@ -428,6 +428,7 @@ class Scheduler:
         self.woken: dict[str, Any] = state.get("woken", {"board": None, "times": 0})
         self.listed: set[str] = set()  # The cards of the last poll.
         self.clock: Callable[[], datetime] = lambda: datetime.now(UTC)
+        self.show: Callable[[], None] = lambda: None  # Has the pages show what's going live.
         self.stopping = threading.Event()  # Set once t3rig was told to stop, by the page server.
 
     def save(self) -> None:
@@ -1531,6 +1532,7 @@ class Scheduler:
                 self.save()
                 self.publish(card, run)
                 card = self.cards[card_id]
+            self.show()  # The poll isn't over until this is, which can take long.
             try:
                 if not self.bring_live(card, run):
                     return

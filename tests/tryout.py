@@ -164,6 +164,8 @@ class StandIns:
         query = urllib.parse.parse_qs(url.query)
         if url.path == "user":
             return {"id": 1}
+        if (program, url.path) == ("gh", "graphql"):
+            return {"data": {"repository": self.graphql(fields["query"])}}
         found = (self.glab if program == "glab" else self.gh)(method, url.path, query, fields)
         if isinstance(found, list) and "page" in query:
             size, page = int(query["per_page"][0]), int(query["page"][0])
@@ -229,6 +231,60 @@ class StandIns:
         if found := re.fullmatch(r"/compare/(.+)\.\.\.(\w+)", path):
             return {"behind_by": self.behind(found[2])}
         raise Refused(f"the stand-in for gh doesn't know {method} {path}")
+
+    def graphql(self, query: str) -> dict[str, Any]:
+        """The two queries that list the pull requests, with only the fields they ask for."""
+        if compared := re.findall(r'(\w+): compare\(headRef:"(\w+)"\)', query):
+            return {"defaultBranchRef": {k: {"behindBy": self.behind(s)} for k, s in compared}}
+        if "pullRequests(states:OPEN" not in query:
+            raise Refused(f"the stand-in for gh doesn't know the query {query}")
+        found = {"OPEN": [], "MERGED": []}
+        for key in self.pulls:
+            pull = self.pull(key)
+            state = "MERGED" if pull["merged_at"] else pull["state"].upper()
+            if state in found:
+                found[state].append(self.described(pull, state))
+        page = {"hasNextPage": False, "endCursor": None}
+        return {
+            "open": {"nodes": found["OPEN"], "pageInfo": page},
+            "merged": {"nodes": found["MERGED"]},
+        }
+
+    def described(self, pull: dict[str, Any], state: str) -> dict[str, Any]:
+        """A pull request as GraphQL gives it, where open comments block the merge."""
+        ended = self.checks.get(pull["head"]["sha"], "success")
+        running = ended == "running"
+        check = {"status": "IN_PROGRESS" if running else "COMPLETED"}
+        check["conclusion"] = None if running else ended.upper()
+        contexts = {"nodes": [check], "pageInfo": {"hasNextPage": False}}
+        threads = [{"isResolved": r["resolved"]} for r in self.lines(pull)]
+        merging = pull["mergeable_state"].upper()
+        if merging == "CLEAN" and (ended != "success" or not all(t["isResolved"] for t in threads)):
+            merging = "BLOCKED"
+        rule = {"parameters": {"requiredReviewThreadResolution": True}}
+        return {
+            "number": pull["number"],
+            "title": pull["title"],
+            "url": pull["html_url"],
+            "state": state,
+            "createdAt": pull["created_at"],
+            "mergedAt": pull["merged_at"],
+            "headRefName": pull["head"]["ref"],
+            "headRefOid": pull["head"]["sha"],
+            "isCrossRepository": False,
+            "mergeable": "MERGEABLE" if pull["mergeable"] else "CONFLICTING",
+            "mergeStateStatus": merging,
+            "isDraft": False,
+            "reviewDecision": None,
+            "baseRef": {"branchProtectionRule": None, "rules": {"nodes": [rule]}},
+            "reviewThreads": {"nodes": threads},
+            "commits": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": contexts}}}]},
+        }
+
+    def lines(self, pull: dict[str, Any]) -> list[dict[str, Any]]:
+        """The comments on a pull request's lines, each a thread of its own."""
+        number = str(pull["number"])
+        return [r for r in self.remarks if (r["pull"], r["on"]) == (number, "line")]
 
     def t3(self, args: list[str], stdin: str) -> Any:
         if args[:2] == ["thread", "show"]:
@@ -346,8 +402,8 @@ class StandIns:
         raise Refused(f"there's no pull request {number}")
 
     def head(self, key: str) -> str:
-        """The newest commit of a card's branch on the remote, however it got there."""
-        return git(self.remote, "rev-parse", f"refs/heads/issue-{key}")
+        """The newest commit of a pull request's branch on the remote, however it got there."""
+        return git(self.remote, "rev-parse", f"refs/heads/{self.pulls[key]['branch']}")
 
     def behind(self, sha: str) -> int:
         return int(git(self.remote, "rev-list", "--count", f"{sha}..main"))
@@ -368,7 +424,7 @@ class StandIns:
             state = "behind" if self.behind(sha) else state
             state = state if self.merged(sha) else "dirty"
         return pull | {
-            "head": {"ref": f"issue-{key}", "sha": sha, "repo": here},
+            "head": {"ref": pull["branch"], "sha": sha, "repo": here},
             "base": {"repo": here},
             "mergeable": state != "dirty",
             "mergeable_state": state,
@@ -410,6 +466,7 @@ class StandIns:
                 "html_url": f"{pull['html_url']}#{key}",
                 "created_at": datetime.now(UTC).isoformat(),
                 "state": "COMMENTED",
+                "resolved": False,
             }
         )
         return f"commented on {pull['html_url']}"
@@ -426,12 +483,31 @@ class StandIns:
         git(tree, "add", "-A")
         git(tree, "commit", "-q", "--allow-empty", "-m", f"Change {count}")
         git(tree, "push", "-q", "origin", f"HEAD:issue-{card}")
-        number = 500 + int(card)
-        url = f"https://github.invalid/{REPO}/pull/{number}"
-        self.pulls.setdefault(
-            card, {"number": number, "state": "open", "merged_at": None, "html_url": url}
-        )
+        url = self.open(card, f"issue-{card}", 500 + int(card), self.card(card)["title"])
         return f"pushed {self.head(card)[:7]} to {url}"
+
+    def open(self, key: str, branch: str, number: int, title: str) -> str:
+        url = f"https://github.invalid/{REPO}/pull/{number}"
+        new = {"number": number, "state": "open", "merged_at": None, "html_url": url}
+        new |= {"branch": branch, "title": title, "created_at": datetime.now(UTC).isoformat()}
+        self.pulls.setdefault(key, new)
+        return url
+
+    def pull_without_card(self, branch: str, title: str) -> str:
+        """What the lead does for a simple change. Its branch stands for the card elsewhere."""
+        if branch in self.pulls or branch.isdigit() or branch.startswith("issue-"):
+            raise Refused(f"{branch} can't be the branch of a new pull request without a card")
+        author = ("-c", "user.name=Try-out", "-c", "user.email=tryout@example.invalid")
+        commit = ("commit-tree", "main^{tree}", "-p", "main", "-m", title or branch)
+        git(self.remote, "update-ref", f"refs/heads/{branch}", git(self.remote, *author, *commit))
+        return f"opened {self.open(branch, branch, 900 + self.next(), title or branch)}"
+
+    def resolve(self, card: str) -> str:
+        if card not in self.pulls:
+            raise Refused(f"card {card} has no pull request yet")
+        for remark in self.lines(self.pulls[card]):
+            remark["resolved"] = True
+        return f"resolved the comments on {self.pulls[card]['html_url']}"
 
     def end(self, card: str, reply: str, line: str, status: str) -> str:
         thread = self.working(card)
@@ -458,8 +534,10 @@ class StandIns:
         checks = self.checks.get(sha, "success")
         if (state, checks) != ("clean", "success"):
             raise Refused(f"it can't be merged: it's {state}, and its checks: {checks}")
+        if not all(remark["resolved"] for remark in self.lines(pull)):
+            raise Refused("it can't be merged: it has open comments on its lines")
         author = ("-c", "user.name=Try-out", "-c", "user.email=tryout@example.invalid")
-        words = ("-p", "main", "-p", sha, "-m", f"Merge issue-{card}")
+        words = ("-p", "main", "-p", sha, "-m", f"Merge {pull['branch']}")
         commit = git(self.remote, *author, "commit-tree", self.merged(sha), *words)
         git(self.remote, "update-ref", "refs/heads/main", commit)
         self.pulls[card].update(state="closed", merged_at=datetime.now(UTC).isoformat(), sha=sha)
@@ -848,6 +926,9 @@ def parser() -> argparse.ArgumentParser:
     push = add("push", "As the builder: commit, push and open the pull request.", "card")
     push.add_argument("--file", help="the file to write (default: card-<card>.txt)")
     push.add_argument("--text", help="what to write in it (default: something new)")
+    pull = add("pull", "As the lead: open a pull request without a card.", "branch")
+    pull.add_argument("--title", default="", help="default: the branch")
+    add("resolve", "Resolve the comments on the lines of a card's pull request.", "card")
     end = add("end", "End the step at work on a card, or in a thread, with this reply.", "card")
     end.add_argument("reply")
     end.add_argument("--line", default="T3RIG DONE", help='the last line; "" for questions')
@@ -855,7 +936,7 @@ def parser() -> argparse.ArgumentParser:
     end.set_defaults(status="completed")
     checks = add("checks", "Set how the checks on a pull request's newest commit ended.", "card")
     checks.add_argument("result", choices=("success", "failure", "running"))
-    add("merge", "Merge a card's pull request.", "card")
+    add("merge", "Merge the pull request of a card, or of a branch without one.", "card")
     fail = add("fail", "Let the next calls fail.")
     fail.add_argument("what", choices=("glab", "gh", "git", "t3", "send", "launch"))
     fail.add_argument("times", type=int, nargs="?", default=1)
@@ -884,7 +965,12 @@ def carry_out(command: str, name: str, **args: Any) -> tuple[str, int]:
         return said or (folder / "command.log").read_text().strip(), code
     if command in ("halt", "wait"):
         return {"halt": halt, "wait": wait}[command](folder, **args), 0
-    does = {"checks": "end_checks", "fail": "fail_next", "hang": "hang_next"}
+    does = {
+        "pull": "pull_without_card",
+        "checks": "end_checks",
+        "fail": "fail_next",
+        "hang": "hang_next",
+    }
     return ask(folder, does.get(command, command), **args), 0
 
 

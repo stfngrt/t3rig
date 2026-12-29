@@ -7,7 +7,7 @@
   <h2>{{ column.name }} <span class="count">{{ column.cards|length }}</span></h2>
   <div class="cards">
     {% for card in column.cards %}
-    <article class="card{% if card.need %} needs-you{% endif %}" data-id="{{ card.id }}" data-ref="{{ card.ref }}"
+    <article class="card{% if card.need and not card.waits %} needs-you{% endif %}" data-id="{{ card.id }}" data-ref="{{ card.ref }}"
       {%- if movable %} draggable="true"{% endif %}
       {%- if card.started_here and column.state in ["running", "review"] %} data-working{% endif %}>
       <h3><a href="{{ card.url }}" draggable="false"><span class="ref">{{ card.ref }}</span> {{ card.title }}</a></h3>

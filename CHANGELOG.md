@@ -40,6 +40,10 @@ the version is 0.x, a minor version can change behaviour.
   waits for.
 - **Specs and plans go on while a merge waits:** a card that builds nothing to merge starts when fewer
   cards than `max_parallel` have an agent at work, past cards in Ready that wait for a place.
+- **A "Merge requests" page,** with `merge_requests`: every open one, also without a card, with the state
+  the code host gives it, what happens next and who does it, and whether the last merged ones are live. "Needs you" shows
+  the same states. Its number, and the paper, now leave out cards in Approve that only have to wait, such as
+  for running tests.
 - **A Settings page:** change how many cards are worked on at once, each step's model and effort, each
   workflow's review rounds and how often the lead is woken, without a pull request or a restart. The
   changes are kept on this computer and leave `tasks.yaml` as it is. The page shows what was changed, and

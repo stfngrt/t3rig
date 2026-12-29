@@ -66,6 +66,9 @@ In a script, use a function instead of the alias: `tryout() { uv run python test
   limit stopped, with a reset time that's soon: `end one 1 "You've hit your 5-hour limit · resets 3:20pm (Europe/Berlin)" --line ""
   --status failed`. t3rig goes on two minutes after that time.
 - **The operator:** `comment`, also `--on pull`, `line` or `review`, and `move` to a column.
+- **Pull requests:** `pull` opens one without a card, from a new branch, which then stands for the card in
+  `checks`, `merge` and `comment`. A comment `--on line` blocks the merge until `resolve`. The page "Merge
+  requests" shows all of this.
 - **What goes wrong outside t3rig:** `checks` sets how the pull request's checks ended, and `fail` lets the
   next calls to `glab`, `gh` or `t3` fail, or only sending to or launching a thread. `hang` lets the next
   calls to `glab`, `gh` or `t3` never answer, until t3rig gives up after a minute. With `git`, both are

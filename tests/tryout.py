@@ -154,9 +154,13 @@ class StandIns:
 
     def program(self, program: str, args: list[str], stdin: str) -> Any:
         self.fail(program)
-        if self.hanging.get(program):
-            self.hanging[program] -= 1
-            raise Hangs
+        moves = program == "glab" and any(
+            x.startswith(("add_labels", "remove_labels")) for x in args
+        )
+        for what in (program, *(["move"] if moves else [])):
+            if self.hanging.get(what):
+                self.hanging[what] -= 1
+                raise Hangs
         if program == "git":
             return None
         if program == "t3":
@@ -1035,7 +1039,7 @@ def parser() -> argparse.ArgumentParser:
     fail.add_argument("what", choices=("glab", "gh", "git", "t3", "send", "launch", "renewal"))
     fail.add_argument("times", type=int, nargs="?", default=1)
     hang = add("hang", "Let the next calls hang: they never answer.")
-    hang.add_argument("what", choices=("glab", "gh", "git", "t3"))
+    hang.add_argument("what", choices=("glab", "gh", "git", "t3", "move"))
     hang.add_argument("times", type=int, nargs="?", default=1)
     signed = add("sign-in", "Sign t3rig in to T3 anew, to set when that ends.")
     signed.add_argument("hours", type=float, help="from now; below 0, it has ended")

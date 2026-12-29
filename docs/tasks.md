@@ -37,6 +37,18 @@ edit issues, labels and boards.
 it; running threads continue, and the next `t3rig run` picks them up. Run it on one machine per
 project.
 
+(stopping)=
+**Stopping takes 80 seconds at most,** whatever browsers and other programs do, and usually less than one. That's
+within the 90 seconds after which systemd kills a service:
+
+- **A change you made on the pages,** such as moving a card, gets up to a minute to finish. New ones are refused.
+- **A poll** gets 5 seconds. The next start takes up what it didn't finish. After Ctrl-C it can take longer:
+  t3rig then waits until the program that the poll called has answered.
+- **Open requests** get 5 seconds at each address, such as from a phone that's gone. Then they're cut off, and the
+  log names them.
+
+After 10 seconds, the log says what t3rig still waits for.
+
 ## The board
 
 | State | Default label | Who moves a card here |

@@ -69,7 +69,11 @@ def moves(server: "BoardServer") -> APIRouter:
     ) -> Iterator[Card]:
         """The card as the tracker has it now, for one change. The page can be out of date.
         `failed` words what goes wrong."""
-        with server.lock:
+        with server.lock, server.changing(f"a change to {card_ref(card_id)}"):
+            if server.closing:  # The lock can come late, and a stop doesn't wait for this one.
+                raise HTTPException(
+                    503, "Nothing was changed: t3rig is being stopped. Try again once it runs"
+                )
             try:
                 scheduler.cards = {card.id: card for card in scheduler.board.cards()}
                 if card_id not in scheduler.cards:

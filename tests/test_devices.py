@@ -313,6 +313,7 @@ def served(rig, monkeypatch, host="127.0.0.2"):
     monkeypatch.setattr(page, "RETRY_SECONDS", 0.05)
     monkeypatch.setattr(page, "BoardServer", lambda *_: rig.server)
     started = []
+    rig.started = started
     real = page._Uvicorn
 
     def keep(*args):
@@ -475,26 +476,125 @@ def test_a_name_that_only_this_computer_reaches_counts_as_not_there(rig, monkeyp
     assert len([x for x in said if "will keep trying" in x]) == 1
 
 
-@pytest.mark.parametrize("paired", [False, True])
-def test_an_unfinished_request_doesnt_keep_t3rig_from_stopping(rig, monkeypatch, paired):
-    monkeypatch.setattr(guard, "BODY_SECONDS", 1)
-    monkeypatch.setattr(page, "STOP_SECONDS", 60 if not paired else 1)
+def stuck(server, ip, port, cookie, which):
+    """A connection with a request that never ends by itself: its body doesn't come, or its answers
+    aren't read."""
+    path = {"pair": "/api/pair", "body": "/api/settings"}.get(which)
+    connection = socket.create_connection((ip, port))
+    head = f"HTTP/1.1\r\nHost: {ip}:{port}\r\nX-T3rig: 1\r\n{cookie}"
+    if path:
+        connection.sendall(f"POST {path} {head}Content-Length: 50\r\n\r\n".encode())
+    else:
+        connection.sendall(f"GET /static/htmx.min.js {head}\r\n".encode() * 60)
+
+    def requests():
+        return {key for key, (what, _) in list(server.work.items()) if "/" in what}
+
+    def hangs():
+        before = requests()
+        time.sleep(0.5)
+        return before & requests()
+
+    until(hangs)
+    return connection
+
+
+@pytest.mark.parametrize(
+    ("ip", "which"),
+    [
+        ("127.0.0.1", "body"),
+        ("127.0.0.1", "unread"),
+        ("127.0.0.2", "body"),
+        ("127.0.0.2", "unread"),
+        ("127.0.0.2", "pair"),
+    ],
+)
+def test_a_stuck_request_doesnt_keep_t3rig_from_stopping(rig, monkeypatch, capfd, ip, which):
+    said = []
+    rig.server.print = said.append
     with served(rig, monkeypatch) as port:
         away = f"http://127.0.0.2:{port}"
         until(lambda: answers(away) == 401)
-        path, cookie = "/api/pair", ""
-        if paired:
+        cookie = ""
+        if ip == "127.0.0.2" and which != "pair":
             with httpx2.Client(base_url=away, headers=CHANGE) as client:
                 enter(client, new_code(rig.state))
                 ((name, token),) = client.cookies.items()
-            path, cookie = "/api/settings", f"Cookie: {name}={token}\r\n"
-        head = f"POST {path} HTTP/1.1\r\nHost: 127.0.0.2:{port}\r\nX-T3rig: 1\r\n{cookie}"
-        phone = socket.create_connection(("127.0.0.2", port))
-        phone.sendall(f"{head}Content-Length: 50\r\n\r\n".encode())
-        time.sleep(0.2)
+            cookie = f"Cookie: {name}={token}\r\n"
+        connection = stuck(rig.server, ip, port, cookie, which)
         began = time.monotonic()
-    assert time.monotonic() - began < 5  # `served` stops it, with the connection still open.
-    phone.close()
+    assert time.monotonic() - began < 8  # `served` stops it, with the connection still open.
+    connection.close()
+    path = {"pair": "POST /api/pair", "body": "POST /api/settings"}.get(which, "GET /static/")
+    assert len([x for x in said if x.startswith("Cut off") and path in x]) == 1, said
+    assert capfd.readouterr().err == ""  # No long Python error.
+
+
+def test_a_change_under_way_is_finished_and_none_starts_during_a_stop(rig, monkeypatch):
+    monkeypatch.setattr(page, "CUT_SECONDS", 1)
+    going, go_on, moved = threading.Event(), threading.Event(), []
+
+    def move(card, state):
+        going.set()
+        assert go_on.wait(10)
+        moved.append(state)
+
+    replies = []
+    with served(rig, monkeypatch) as port:
+        until(lambda: rig.server.checked and not rig.server.work)  # A poll moves cards too.
+        monkeypatch.setattr(rig.scheduler, "move", move)
+
+        def ask():
+            url = f"http://127.0.0.1:{port}/api/cards/1/move"
+            body = {"to": "done", "from": rig.scheduler.board.rows["1"].state}
+            replies.append(httpx2.post(url, json=body, headers=CHANGE, timeout=20))
+
+        first = threading.Thread(target=ask)
+        first.start()
+        assert going.wait(10)
+        second = threading.Thread(target=ask)  # Waits for the first one's lock.
+        second.start()
+        time.sleep(0.2)
+        rig.server.stop()
+        page_server = rig.started[0]
+        page_server.should_exit = True
+        time.sleep(1.5)  # Longer than a stuck request gets.
+        assert first.is_alive()
+        go_on.set()
+        first.join(10)
+        second.join(10)
+    assert sorted(reply.status_code for reply in replies) == [200, 503]
+    assert moved == ["done"]
+
+
+def test_a_second_signal_during_the_first_one_blocks_nothing(rig):
+    """Under `uv run`, t3rig can get SIGTERM twice. The second can come while the first one's
+    handler holds the event's lock."""
+
+    class Interrupted(threading.Event):
+        def set(self):
+            with self._cond:
+                rig.server.stop()
+            super().set()
+
+    rig.scheduler.stopping = Interrupted()
+    first = threading.Thread(target=rig.server.stop, daemon=True)
+    first.start()
+    first.join(5)
+    assert not first.is_alive() and rig.scheduler.stopping.is_set()
+
+
+def test_a_slow_stop_says_what_it_waits_for_and_ends(rig, monkeypatch):
+    monkeypatch.setattr(page, "SLOW_SECONDS", 0.2)
+    monkeypatch.setattr(page, "LAST_SECONDS", 0.6)
+    said, ended = [], []
+    rig.server.print = said.append
+    monkeypatch.setattr(page.os, "_exit", ended.append)
+    rig.server.stop()
+    with rig.server.at_work("a poll"):
+        page.see_to_stop(rig.server, threading.Event())
+    assert ended == [143]
+    assert [x for x in said if "a poll" in x] == said and len(said) == 2
 
 
 def test_a_name_for_every_address_is_never_served(monkeypatch):

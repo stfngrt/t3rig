@@ -2,15 +2,22 @@
 
 import asyncio
 import ipaddress
+import logging
 import os
 import socket
 import threading
 from collections import deque
-from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import AbstractContextManager, asynccontextmanager, nullcontext, suppress
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from contextlib import (
+    AbstractContextManager,
+    asynccontextmanager,
+    contextmanager,
+    nullcontext,
+    suppress,
+)
 from datetime import UTC, date, datetime, time
 from pathlib import Path
-from time import monotonic
+from time import monotonic, sleep
 from types import FrameType
 from typing import Annotated, Any
 from urllib.parse import urlencode
@@ -46,8 +53,14 @@ from t3rig.threads import T3, T3Code, TaskError
 
 KEEPALIVE_SECONDS = 15
 RETRY_SECONDS = 10  # Until the network address is tried again.
-STOP_SECONDS = 60  # How long a stop waits for requests at the network address, such as from a phone
-# that's gone. As long as one call of a tracker's program may take.
+# What a stop waits for, one after the other: work that's under way, open requests at the network
+# address, and those at the local one. Together that's less than the 90 seconds after which systemd
+# kills t3rig.
+CHANGE_SECONDS = 60  # For a change to a card. As long as one call of a tracker's program may take.
+POLL_SECONDS = 5  # For a poll, at the same time. What it doesn't finish, the next start takes up.
+CUT_SECONDS = 5  # For the requests at each address, such as from a phone that's gone.
+SLOW_SECONDS = 10  # After this long, the log says what a stop waits for.
+LAST_SECONDS = 80  # Then t3rig ends whatever still runs.
 STREAM_SECONDS = 24 * 60 * 60  # Then a paired device connects again, which renews its cookie.
 FRAGMENTS = (
     *("pause", "summary", "board", "log", "badge", "renew", "needs", "merges", "writing"),
@@ -146,6 +159,8 @@ class BoardServer:
         code = scheduler.configured.code_host
         self.templates.globals["host"] = CODE_HOSTS[code.kind].name if code else ""
         self.closing = False
+        # What's under way, each with how long a stop waits for it. See `at_work`.
+        self.work: dict[object, tuple[str, float]] = {}
         self.loop: asyncio.AbstractEventLoop | None = None
 
     def log(self, text: str) -> None:
@@ -153,9 +168,26 @@ class BoardServer:
         self.print(text)
         self.events.appendleft({"time": now(), "text": text})
 
+    @contextmanager
+    def at_work(self, what: str, seconds: float = 0) -> Iterator[None]:
+        """Something is under way that a stop waits for, for this long. Safe from any thread."""
+        key = object()
+        self.work[key] = what, seconds
+        try:
+            yield
+        finally:
+            del self.work[key]
+
+    def changing(self, what: str) -> AbstractContextManager[None]:
+        """`at_work` for what shouldn't be left halfway."""
+        return self.at_work(what, CHANGE_SECONDS)
+
+    def waiting(self) -> str:
+        return ", ".join(what for what, _ in list(self.work.values()))
+
     def step(self) -> None:
         """One poll, then a fresh copy of the board for the page. Blocking: run it in a thread."""
-        with self.lock:
+        with self.lock, self.at_work("a poll", POLL_SECONDS):
             try:
                 self.scheduler.tick()
                 self.error = ""
@@ -175,7 +207,8 @@ class BoardServer:
         the polls, so a host that fails or hangs holds up nothing else, and what it said last
         stays."""
         try:
-            self.listing, error = merges.look_up(self.scheduler), ""
+            with self.at_work("the list of merge requests"):
+                self.listing, error = merges.look_up(self.scheduler), ""
         except Exception as caught:
             error = str(caught)
         if error and error != self.listing_error:
@@ -199,7 +232,8 @@ class BoardServer:
     def fill(self) -> bool:
         """Get what the copies of finished cards are missing. Blocking: run it in a thread. Also
         while the polls fail: that can be for a reason that has nothing to do with these."""
-        return bool(self.beside(lambda: finished.fill(self.scheduler)))
+        with self.at_work("the copies of finished cards"):
+            return bool(self.beside(lambda: finished.fill(self.scheduler)))
 
     def show(self) -> None:
         """Show the scheduler's cards as they are now. Safe from any thread."""
@@ -226,7 +260,8 @@ class BoardServer:
         """Renew the T3 sign-in that a page showed, and poll with the new one. Doesn't wait for a
         poll that's running."""
         try:
-            found = renew(key)
+            with self.changing("renewing the T3 sign-in"):
+                found = renew(key)
         except T3Error as error:
             self.log(f"Couldn't renew the T3 sign-in: {error}")
             self.announce()
@@ -249,20 +284,19 @@ class BoardServer:
             self.version += 1
             self.changed.notify_all()
 
-    def close_streams(self) -> None:
-        """End every open event stream, so the server can stop. Safe from a signal handler."""
-        self.closing = True
-        self.announce()
-
     def stop(self) -> None:
-        """t3rig was told to stop: end the streams, and don't let a poll hold it up by going live.
-        Safe from a signal handler."""
+        """t3rig was told to stop: end the event streams, start nothing new, and don't let a poll
+        hold it up by going live. Safe from a signal handler, also from a second one that
+        interrupts the first: setting the event takes a lock, so only the first may do it."""
+        if self.closing:
+            return
+        self.closing = True
         self.scheduler.stopping.set()
-        self.close_streams()
+        self.announce()
 
     async def run(self) -> None:
         self.wake = asyncio.Event()
-        while True:
+        while not self.closing:
             self.wake.clear()
             try:
                 await asyncio.to_thread(self.step)
@@ -464,8 +498,9 @@ class BoardServer:
             return None
         board, said, error = self.scheduler.board, [], ""
         try:
-            for i, text in board.comments(card_id):
-                said.append({"url": board.comment_url(card, i), "text": text})
+            with self.at_work(f"the comments of {card.ref}"):
+                for i, text in board.comments(card_id):
+                    said.append({"url": board.comment_url(card, i), "text": text})
         except Exception as caught:  # Also an odd answer. The rest of the page is still right.
             said, error = [], str(caught) or repr(caught)
         asked = [i for i, comment in enumerate(said) if QUESTIONS in comment["text"]]
@@ -543,6 +578,7 @@ def create_app(server: BoardServer, host: str | None = None) -> FastAPI:
         cookie=cookie_name(server.scheduler.path),
         code_page=server.templates.get_template("pair.html").render(),
         host=host,
+        opened=server.at_work,
     )
     app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
 
@@ -759,7 +795,17 @@ def page_file(state: Path) -> Path:
     return state.with_suffix(".page.json")
 
 
-class _Beside(uvicorn.Server):
+class _Server(uvicorn.Server):
+    """Closes what a stop cut off. Otherwise a request that uvicorn cancelled would still try to
+    send its error to a browser that doesn't read, and Python would wait for that."""
+
+    async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
+        await super().shutdown(sockets)
+        for connection in list(self.server_state.connections):
+            connection.transport.abort()
+
+
+class _Beside(_Server):
     """Serves the same app at one more address. `_Uvicorn` has the app's start and end, and the
     signals."""
 
@@ -804,7 +850,7 @@ class _Network:
         except OSError as error:
             self.say(f"{address[0]}, port {self.port},", error)
             return False
-        config = _config(self.app, lifespan="off", timeout_graceful_shutdown=STOP_SECONDS)
+        config = _config(self.app, lifespan="off")
         beside = _Beside(config)
         self.serving[address] = beside, asyncio.create_task(beside.serve(sockets=[sock]))
         return True
@@ -841,24 +887,23 @@ class _Network:
 
 def _config(app: FastAPI, **more: Any) -> uvicorn.Config:
     # Nothing here is behind a proxy, so its headers count for nothing.
-    return uvicorn.Config(app, log_level="warning", proxy_headers=False, **more)
+    more |= {"proxy_headers": False, "timeout_graceful_shutdown": CUT_SECONDS}
+    return uvicorn.Config(app, log_level="warning", **more)
 
 
-class _Uvicorn(uvicorn.Server):
-    """Calls `on_exit` on Ctrl-C or SIGTERM, before the server waits for open pages and the poll.
-    `network` starts and stops with it."""
+class _Uvicorn(_Server):
+    """Stops `board` on Ctrl-C or SIGTERM, and then waits for what's under way. `network` starts and
+    stops with it. A second Ctrl-C ends the waiting."""
 
-    def __init__(
-        self, app: FastAPI, on_exit: Callable[[], None], network: _Network | None = None
-    ) -> None:
+    def __init__(self, app: FastAPI, board: BoardServer, network: _Network | None = None) -> None:
         super().__init__(_config(app))
-        self.on_exit, self.network = on_exit, network
+        self.board, self.network = board, network
 
     def handle_exit(self, sig: int, frame: FrameType | None) -> None:
-        self.on_exit()
+        self.board.stop()
         super().handle_exit(sig, frame)
-        if self.network:
-            self.network.stop(self.force_exit)
+        if self.network and self.force_exit:
+            self.network.stop(force=True)
 
     async def startup(self, sockets: list[socket.socket] | None = None) -> None:
         await super().startup(sockets)
@@ -866,9 +911,47 @@ class _Uvicorn(uvicorn.Server):
             self.network.start()
 
     async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
+        began = monotonic()
+        while not self.force_exit and any(
+            monotonic() - began < seconds for _, seconds in list(self.board.work.values())
+        ):
+            await asyncio.sleep(0.1)
         if self.network:
             await self.network.stopped()
         await super().shutdown(sockets)
+
+
+def cut_offs(board: BoardServer) -> Callable[[logging.LogRecord], bool]:
+    """A log filter for uvicorn: requests that a stop cuts off are one plain line in t3rig's log,
+    instead of a long Python error for each."""
+
+    def keep(record: logging.LogRecord) -> bool:
+        if "timeout graceful shutdown exceeded" in str(record.msg):
+            what = board.waiting() or "a browser that doesn't read its answer"
+            board.log(f"Cut off after {CUT_SECONDS} seconds, to stop: {what}")
+            return False
+        error = record.exc_info[1] if record.exc_info else None
+        return not (board.closing and isinstance(error, asyncio.CancelledError))
+
+    return keep
+
+
+def see_to_stop(board: BoardServer, over: threading.Event) -> None:
+    """Once t3rig was told to stop, say what a slow stop waits for, and end t3rig in any case.
+    Blocking: run it in a thread of its own, so nothing else can hold it up. `over` is set once the
+    pages are closed. Threads can still be at work then, which Python waits for after Ctrl-C."""
+    board.scheduler.stopping.wait()
+    began = monotonic()
+    for seconds in (SLOW_SECONDS, LAST_SECONDS):
+        while monotonic() - began < seconds:
+            if over.is_set() and not board.work:
+                return
+            sleep(0.05)
+        what = board.waiting() or "the pages to close"
+        if seconds == SLOW_SECONDS:
+            board.log(f"Still stopping after {seconds} seconds. It waits for: {what}")
+    board.log(f"Ended after {seconds} seconds, without waiting any longer for: {what}")
+    os._exit(143)  # As after SIGTERM.
 
 
 def serve(scheduler: Scheduler, interval: float, host: str, port: int) -> None:
@@ -885,4 +968,12 @@ def serve(scheduler: Scheduler, interval: float, host: str, port: int) -> None:
             network.tell(there=False)
         else:
             page_file(scheduler.path).unlink(missing_ok=True)
-        _Uvicorn(app, server.stop, network).run(sockets=[sock])
+        over, uvicorn_log = threading.Event(), logging.getLogger("uvicorn.error")
+        plain = cut_offs(server)
+        uvicorn_log.addFilter(plain)
+        threading.Thread(target=see_to_stop, args=(server, over), daemon=True).start()
+        try:
+            _Uvicorn(app, server, network).run(sockets=[sock])
+        finally:
+            over.set()
+            uvicorn_log.removeFilter(plain)

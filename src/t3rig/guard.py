@@ -4,6 +4,8 @@ before the whole app, so an address that's added later is guarded too."""
 import asyncio
 import json
 import re
+from collections.abc import Callable
+from contextlib import AbstractContextManager
 from pathlib import Path
 
 from starlette.datastructures import MutableHeaders
@@ -20,7 +22,7 @@ PAIR = "/api/pair"
 OPEN = ("/static/page.css", "/static/pair.js")  # All that the page for the code loads.
 READS = ("GET", "HEAD")
 MAX_BODY = 1000  # Bytes, for a code.
-BODY_SECONDS = 10  # For all of it. t3rig can't stop while a request is open.
+BODY_SECONDS = 10  # For all of it, as anyone on the network can send one.
 
 
 def cookie_name(state: Path) -> str:
@@ -30,11 +32,18 @@ def cookie_name(state: Path) -> str:
 
 class Guard:
     """`host` is the network address, as a browser writes it, and `code_page` what's shown there
-    without pairing."""
+    without pairing. `opened` notes a request, by its method and path, for as long as it's open."""
 
     def __init__(
-        self, app: ASGIApp, devices: Devices, cookie: str, code_page: str, host: str | None
+        self,
+        app: ASGIApp,
+        devices: Devices,
+        cookie: str,
+        code_page: str,
+        host: str | None,
+        opened: Callable[[str], AbstractContextManager[None]],
     ) -> None:
+        self.opened = opened
         self.app, self.devices, self.cookie, self.code_page = app, devices, cookie, code_page
         self.names = [f"[{host}]" if ":" in host else host] if host else []
 
@@ -44,16 +53,21 @@ class Guard:
         elif scope["type"] != "http":  # The pages have no web sockets.
             await send({"type": "websocket.close"})
         else:
-            # The socket's own address: a header can change the client's, but not this one.
-            local = (scope.get("server") or ("",))[0] in LOCAL
-            request = Request(scope, receive)
-            answer = self.refuse(request, local)
-            if answer is None and not local:
-                answer = await self.at_the_network_address(request, send)
-            elif answer is None:
-                await self.app(scope, receive, send)
-            if answer is not None:
-                await answer(scope, receive, send)
+            path = scope.get("raw_path", b"").decode("ascii", "replace")  # Escaped, so one line.
+            with self.opened(f"{scope['method']} {path[:100]}"):
+                await self.answer(scope, receive, send)
+
+    async def answer(self, scope: Scope, receive: Receive, send: Send) -> None:
+        # The socket's own address: a header can change the client's, but not this one.
+        local = (scope.get("server") or ("",))[0] in LOCAL
+        request = Request(scope, receive)
+        answer = self.refuse(request, local)
+        if answer is None and not local:
+            answer = await self.at_the_network_address(request, send)
+        elif answer is None:
+            await self.app(scope, receive, send)
+        if answer is not None:
+            await answer(scope, receive, send)
 
     def refuse(self, request: Request, local: bool) -> Response | None:
         """What another website's page could send, from a browser that may use t3rig."""

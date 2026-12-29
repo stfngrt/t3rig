@@ -139,6 +139,9 @@ the version is 0.x, a minor version can change behaviour.
   card used to go to Needs answer, and its finished steps ran again.
 - **A connection that hangs can't stop the board:** `git fetch` while going live is stopped after a minute,
   like t3rig's calls to `glab` and `gh`. The card then goes to Needs answer with that reason.
+- **t3rig always stops within 80 seconds,** also with a browser that stopped sending or reading at `127.0.0.1`.
+  Such a request used to keep it running until systemd killed it. The log names what was cut off, in one line,
+  and what a stop of over 10 seconds waits for.
 - **The lead hears why** a card is in Needs answer, in t3rig's own words.
 - On GitLab, cards are taken in board order, agents don't see internal notes, and replies can't run
   quick actions.

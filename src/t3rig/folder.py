@@ -130,7 +130,8 @@ def merge(
             else:
                 texts = [tasks_file.blob(place[0], x, place[1]) or own for x in (before, "HEAD")]
                 old = record | {"old": texts[0], "result": texts[1]}
-            earlier = as_before(old, own, at_commit(place[0], before))
+            unmoved = text_of(settings_file(state))
+            earlier = as_before(old, own, unmoved, at_commit(place[0], before))
             record |= {"old": earlier[0], "settings": earlier[1]}
             record["notes"] += earlier[2]
         if pending:
@@ -335,9 +336,9 @@ def restore(main: Path, state: Path, before: str) -> list[str]:
             with suppress(TaskError):
                 own = read(path)
         there = at_commit(place[0], before)
-        old, separate, notes = as_before(record, own, there, replaced_file(state))
-        beside = str(settings_file(state))
-        here = {beside: text_of(settings_file(state))} | ({str(path): own} if own else {})
+        beside, unmoved = str(settings_file(state)), text_of(settings_file(state))
+        old, separate, notes = as_before(record, own, unmoved, there, replaced_file(state))
+        here = {beside: unmoved} | ({str(path): own} if own else {})
         # In this order, as it can be the same commit.
         pending = {now: here} | {before: {str(path): old, beside: separate}}
         keep(state, record | {"pending": pending})
@@ -365,18 +366,19 @@ def run_git(folder: Path, *args: str) -> None:
 def as_before(
     record: dict[str, Any],
     own: str | None,
+    unmoved: str | None,
     there: Callable[[Path], bool],
     saved: Path | None = None,
 ) -> tuple[str, str | None, list[str]]:
     """The tasks.yaml from before the update and the older t3rig's file of settings, with what was
     saved on the page since, and what the lead should know. `own` is the file as it is now, or None
-    if it can't be read."""
+    if it can't be read. `unmoved` is the older t3rig's file, if it's still there."""
     old, separate, notes = record["old"], record["settings"], []
     if saved:
         where = f"The file from after the merge is {saved.name}, beside t3rig's state."
     try:
         after, now = data(record["result"] or ""), data(own or "")
-        since = dict(changed_since(record, after, values(now)))
+        since = dict(changed_since(record, after, values(now), unmoved))
         if saved and by_hand(after, now):
             notes.append(
                 f"Changes made by hand in tasks.yaml after the merge were taken out. {where}"
@@ -408,15 +410,20 @@ def as_before(
 
 
 def changed_since(
-    record: dict[str, Any], after: dict[str, Any], now: dict[str, Any]
+    record: dict[str, Any], after: dict[str, Any], now: dict[str, Any], unmoved: str | None
 ) -> Iterator[tuple[str, Any]]:
     """The settings that differ from what they were right after the update, when the older t3rig's
-    own file still counted or had just been moved."""
+    own file still counted or had just been moved. While it's still there, as after a new version
+    that failed as it started, its settings count and not the ones in tasks.yaml. The page saves
+    nothing before it's moved, so they're as they were."""
     then = values(after)
     with suppress(TaskError, ValueError):
         project = parse_project(record["result"], Path(record["path"]), lambda path: True)
         changes = json.loads(record["settings"] or "{}")
         then |= settings(with_changes(project, changes)[0])
+        if unmoved is not None:
+            names = counting(project)
+            now = {x: now[x] for x in now.keys() - {names.get(y, y) for y in changes}}
     for name, value in now.items():
         if name in then and value != then[name]:
             yield name, value

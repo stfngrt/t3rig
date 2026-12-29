@@ -117,8 +117,10 @@ def view(
         if url in gone:
             return card | {"need": "", "starts": "Merged: t3rig goes on with it at its next poll"}
         if card["merge_request_closed"]:
+            closed = "Its merge request was closed without merging: reopen it, or"
             return card | {
-                "need": "Its merge request was closed without merging: reopen it, or move the card"
+                "need": f"{closed} move the card",
+                "need_here": f"{closed} send it back with changes below",
             }
         return card | {"need": f"Unknown. t3rig can't tell what state {host} has it in"}
 

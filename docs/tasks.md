@@ -172,7 +172,7 @@ restart: a card is new, gone, or in another column or place in the order, a step
 waiting merge request has a new commit, another result from its checks, or can or can't be merged now.
 While an agent is at work, which may hang, the lead is woken without a change too, but the time doubles
 each time: with 30 minutes, after 30, then 60, then 120. A change sets it back. An agent that waits for a
-person in T3 isn't at work.
+person in T3, or for a [usage limit](#usage-limits) to reset, isn't at work.
 
 Running `t3rig lead` in another thread hands over. What a lead may do by itself is up to your
 instructions, not enforced by t3rig. This repository's are in
@@ -428,7 +428,8 @@ The last line of an agent's reply decides what happens. t3rig tells the agent wh
 | `T3RIG BLOCKED` | The card needs you |
 | `T3RIG WAIT #12 #13` | A `waits` task pauses, and continues in a new thread when those cards are in Done. Keep them open until then |
 
-Anything else, or a failed run, blocks the card, except for a task with `talks`.
+Anything else blocks the card, except for a task with `talks`. So does a failed run, except one that a
+[usage limit](#usage-limits) stopped.
 
 Once a step has ended, t3rig settles its thread, so it's in T3's Settled list. A message brings it back
 if the card [returns to that step](#same-thread). The same goes for a
@@ -456,8 +457,25 @@ the card to Needs answer, and tells the lead. Answer either way:
 
 This repeats until the agent ends with a line from the table. A conversation waiting for an answer
 before the build doesn't count towards `max_parallel`, and an answered one carries on at once. The
-history gets one entry when the step ends. A failed or empty turn still blocks the card, and so does
-`T3RIG BLOCKED`. Closing the card or moving it to another column stops it.
+history gets one entry when the step ends. An empty turn still blocks the card, and so do
+`T3RIG BLOCKED` and a failed turn, unless a [usage limit](#usage-limits) stopped it. Closing the card or moving it to another column stops it.
+
+(usage-limits)=
+### When Claude's usage limit is reached
+
+If Claude's usage limit stops an agent, its card stays in its column and keeps its {term}`place`. At the
+first poll two minutes after the limit has reset, t3rig tells the agent in the same thread to go on where
+it stopped, so no step is repeated. The board page says when, such as "Goes on at 01:22, after the usage
+limit". Nothing is posted on the card, and the lead gets no message.
+
+- **t3rig reads the time from Claude's message,** such as "You've hit your 5-hour limit · resets 1:20am
+  (Europe/Berlin)". If it can't, it tries again 30 minutes after the agent stopped. If the limit is
+  reached again, it waits again, also across a restart.
+- **A monthly limit without a time** puts the card in Needs answer, since only a person can raise it. So
+  does any other failed run, also at one of Codex's limits.
+- **To end the wait yourself,** write in the thread in T3: the agent goes on, and t3rig sends nothing.
+  Moving the card to another column or closing it stops the work, as for an agent at work.
+- **Each card waits for itself.** With more than one place, t3rig still starts others.
 
 (long-texts)=
 ### When a card's text is too long
@@ -526,7 +544,7 @@ are still at work. t3rig keeps polling:
 |---|---|
 | An agent that's working | Finishes its step. Its reply is posted and the card moves on, but the next step waits |
 | Cards in Ready | Stay there. That goes for new cards, answers and a no at a merge request |
-| A card that waited for other cards or for a {term}`place` | Waits |
+| A card that waited for other cards, for a {term}`place` or for a [usage limit](#usage-limits) | Waits |
 | An answer typed in the agent's T3 thread | The agent works on it, because t3rig can't prevent that. If the card is in Ready too, the reply waits |
 | A merge request that can't be merged | Stays in Approve. It goes back to its builder after resume, if that's still needed |
 | A merge | Goes live as always, also for a card in Ready after a no. A failed go-live moved to Ready is tried again |

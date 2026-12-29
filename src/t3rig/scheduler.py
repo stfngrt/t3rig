@@ -26,6 +26,7 @@ from t3rig.boards import (
     by_person,
     card_ref,
 )
+from t3rig.limits import goes_on_at
 from t3rig.pause import read_pause
 from t3rig.project import APPROVE, LabelError, Project, Template, Workflow
 from t3rig.state import History, load_state, save_state
@@ -66,6 +67,10 @@ SHORTENED = (  # Before a card's comments, if any were.
     "The card's comments are too long for one message, so t3rig shortened or left out older ones. "
     "Each of those has its link. If you need the rest of one, read only that comment: others on "
     "the card can be from people without access."
+)
+LIMIT_OVER = (  # To an agent that Claude's usage limit stopped, in its own thread.
+    "The usage limit that stopped you should have reset. Go on where you stopped, and end as you "
+    "were told before."
 )
 STOP_SECONDS = 1  # A stop signal can reach a go-live command this long before it reaches t3rig.
 TURNS = 20  # How many of a thread's messages are read to tell its earlier turns.
@@ -460,13 +465,14 @@ class Scheduler:
         return read_pause(self.path) is not None
 
     def working(self) -> list[str]:
-        """The cards whose agent is at work, by id. Not a conversation that waits for an answer.
-        Safe from any thread, also during a poll."""
+        """The cards whose agent is at work, by id. Not a conversation that waits for an answer,
+        or one that a usage limit stopped. Safe from any thread, also during a poll."""
         return [
             i
             for i, run in list(self.runs.items())
             if "thread" in run
             and "target" not in run
+            and "limit" not in run
             and (run["state"] != "blocked" or i in self.busy)
         ]
 
@@ -1110,6 +1116,12 @@ class Scheduler:
             self.busy.add(card.id)
         else:
             self.busy.discard(card.id)
+        message = (detail.get("messages") or [{}])[-1]
+        turn = message.get("runId") or thread.get("latestRunId")
+        latest = [turn, thread.get("latestRunId")]
+        if "limit" in run and (is_busy(thread) or set(latest) - {None, *run["before"]}):
+            del run["limit"]  # Someone went on in T3, or our message arrived after all.
+            self.save()
         if thread.get("pendingRequestCount"):
             if card.id not in self.asking:
                 self.out(f"{card.ref} needs input in {run['thread']}")
@@ -1119,8 +1131,6 @@ class Scheduler:
         if card.id in self.asking:
             self.asking.discard(card.id)
             self.save()
-        message = (detail.get("messages") or [{}])[-1]
-        turn = message.get("runId") or thread.get("latestRunId")
         if run["state"] == "blocked":  # A conversation waits for the operator.
             if is_busy(thread) or turn != run.get("asked"):
                 self.answered(card, run)
@@ -1136,11 +1146,33 @@ class Scheduler:
             return
         if "asked" in run and turn == run["asked"]:
             return  # Still the round that was posted.
+        if "limit" in run:
+            self.after_limit(run)
+            return
         if turn in run.get("before", []):
-            return  # Written without the comments that were sent since.
+            return  # Written without what was sent since: comments, or that a limit is over.
         text = (message.get("text") or "").strip() if message.get("role") == "assistant" else ""
         outcome = text.splitlines()[-1] if text and thread.get("status") == "completed" else ""
+        claude = self.project.tasks[flow.steps[run["step"]]].provider == "claude-code"
+        if claude and turn and thread.get("status") == "failed":
+            ended = thread.get("updatedAt")  # t3rig may have been off since.
+            if at := goes_on_at(text, datetime.fromisoformat(ended) if ended else self.clock()):
+                run.update(limit=at.isoformat(), before=[t for t in dict.fromkeys(latest) if t])
+                self.save()
+                self.out(f"{card.ref} waits for a usage limit until {run['limit']}")
+                if run["state"] == "blocked":  # A conversation that was answered in T3.
+                    self.carry_on(card, run, flow)
+                return
         self.settle(card, run, flow, text, outcome, thread.get("status"), turn)
+
+    def after_limit(self, run: dict) -> None:
+        """Tell an agent that a usage limit stopped to go on, once it's time. If sending fails, the
+        next poll sees whether the message arrived: then the thread has a newer turn."""
+        if self.paused() or self.clock() < datetime.fromisoformat(run["limit"]):
+            return
+        self.t3.send(run["thread"], LIMIT_OVER)
+        del run["limit"]  # The turns in `before` no longer count.
+        self.save()
 
     def answered(self, card: Card, run: dict) -> None:
         """Someone answered the conversation in T3, where the lead doesn't see it. Told once per

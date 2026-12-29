@@ -207,6 +207,39 @@ body:has(.paused) .pause { display: none; }
 .way .current { font-weight: 600; }
 .comments > li + li { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line); }
 .comments .fact { margin-top: 6px; }
+
+/* "Done" and the merge requests that have ended: a compact row for each, by day. */
+.list-page { max-width: 1060px; }
+.list-page .part { max-width: none; }
+.filter { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.filter .find { flex: 1 1 260px; }
+@media (hover: none) { .find kbd { display: none; } }
+.filter select { min-height: 38px; max-width: 100%; padding: 5px 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 4px; }
+.day { margin-top: 22px; padding-bottom: 5px; border-bottom: 1px solid var(--line); font-size: .875rem; font-weight: 600; color: var(--muted); }
+.rows li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 20px; align-items: baseline; padding: 8px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.rows .title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-weight: 600; line-height: 1.35; text-decoration: none; }
+.rows .title small { white-space: nowrap; }
+.rows .title:hover { text-decoration: underline; }
+.rows .ref, .rows .title small, .needs h2 small { color: var(--muted); font-size: .875rem; font-weight: 400; }
+.rows .fact { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-end; gap: 0 14px; }
+.rows .failed .fact span:first-child { color: var(--alarm); }
+.rows .place { grid-column: 1 / -1; font-size: .875rem; }
+mark { padding: 0 1px; background: var(--amber); color: var(--bg); border-radius: 2px; }
+.more-rows { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-top: 16px; }
+.button { padding: 7px 14px; background: var(--raised); border: 1px solid var(--line); border-radius: 4px; text-decoration: none; }
+.button:hover { border-color: var(--muted); }
+.list-page .none { margin-top: 20px; }
+
+/* A finished card's page. */
+.outcome { margin-bottom: 4px; font-size: 1.125rem; }
+.outcome time { color: var(--muted); font-size: 1rem; }
+.long summary { list-style: none; }
+.long summary::-webkit-details-marker { display: none; }
+.long summary b { font-size: .875rem; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
+.long[open] :is(.excerpt, .open), .long:not([open]) .fold { display: none; }
+.long .said { margin-top: 10px; }
+.way details > :is(.said, p) { margin: 8px 0 8px 16px; }
+.copied { margin-top: 32px; }
 .month { max-width: 860px; margin-top: 28px; }
 .month h2 { font-size: 1rem; padding-bottom: 6px; border-bottom: 1px solid var(--strong); }
 .month article { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--line); }
@@ -256,5 +289,9 @@ body:has(.paused) .pause { display: none; }
   .more, .more:not(:has(> :nth-child(3))) { grid-template-columns: minmax(0, 1fr); }
   .more article + article { padding: 0; margin: 0; border: 0; }
   .month article { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .rows li { grid-template-columns: minmax(0, 1fr); }
+  .rows .fact { justify-content: flex-start; }
+  .rows .fact a, .links a { padding: 3px 0; }
+  .filter select { flex: 1 1 130px; min-width: 0; }
   .setting input { font-size: 1rem; } /* Phones zoom in on a smaller one, and the page then scrolls sideways. */
 }

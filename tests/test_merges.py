@@ -26,6 +26,7 @@ GITLAB = {
     "state": "opened",
     "createdAt": "2026-12-01T10:00:00Z",
     "mergedAt": None,
+    "closedAt": None,
     "diffHeadSha": "abc",
     "conflicts": False,
     "detailedMergeStatus": "MERGEABLE",
@@ -42,6 +43,7 @@ GITHUB = {
     "state": "OPEN",
     "createdAt": "2026-12-01T10:00:00Z",
     "mergedAt": None,
+    "closedAt": None,
     "headRefName": "issue-1",
     "headRefOid": "abc",
     "isCrossRepository": False,
@@ -75,8 +77,9 @@ BLOCKED = {"mergeStateStatus": "BLOCKED"}
 class Host:
     """Answers `glab` and `gh` with these rows, and counts the requests."""
 
-    def __init__(self, monkeypatch, kind, *opened, merged=(), missing=0, size=50):
-        self.opened, self.merged, self.missing, self.size = list(opened), merged, missing, size
+    def __init__(self, monkeypatch, kind, *opened, merged=(), closed=(), missing=0, size=50):
+        self.opened, self.missing, self.size = list(opened), missing, size
+        self.merged, self.closed = merged, closed
         self.kind, self.calls = kind, []
         self.config = BoardConfig(kind, "owner/code", {})
         self.adapter = CODE_HOSTS[kind].connect(self.config)
@@ -97,6 +100,7 @@ class Host:
         page = {"hasNextPage": end < len(self.opened), "endCursor": str(end)}
         found = {"open": {"nodes": self.opened[start:end], "pageInfo": page}}
         found["merged"] = {"nodes": list(self.merged)}
+        found["closed"] = {"nodes": list(self.closed)}
         return {"data": {"project" if self.kind == "gitlab" else "repository": found}}
 
 
@@ -243,13 +247,18 @@ def test_the_number_of_requests_doesnt_grow_with_the_merge_requests(monkeypatch,
 
 
 @pytest.mark.parametrize("kind", ["gitlab", "github"])
-def test_the_ten_merged_last_are_listed(monkeypatch, kind):
+def test_the_ten_merged_and_the_ten_closed_last_are_listed(monkeypatch, kind):
     row = {"gitlab": GITLAB, "github": GITHUB}[kind]
     done = {"state": {"gitlab": "merged", "github": "MERGED"}[kind]}
     rows = [row | done | {"mergedAt": f"2026-12-{day:02}T10:00:00Z"} for day in range(1, 13)]
     found = Host(monkeypatch, kind, merged=rows).adapter.merge_requests()
     assert [r.merged[8:10] for r in found] == [f"{day:02}" for day in range(12, 2, -1)]
     assert {r.state for r in found} == {"merged"}
+    state = {"gitlab": "closed", "github": "CLOSED"}[kind]
+    rows = [row | {"state": state, "closedAt": r["mergedAt"]} for r in rows]
+    found = Host(monkeypatch, kind, closed=rows).adapter.merge_requests()
+    assert [r.closed[8:10] for r in found] == [f"{day:02}" for day in range(12, 2, -1)]
+    assert {r.state for r in found} == {"closed"}
 
 
 @pytest.mark.parametrize("kind", ["gitlab", "github"])
@@ -429,10 +438,11 @@ def test_a_merged_one_is_going_live_and_then_running_also_after_a_restart(lives)
     says(lives, request("1", "issue-1"), done("7", "tidy"), done("8", "issue-8"))
     server, seen = BoardServer(lives, 30), []
     server.look_up()
-    server.announce = lambda: seen.append(server.fragment("merges"))
+    server.announce = lambda: seen.append(server.page("merges", found=server.ended_requests()))
     merge(lives)
     lives.tick()
     assert "Going live." in seen[0] and "Ready for you" not in seen[0]  # During the poll.
+    assert ">Running<" in server.page("merges", found=server.ended_requests())
     says(lives, done("1", "issue-1", 5), done("7", "tidy", 4), done("8", "issue-8", 3))
     for each in (lives, replace_scheduler(lives)):
         found = shown(each)

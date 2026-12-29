@@ -26,6 +26,10 @@ the version is 0.x, a minor version can change behaviour.
 - **A page for each card,** with its description, steps and comments, where you can answer it: send an answer,
   accept all recommended answers, approve a spec, or send a merge request back with changes. "Needs you" shows
   the questions with the same box. An answer to an outdated question is refused, and nothing is posted twice.
+- **Finished cards stay on the pages:** the new page "Done" lists them with a search and filters, and each card
+  keeps its page, with how it ended, its steps and comments. The paper's links lead there. t3rig keeps the
+  copies in its database, also of merge requests, and fills in the older ones once. The version before still
+  works with that database.
 - **"Needs you" starts with what holds up other cards,** then the longest wait, and says how long each card has
   waited. A card whose merge request is missing or incomplete no longer shows up as a spec to approve.
 - **Renew the T3 sign-in from the page:** from three days before it ends, "Needs you" starts with it and has a
@@ -58,7 +62,7 @@ the version is 0.x, a minor version can change behaviour.
 - **Specs and plans go on while a merge waits:** a card that builds nothing to merge starts when fewer
   cards than `max_parallel` have an agent at work, past cards in Ready that wait for a place.
 - **A "Merge requests" page,** with `merge_requests`: every open one, also without a card, with the state
-  the code host gives it, what happens next and who does it, and whether the last merged ones are live. "Needs you" shows
+  the code host gives it, what happens next and who does it, and all that were merged or closed, with whether they're live. "Needs you" shows
   the same states. Its number, and the paper, now leave out cards in Approve that only have to wait, such as
   for running tests.
 - **A Settings page:** change how many cards are worked on at once, each step's model and effort, each

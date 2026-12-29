@@ -38,7 +38,7 @@ uv run playwright install --only-shell chromium   # Into ~/.cache/ms-playwright.
 uv run pytest -m browser
 ```
 
-Without the browser they're skipped, and the result says so: "9 skipped" isn't a pass. On GitHub, `test` installs it,
+Without the browser they're skipped, and the result says so: "12 skipped" isn't a pass. On GitHub, `test` installs it,
 and fails without it. If the browser itself doesn't start, it may miss system libraries:
 `uv run playwright install-deps chromium` installs them, with `sudo`.
 
@@ -84,6 +84,8 @@ In a script, use a function instead of the alias: `tryout() { uv run python test
   --status failed`. t3rig goes on two minutes after that time.
 - **The operator:** `comment`, also `--on pull`, `line` or `review`, `move` to a column, and `label`, which
   can also put a card in two columns.
+- **Someone closes a card:** `close one 1`, with `--pull` to close its pull request without merging instead.
+  `reopen one 1` opens the card again.
 - **Pull requests:** `pull` opens one without a card, from a new branch, which then stands for the card in
   `checks`, `merge` and `comment`. A comment `--on line` blocks the merge until `resolve`. The page "Merge
   requests" shows all of this.

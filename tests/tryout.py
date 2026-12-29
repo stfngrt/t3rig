@@ -193,6 +193,8 @@ class StandIns:
             return [{"id": 1, "access_level": 50}]
         if (method, path) == ("GET", "/events"):
             return [{"id": n["id"], "author_id": 1, "note": n} for n in reversed(self.notes)]
+        if card and not found[2] and method == "GET":
+            return card
         if card and found[2] and method == "GET":
             return [note for note in self.notes if note["noteable_iid"] == card["iid"]]
         if card and found[2] and method == "POST":
@@ -243,16 +245,16 @@ class StandIns:
             return {"defaultBranchRef": {k: {"behindBy": self.behind(s)} for k, s in compared}}
         if "pullRequests(states:OPEN" not in query:
             raise Refused(f"the stand-in for gh doesn't know the query {query}")
-        found = {"OPEN": [], "MERGED": []}
+        found = {"OPEN": [], "MERGED": [], "CLOSED": []}
         for key in self.pulls:
             pull = self.pull(key)
             state = "MERGED" if pull["merged_at"] else pull["state"].upper()
-            if state in found:
-                found[state].append(self.described(pull, state))
+            found[state].append(self.described(pull, state))
         page = {"hasNextPage": False, "endCursor": None}
         return {
             "open": {"nodes": found["OPEN"], "pageInfo": page},
             "merged": {"nodes": found["MERGED"]},
+            "closed": {"nodes": found["CLOSED"]},
         }
 
     def described(self, pull: dict[str, Any], state: str) -> dict[str, Any]:
@@ -274,6 +276,7 @@ class StandIns:
             "state": state,
             "createdAt": pull["created_at"],
             "mergedAt": pull["merged_at"],
+            "closedAt": pull["closed_at"],
             "headRefName": pull["head"]["ref"],
             "headRefOid": pull["head"]["sha"],
             "isCrossRepository": False,
@@ -536,7 +539,8 @@ class StandIns:
 
     def open(self, key: str, branch: str, number: int, title: str) -> str:
         url = f"https://github.invalid/{REPO}/pull/{number}"
-        new = {"number": number, "state": "open", "merged_at": None, "html_url": url}
+        new = {"number": number, "state": "open", "html_url": url}
+        new |= {"merged_at": None, "closed_at": None}
         new |= {"branch": branch, "title": title, "created_at": datetime.now(UTC).isoformat()}
         self.pulls.setdefault(key, new)
         return url
@@ -588,8 +592,24 @@ class StandIns:
         words = ("-p", "main", "-p", sha, "-m", f"Merge {pull['branch']}")
         commit = git(self.remote, *author, "commit-tree", self.merged(sha), *words)
         git(self.remote, "update-ref", "refs/heads/main", commit)
-        self.pulls[card].update(state="closed", merged_at=datetime.now(UTC).isoformat(), sha=sha)
+        at = datetime.now(UTC).isoformat()
+        self.pulls[card].update(state="closed", merged_at=at, closed_at=at, sha=sha)
         return f"merged {pull['html_url']}"
+
+    def close(self, card: str, pull: bool) -> str:
+        """As a person does it: the card, or its pull request without merging."""
+        if not pull:
+            self.card(card)["state"] = "closed"
+            return self.where(card)
+        if card not in self.pulls or self.pulls[card]["state"] != "open":
+            raise Refused(f"card {card} has no open pull request")
+        at = datetime.now(UTC).isoformat()
+        self.pulls[card].update(state="closed", closed_at=at, sha=self.head(card))
+        return f"closed {self.pulls[card]['html_url']} without merging"
+
+    def reopen(self, card: str) -> str:
+        self.card(card)["state"] = "opened"
+        return self.where(card)
 
     def fail_next(self, what: str, times: int) -> str:
         self.failing[what] = times
@@ -1008,6 +1028,9 @@ def parser() -> argparse.ArgumentParser:
     checks = add("checks", "Set how the checks on a pull request's newest commit ended.", "card")
     checks.add_argument("result", choices=("success", "failure", "running"))
     add("merge", "Merge the pull request of a card, or of a branch without one.", "card")
+    close = add("close", "Close a card, as a person would.", "card")
+    close.add_argument("--pull", action="store_true", help="its pull request instead")
+    add("reopen", "Open a closed card again, in the column it was in.", "card")
     fail = add("fail", "Let the next calls fail.")
     fail.add_argument("what", choices=("glab", "gh", "git", "t3", "send", "launch", "renewal"))
     fail.add_argument("times", type=int, nargs="?", default=1)

@@ -1,0 +1,1 @@
+{% if found.every %}{%- if found.q or found.workflow or found.how %}{{ found.count }} of {{ found.every }}{% else %}{{ found.every }}{% endif %} finished {{ "card" if found.every == 1 else "cards" -}}{% endif %}

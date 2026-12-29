@@ -1,5 +1,5 @@
-"""What t3rig keeps on this machine: running work in a JSON file, finished steps and papers in a
-database, and a lock."""
+"""What t3rig keeps on this machine: running work in a JSON file, finished steps, papers, cards and
+merge requests in a database, and a lock."""
 
 import fcntl
 import json
@@ -50,6 +50,24 @@ SCHEMA = (
     (id INTEGER PRIMARY KEY, hash TEXT, ends REAL, wrong INTEGER)""",
     """CREATE TABLE IF NOT EXISTS devices
     (id INTEGER PRIMARY KEY AUTOINCREMENT, hash TEXT, name TEXT, paired REAL, used REAL)""",
+    # See finished.py. An older t3rig may run with this file again, so tables are only ever added.
+    # The open cards as the last poll saw them.
+    """CREATE TABLE IF NOT EXISTS open_cards
+    (card TEXT PRIMARY KEY, state TEXT, title TEXT, url TEXT, body TEXT, labels TEXT,
+    missed INTEGER NOT NULL)""",
+    # `body` and `comments` are NULL until they're known. `again` is when to ask for what's missing,
+    # or NULL if there's nothing left to ask for, and `problem` is why it's missing.
+    """CREATE TABLE IF NOT EXISTS finished_cards (card TEXT PRIMARY KEY, title TEXT, url TEXT,
+    body TEXT, labels TEXT, comments TEXT, workflow TEXT, how TEXT, ended TEXT, request TEXT,
+    filled INTEGER, copied TEXT, again TEXT, tries INTEGER, problem TEXT, changed REAL)""",
+    "CREATE INDEX IF NOT EXISTS finished_by_end ON finished_cards (ended)",
+    # `live`: its card went live with it. `wanted`: how it ended isn't known yet.
+    """CREATE TABLE IF NOT EXISTS merge_requests (url TEXT PRIMARY KEY, iid TEXT, title TEXT,
+    card TEXT, branch TEXT, state TEXT, opened TEXT, ended TEXT, live INTEGER, wanted INTEGER,
+    changed REAL)""",
+    "CREATE INDEX IF NOT EXISTS merge_requests_by_card ON merge_requests (card)",
+    # How far the merge requests from before were read, by code host.
+    "CREATE TABLE IF NOT EXISTS filling (host TEXT PRIMARY KEY, progress TEXT)",
 )
 INSERT_STEP = f"""INSERT INTO steps (identity, {", ".join(STEP)})
     VALUES (?{", ?" * len(STEP)}) ON CONFLICT (identity) DO """
@@ -84,13 +102,13 @@ def identify(record: dict[str, Any]) -> str | None:
     return json.dumps([record.get(key) for key in ("thread", "started", "attempt", "round")])
 
 
+def storable(value: Any) -> Any:
+    """A text can hold half an emoji, which SQLite can't store."""
+    return value.encode(errors="replace").decode() if isinstance(value, str) else value
+
+
 def row(identity: str | None, record: dict[str, Any]) -> list[Any]:
-    # A reply can hold half an emoji, which SQLite can't store.
-    values = [record.get(name) for name in STEP]
-    return [identity] + [
-        value.encode(errors="replace").decode() if isinstance(value, str) else value
-        for value in values
-    ]
+    return [identity] + [storable(record.get(name)) for name in STEP]
 
 
 class History:

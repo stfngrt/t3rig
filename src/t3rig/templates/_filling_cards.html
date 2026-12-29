@@ -1,0 +1,5 @@
+<div data-mark="{{ filling.mark }}">
+{% if filling.old %}<p class="fact">t3rig is still filling in {{ filling.old }} {{ "card" if filling.old == 1 else "cards" }} from before it kept them, so a search can miss something.</p>{% endif %}
+{% if filling.failed %}<p class="error">t3rig couldn’t get all of {{ filling.failed }} {{ "card" if filling.failed == 1 else "cards" }}, and tries again: {{ filling.problem }}</p>{% endif %}
+{% if fill_error %}<p class="error">t3rig couldn’t keep everything, and tries again: {{ fill_error }}</p>{% endif %}
+</div>

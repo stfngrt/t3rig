@@ -27,7 +27,7 @@ from memory_tracker import Memory
 from test_code_host import FRIEND, ME, STRANGER, Host
 from test_merges import GITHUB, GITLAB
 
-from t3rig.boards import BoardConfig, TrackerError
+from t3rig.boards import BoardConfig, Missing, TrackerError
 from t3rig.project import APPROVE, STATES
 from t3rig.services import CODE_HOSTS, TRACKERS
 from t3rig.worktrees import card_branch
@@ -111,6 +111,18 @@ class Cards(Paged):
     def listed(self):
         return [(i, row) for i, row in self.rows.items() if row["open"]]
 
+    def issue(self, card_id):
+        """A card as this service's REST gives it, open or closed."""
+        if card_id not in self.rows:
+            raise Missing("404")
+        row, number = self.rows[card_id], int(card_id)
+        if self.kind == "gitlab":
+            about = {"iid": number, "title": row["title"], "description": row["body"]}
+            return about | {"web_url": self.url(card_id), "labels": sorted(row["labels"])}
+        about = {"number": number, "title": row["title"], "body": row["body"]}
+        labels = [{"name": x} for x in sorted(row["labels"])]
+        return about | {"html_url": self.url(card_id), "labels": labels}
+
     def change(self, card_id, body=None, add=None, remove=None):
         row = self.rows[card_id]
         row["body"] = row["body"] if body is None else body
@@ -126,6 +138,8 @@ class Cards(Paged):
 
     def gitlab(self, method, path, query, fields):
         if match := re.fullmatch(r"/issues/(\d+)", path):
+            if method == "GET":
+                return self.issue(match[1])
             if fields.get("state_event") == "close":
                 self.rows[match[1]]["open"] = False
             names = ("description", "add_labels", "remove_labels")
@@ -133,11 +147,7 @@ class Cards(Paged):
         if match := re.fullmatch(r"/issues/(\d+)/notes", path):
             return self.talk(method, match[1], fields)
         if path == "/issues":
-            return [
-                {"iid": int(i), "title": row["title"], "description": row["body"]}
-                | {"web_url": self.url(i), "labels": sorted(row["labels"])}
-                for i, row in self.listed()
-            ]
+            return [self.issue(i) for i, _ in self.listed()]
         if path == "/boards":
             if method == "POST":
                 self.boards.append({"id": 1, "name": fields["name"], "lists": []})
@@ -151,6 +161,8 @@ class Cards(Paged):
 
     def github(self, method, path, query, fields):
         if match := re.fullmatch(r"/issues/(\d+)", path):
+            if method == "GET":
+                return self.issue(match[1])
             self.rows[match[1]]["open"] = fields["state"] != "closed"
             return {}
         if match := re.fullmatch(r"/issues/(\d+)/comments", path):
@@ -158,11 +170,7 @@ class Cards(Paged):
         if path == "/issues/comments":
             return [event["note"] for event in self.events]
         if path == "/issues":
-            return [
-                {"number": int(i), "title": row["title"], "body": row["body"]}
-                | {"html_url": self.url(i), "labels": [{"name": x} for x in sorted(row["labels"])]}
-                for i, row in self.listed()
-            ]
+            return [self.issue(i) for i, _ in self.listed()]
         return self.labelled(method, path, fields) or super().github(method, path, query, fields)
 
     def talk(self, method, card_id, fields):
@@ -237,14 +245,15 @@ class Code(Paged):
 
     def graphql(self, fields):
         rows = [self.described(request) for request in self.requests()]
-        merged = [row for row in rows if row["mergedAt"]]
-        found = {"open": self.cut([r for r in rows if not r["mergedAt"]], fields)}
-        found["merged"] = {"nodes": merged}
+        ended = {"merged": "mergedAt", "closed": "closedAt"}
+        found = {name: {"nodes": [r for r in rows if r[at]]} for name, at in ended.items()}
+        still = [r for r in rows if not r["mergedAt"] and not r["closedAt"]]
+        found["open"] = self.cut(still, fields)
         return {"project" if self.kind == "gitlab" else "repository": found}
 
     def described(self, request):
         """The merge request as GraphQL gives it."""
-        merged = {"mergedAt": request.get("merged_at")}
+        merged = {"mergedAt": request.get("merged_at"), "closedAt": request.get("closed_at")}
         if self.kind == "gitlab":
             fork = request["source_project_id"] != request["target_project_id"]
             about = {"iid": str(request["iid"]), "webUrl": request["web_url"]}
@@ -255,7 +264,8 @@ class Code(Paged):
         )
         about = {"number": request["number"], "url": request["html_url"]}
         about |= {"isCrossRepository": fork, "headRefName": request["head"]["ref"]}
-        about |= {"state": "MERGED" if request.get("merged_at") else "OPEN"}
+        state = {"open": "OPEN"}.get(request["state"], "CLOSED")
+        about |= {"state": "MERGED" if request.get("merged_at") else state}
         return GITHUB | about | merged
 
 
@@ -359,6 +369,27 @@ def test_a_closed_card_is_gone(tracker):
     assert not tracker.is_open(first) and [c.id for c in tracker.board.cards()] == [second]
 
 
+def test_a_closed_card_can_still_be_read(tracker):
+    first = tracker.add(1, "done", ["workflow::change"])
+    tracker.say(first, "Well done")
+    card = only(tracker)
+    tracker.board.update(card, body="The spec")
+    open_ = tracker.board.card(first)
+    tracker.board.close(card)
+    assert tracker.board.card(first) == open_ and open_.state is None
+    assert (open_.id, open_.title, open_.body, open_.url) == (
+        first,
+        card.title,
+        "The spec",
+        card.url,
+    )
+    assert "workflow::change" in open_.labels
+    ((i, said),) = tracker.board.comments(first)
+    assert said == "Well done" and tracker.board.comment_url(open_, i)
+    with pytest.raises(Missing):
+        tracker.board.card(first.replace("1", "404"))
+
+
 def test_a_repeated_setup_makes_nothing(tracker):
     tracker.board.setup(["workflow::change", "task::review"])
     assert tracker.board.setup(["workflow::change", "task::review"]) == []
@@ -460,6 +491,38 @@ def test_a_merged_one_is_still_the_cards(host):
     assert host.code.merge_request("issue-1").state == "merged"
     (listed,) = host.code.merge_requests()
     assert (listed.state, listed.branch) == ("merged", "issue-1") and listed.merged
+
+
+def test_one_closed_without_merging_is_listed_as_such(host):
+    host.request = host.opened("a" * 40)
+    host.refused()
+    (listed,) = host.code.merge_requests()
+    assert (listed.state, listed.branch, listed.merged) == ("closed", "issue-1", "")
+    assert listed.closed and host.code.merge_request("issue-1").state == "closed"
+
+
+def test_every_merge_request_there_ever_was_can_be_read_page_by_page(host):
+    host.request = host.opened("a" * 40)
+    host.merged()
+    host.forks = [host.opened("f" * 40, 1000 + n, fork=True) for n in range(MANY)]
+    host.forks[0] |= {"state": "closed", "closed_at": "2026-01-03T00:00:00Z"}
+    found, page = [], 1
+    while rows := host.code.every_merge_request(page):
+        found, page = found + rows, page + 1
+    assert len({r.url for r in found}) == len(found) == MANY + 1 and page <= 4
+    (mine,) = (r for r in found if r.branch)
+    assert (mine.iid, mine.branch, mine.state, mine.title) == (
+        "7",
+        "issue-1",
+        "merged",
+        "Request 7",
+    )
+    assert mine.opened and mine.merged and not mine.closed
+    assert [(r.iid, bool(r.closed)) for r in found if r.state == "closed"] == [("1000", True)]
+    assert {r.state for r in found} == {"opened", "merged", "closed"}
+    host.broken = 2
+    with pytest.raises(TrackerError):
+        host.code.every_merge_request(2)
 
 
 def test_notes_are_all_there_and_only_from_people_with_access(host):

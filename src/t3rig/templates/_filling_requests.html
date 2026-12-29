@@ -1,0 +1,4 @@
+<div data-mark="{{ filling.mark }}">
+{% if filling.requests_problem %}<p class="error">t3rig couldn’t get the older merge requests, and tries again: {{ filling.requests_problem }}</p>
+{% elif filling.requests %}<p class="fact">t3rig is still filling in the older merge requests.</p>{% endif %}
+</div>

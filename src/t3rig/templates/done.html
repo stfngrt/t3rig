@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Done{% endblock %}
+{% block head %}<script src="/static/lists.js" defer></script>{% endblock %}
+{% block main %}
+<div class="list-page">
+<header class="top"><h1>Done</h1></header>
+<form action="/done" class="filter" role="search" autocomplete="off" data-find hx-get="/done/list" hx-target="[data-list]" hx-trigger="input delay:150ms, submit, refresh" hx-sync="this:replace">
+  <div class="find"><input type="search" name="q" value="{{ found.q }}" maxlength="200" placeholder="Search finished cards" aria-label="Search finished cards"><kbd>/</kbd></div>
+  <select name="workflow" aria-label="Workflow">
+    <option value="">Any workflow</option>
+    {% for name in found.workflows %}<option value="{{ name }}"{% if name == found.workflow %} selected{% endif %}>{{ name.partition("::")[2] or "no workflow" }}</option>{% endfor %}
+  </select>
+  <select name="how" aria-label="How it ended">
+    <option value="">However it ended</option>
+    {% for key, text in found.hows.items() %}<option value="{{ key }}"{% if key == found.how %} selected{% endif %}>{{ text }}</option>{% endfor %}
+  </select>
+  <noscript><button>Search</button></noscript>
+</form>
+<p id="count" class="fact" role="status">{% include "_count.html" %}</p>
+<div sse-swap="filling_cards">{{ filling_cards|safe }}</div>
+<div data-list>{% include "_done.html" %}</div>
+</div>
+{% endblock %}

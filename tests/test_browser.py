@@ -6,6 +6,7 @@ import re
 
 import pytest
 from playwright.sync_api import Error, expect, sync_playwright
+from test_finished import many
 from test_tryout import go, press  # noqa: F401
 
 pytestmark = pytest.mark.browser  # Left out of a plain `pytest`: they take about a minute.
@@ -196,6 +197,108 @@ def test_a_card_is_dragged_and_goes_back_if_that_fails(go, run, page):  # noqa: 
     go("wait", "one", "1", "Done")
 
 
+# Finished cards.
+
+
+@pytest.fixture
+def finished(run, tmp_path):
+    """The address of a t3rig with 120 finished cards. Only card 7 is about a boathouse."""
+    address = run()
+    [db] = (tmp_path / "one").rglob("*.db")
+    many(db, 120)
+    many(db, 7, "Card number {} " + "with-a-long-name-" * 9, body="A boathouse, please. " * 60)
+    many(db, 6)
+    return address
+
+
+def test_a_finished_card_is_found_opened_and_the_list_is_as_it_was(finished, phone):
+    phone.goto(f"{finished}/")
+    phone.get_by_role("link", name="Done", exact=True).tap()
+    expect(phone.locator("#count")).to_have_text("120 finished cards")
+    phone.get_by_label("Search finished cards").press_sequentially("BOATHOUSE", delay=30)
+    expect(phone.locator("#count")).to_have_text("1 of 120 finished cards")
+    expect(phone.locator(".place mark").first).to_have_text("boathouse")
+    phone.get_by_role("link", name="Card number 7").tap()
+    expect(phone.locator(".outcome")).to_contain_text("Live")
+    expect(phone.get_by_role("heading", name="Description")).to_be_visible()
+    assert fits(phone)
+    phone.go_back()
+    expect(phone.get_by_label("Search finished cards")).to_have_value("BOATHOUSE")
+    expect(phone.locator("#count")).to_have_text("1 of 120 finished cards")
+    assert fits(phone)
+
+    # Filters, more rows and the place on the page come back too.
+    phone.get_by_label("Search finished cards").fill("")
+    phone.get_by_label("Workflow").select_option("small")
+    expect(phone.locator("#count")).to_have_text("60 of 120 finished cards")
+    phone.get_by_role("link", name="Show 10 more").tap()
+    titles = phone.locator(".rows .title")
+    expect(titles).to_have_count(60)
+    there = titles.nth(55)
+    there.scroll_into_view_if_needed()
+    place = phone.evaluate("scrollY")
+    assert place > 1000
+    there.tap()
+    expect(phone.locator(".outcome")).to_be_visible()
+    phone.go_back()
+    expect(titles).to_have_count(60)
+    expect(phone.get_by_label("Workflow")).to_have_value("workflow::small")
+    phone.wait_for_function("place => Math.abs(scrollY - place) < 50", arg=place)
+    phone.reload()
+    expect(titles).to_have_count(60)
+
+
+def test_finished_cards_work_with_the_keyboard_alone(finished, page):
+    keys = page.keyboard
+
+    def tab_to(target):
+        for _ in range(80):
+            if target.evaluate("target => target === document.activeElement"):
+                return
+            keys.press("Tab")
+        pytest.fail(f"no way there: {target}")
+
+    page.goto(f"{finished}/done")
+    page.wait_for_load_state()
+    keys.press("/")
+    expect(page.get_by_label("Search finished cards")).to_be_focused()
+    keys.type("nowhere")
+    expect(page.get_by_text("No finished card has “nowhere”")).to_be_visible()
+    tab_to(page.get_by_role("link", name="Clear the search"))
+    keys.press("Enter")
+    expect(page.locator("#count")).to_have_text("120 finished cards")
+    tab_to(page.get_by_label("How it ended"))
+    keys.type("Closed")
+    expect(page.locator("#count")).to_have_text("24 of 120 finished cards")
+    page.goto(f"{finished}/done?shown=50")
+    page.get_by_role("link", name="Show 50 more").focus()
+    held = []
+    page.route("**/done/list*", held.append)
+    with page.expect_request("**/done/list*"):
+        keys.press("Enter")
+    press(f"{finished}/", "pause")  # Another part of the page updates meanwhile.
+    expect(page.get_by_role("button", name="Resume")).to_be_visible()
+    held[0].continue_()
+    expect(page.locator(".rows .title").nth(50)).to_be_focused()  # Goes on at the new rows.
+    keys.press("Enter")
+    fold = page.locator("details.long summary").first
+    tab_to(fold)
+    keys.press("Enter")
+    expect(page.locator("details.long[open] .said").first).to_be_visible()
+
+
+def test_an_open_list_follows_when_a_card_finishes(go, run, page):  # noqa: F811
+    address = run()
+    go("add", "one", "1", "--title", "Paint it", "--column", "none")
+    go("add", "one", "2", "--title", "Build it", "--column", "none")
+    page.goto(f"{address}/done")
+    expect(page.get_by_text("No card has finished yet")).to_be_visible()
+    press(f"{address}/", "resume")  # So that t3rig has seen both.
+    go("close", "one", "1")
+    expect(page.get_by_role("link", name="Paint it")).to_be_visible()
+    expect(page.locator("#count")).to_have_text("1 finished card")
+
+
 # Paired devices. 127.0.0.2 stands for the network address: it needs pairing, as any other.
 
 
@@ -249,7 +352,16 @@ def test_a_paired_phone_does_what_the_page_here_does(go, away, phone):  # noqa: 
     phone.get_by_label("Cards worked on at once").fill("3")
     phone.locator("form", has_text="Cards worked on").get_by_role("button", name="Save").tap()
     expect(phone.get_by_text("Changed here.")).to_be_visible()
-    for path in ("/", "/board", "/needs", "/cards/1", "/settings", "/merge-requests", "/archive"):
+    for path in (
+        "/",
+        "/board",
+        "/needs",
+        "/cards/1",
+        "/settings",
+        "/merge-requests",
+        "/done",
+        "/archive",
+    ):
         phone.goto(f"{away}{path}")
         assert fits(phone), path
 

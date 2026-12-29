@@ -16,7 +16,10 @@
   {% if setting.gone %}
   <p>It isn't in tasks.yaml any more. That counts from t3rig's next start.</p>
   {% elif setting.differs %}
-  <p>tasks.yaml has another value: {{ shown(setting.file, unset) }}.{% if not unmoved %} That counts from t3rig's next start, or once you save it here.{% endif %}</p>
+  <p>tasks.yaml has another value: {{ shown(setting.file, unset) }}.{% if not unmoved %} That counts from t3rig's next start.
+     {% for value, does in ((setting.file, "Use " ~ shown(setting.file, unset) ~ " now"), (setting.value, "Keep " ~ shown(setting.value, unset))) %}
+     <button type="button" data-keep="{{ name }}" data-value="{{ value|tojson|forceescape }}" data-seen="{{ setting.file|tojson|forceescape }}" aria-label="{{ does }} for {{ name }}">{{ does }}</button>
+     {% endfor %}{% endif %}</p>
   {% endif %}
   {% if setting.uncommitted %}
   <p>Not in git yet. In git: {{ shown(setting.git, unset) }}

@@ -629,7 +629,8 @@ that a change to it leaves a trace in a pull request. t3rig refuses it here.
   value in git and "Go back", which writes that one. Whether a change goes into git is your decision. Until then
   it stays in the file, also when [a merge goes live](#live-settings). Without git, or if the file isn't in it, nothing is said.
 - **A change you make in the file by hand** counts at the next start. Until then the page shows the value in use, and
-  says that the file has another one. Saving keeps your other changes. If the same setting changed since
+  says that the file has another one, with a button for each: use the file's now, or keep the one in use and write it into the
+  file. Saving keeps your other changes. If the same setting changed since
   the page was loaded, saving is refused and the page says so.
 - **An empty field** is a setting that's left out: T3's default, or never waking the lead. A workflow
   without checks has "No checks" instead of a field.

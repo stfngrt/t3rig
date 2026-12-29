@@ -474,8 +474,15 @@ def test_a_setting_is_saved_in_tasks_yaml_survives_a_merge_and_goes_back(go, run
     expect(cards.get_by_text("max_parallel is 5 there")).to_be_visible()
     page.reload()
     expect(cards.get_by_text("tasks.yaml has another value: 5.")).to_be_visible()
-    cards.get_by_label("Cards worked on at once").fill("4")
-    cards.get_by_role("button", name="Save").click()
+    cards.get_by_role("button", name="Save").click()  # Without editing it.
+    expect(cards.get_by_text("Nothing was changed")).to_be_visible()
+    assert "max_parallel: 5" in tasks.read_text()
+    page.get_by_role("button", name="Keep 3 for max_parallel").click()
+    expect(cards.get_by_text("another value")).to_have_count(0)
+    assert "max_parallel: 3" in tasks.read_text()
+    tasks.write_text(tasks.read_text().replace("max_parallel: 3", "max_parallel: 4"))
+    page.reload()
+    page.get_by_role("button", name="Use 4 now for max_parallel").click()
     expect(cards.get_by_label("Cards worked on at once")).to_have_value("4")
     expect(cards.get_by_text("another value")).to_have_count(0)
 

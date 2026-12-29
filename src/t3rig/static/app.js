@@ -40,7 +40,7 @@ const refusal = async (response) => {
 
 // The settings. Only what was edited is sent, with the values in tasks.yaml that the page showed, so an
 // old page can't undo a newer tasks.yaml.
-const seen = (elements) => Object.fromEntries(elements.map((x) => [x.name || x.dataset.back, JSON.parse(x.dataset.seen)]));
+const seen = (elements) => Object.fromEntries(elements.map((x) => [x.name || x.dataset.back || x.dataset.keep, JSON.parse(x.dataset.seen)]));
 const store = async (path, body, output) => {
   const response = await post(path, body).catch(() => null);
   if (response?.ok) return location.reload();
@@ -83,6 +83,14 @@ document.addEventListener("submit", (event) => {
 document.addEventListener("click", (event) => {
   const button = event.target.closest("[data-back]");
   if (button) store("/api/settings/back", { setting: button.dataset.back, seen: seen([button]) }, button.form.querySelector("output"));
+});
+
+// The file has another value than the one in use: either one can be saved as it is.
+document.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-keep]");
+  if (!button) return;
+  const changes = { [button.dataset.keep]: JSON.parse(button.dataset.value) };
+  store("/api/settings", { changes, seen: seen([button]) }, button.form.querySelector("output"));
 });
 
 // Removing a paired device.

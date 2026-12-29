@@ -5,7 +5,7 @@ import os
 import sys
 from collections.abc import Sequence
 from contextlib import suppress
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from shutil import which
 
@@ -67,7 +67,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def _login(access: str) -> None:
     info = login(access)
-    expires = datetime.fromtimestamp(info["expires_at"], UTC).date()
+    expires = datetime.fromtimestamp(info["expires_at"]).date()  # In this computer's time zone.
     print(f"Signed in to {info['origin']} at {info['access']}, until {expires}.")
     print("Revoke it with `t3 auth session revoke` (find it with `t3 auth session list`).")
 

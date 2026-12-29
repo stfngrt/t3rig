@@ -15,24 +15,34 @@ from typing import Annotated, Any
 import uvicorn
 from fastapi import APIRouter, Body, Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
-from fastapi.responses import HTMLResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from jinja2 import Environment, PackageLoader
 
 from t3rig import merges, paper, settings
 from t3rig.boards import card_ref
 from t3rig.markdown import markdown
+from t3rig.mcp import LOGIN, read_sign_in, renew
 from t3rig.moves import moves
 from t3rig.pause import pause, read_pause, resume, when
 from t3rig.scheduler import QUESTIONS, Scheduler, now, unmarked
-from t3rig.snapshot import held, in_order, needing, snapshot, summary, urgent
+from t3rig.snapshot import (
+    about_sign_in,
+    held,
+    in_order,
+    needing,
+    snapshot,
+    summary,
+    urgent,
+)
 from t3rig.state import load_state, save_state
+from t3rig.t3 import T3Error
 from t3rig.threads import T3, T3Code, TaskError
 
 HOST = "127.0.0.1"  # No login, so only reachable from another machine with `--host`.
 ALLOWED_HOSTS = [HOST, "localhost"]
 KEEPALIVE_SECONDS = 15
-FRAGMENTS = ("pause", "summary", "board", "log", "badge", "needs", "merges", "writing")
+FRAGMENTS = ("pause", "summary", "board", "log", "badge", "renew", "needs", "merges", "writing")
 MARKS = {"done": "✓", "changes": "↩", "blocked": "!", "waiting": "…", "withdrawn": "×"}
 
 
@@ -94,6 +104,7 @@ class BoardServer:
         self.templates.filters["waited"] = waited
         self.templates.filters["markdown"] = markdown
         self.templates.filters["unmarked"] = unmarked
+        self.templates.globals["login"] = LOGIN
         self.closing = False
         self.loop: asyncio.AbstractEventLoop | None = None
 
@@ -151,6 +162,18 @@ class BoardServer:
         """Go on, with a poll as soon as none is running. Takes no lock either."""
         resume(self.scheduler.path)
         self.poll_soon()
+
+    def renew(self, key: str) -> str:
+        """Renew the T3 sign-in that a page showed, and poll with the new one. Doesn't wait for a
+        poll that's running."""
+        try:
+            found = renew(key)
+        except T3Error as error:
+            self.log(f"Couldn't renew the T3 sign-in: {error}")
+            self.announce()
+            raise
+        self.poll_soon()
+        return f"The T3 sign-in now lasts until {when(found.ends)}."
 
     def poll_soon(self) -> None:
         self.announce()
@@ -271,6 +294,8 @@ class BoardServer:
         """`card_id` is for the fragment "card" alone, the part of its page that updates."""
         today = date.today().isoformat()
         board, paused = self.shown()
+        sign_in = read_sign_in()
+        about = about_sign_in(sign_in)
         working = [
             {"ref": card_ref(i), "link": self.scheduler.runs.get(i, {}).get("link")}
             for i in self.scheduler.working()
@@ -279,7 +304,9 @@ class BoardServer:
             board=board,
             paused=paused,
             working=working,
-            summary=summary(board),
+            summary=summary(board, about),
+            sign_in=sign_in,
+            about_sign_in=about,
             needing=needing(board),
             groups=in_order(board),
             urgent=urgent(board),
@@ -355,7 +382,7 @@ class BoardServer:
 
     def settings(self) -> str:
         view = settings.view(self.scheduler.configured, self.scheduler.path)
-        return self.page("settings", **view)
+        return self.page("settings", **view, sign_in=read_sign_in())
 
     def archive(self, q: str) -> str:
         path = self.scheduler.path
@@ -497,6 +524,14 @@ def create_app(server: BoardServer, host: str = HOST) -> FastAPI:
     def resume_t3rig() -> dict[str, Any]:
         server.resume()
         return {"paused": server.shown()[1]}
+
+    @options.post("/api/sign-in/renew", response_class=PlainTextResponse)
+    def renew_sign_in(key: Annotated[str, Body(embed=True)]) -> str:
+        """The key is the sign-in that the page showed. A level that a request names is ignored."""
+        try:
+            return server.renew(key)
+        except T3Error as error:
+            raise HTTPException(502, str(error)) from error
 
     def set_up(action: Callable[..., None], what: Any) -> dict[str, Any]:
         """Change the settings. Takes no lock that a poll holds, so it works at once."""

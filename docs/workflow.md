@@ -349,7 +349,7 @@ counts as the operator's. Without a lead, all of it is the operator's.
 | Approve the merge | Operator; the lead merges when told to | GitHub, or T3 (to the lead) | The card waits in Approve, t3rig keeps its merge request mergeable, and with `max_parallel: 1` only specs and plans start |
 | Say no to a merge request | Operator; the lead may move the card | GitHub: comment on the merge request. Then GitLab or the board page: move the card to Ready. The operator also on the card's page, in one go | It waits in Approve, and keeps its place |
 | Answer a card whose going live didn't finish | Operator; lead if the answer is already known | Terminal, then GitLab: move it to Ready to try again. The operator also on the card's page | Nothing else goes live. Merging still works |
-| Renew the T3 sign-in, every 30 days | Operator | Terminal: `t3rig login` | No step can start or finish, though a conversation can go on. The board page and t3rig's own output say so, and after 10 minutes of failed polls the lead is told |
+| Renew the T3 sign-in, every 30 days | Operator | The pages Needs you, from three days before it ends, and Settings: "Renew". Or terminal: `t3rig login --access <level>` | No step can start or finish, though a conversation can go on. The pages and t3rig's own output say so, and after 10 minutes of failed polls the lead is told |
 | Resume after a pause | Operator; the lead when told to | Any of t3rig's pages, or terminal: `t3rig resume` | Nothing new starts. Merges still go live |
 | Change an everyday setting | Operator; the lead when told to | The page Settings | It stays as it is |
 | Keep `t3rig run` running | Operator | Terminal | Nothing moves, the pages are down, and no message is sent |

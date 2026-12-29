@@ -181,6 +181,7 @@ body:has(.paused) .pause { display: none; }
 .needs li { overflow-wrap: anywhere; }
 .part { max-width: 760px; margin-top: 32px; padding-bottom: 6px; border-bottom: 1px solid var(--strong); font-size: 1rem; }
 .needs details { margin-top: 6px; font-size: .9375rem; }
+.sign-in button { margin-top: 10px; border-color: var(--amber); color: var(--amber); font-weight: 600; }
 .questions { max-height: none; margin-top: 10px; }
 .sent:not(:empty) { max-width: 760px; margin-bottom: 14px; padding: 8px 12px; background: var(--raised); border-radius: 4px; }
 
@@ -215,7 +216,7 @@ body:has(.paused) .pause { display: none; }
 .month li a:hover { text-decoration: underline; }
 /* The settings. */
 .settings { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; align-items: start; max-width: 1060px; }
-.settings form { padding: 14px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
+.settings > * { padding: 14px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
 .settings h2 { margin-bottom: 8px; font-size: 1rem; }
 .settings h2 small { color: var(--muted); font: .8125rem var(--mono); }
 .setting { padding: 6px 0 6px 10px; border-left: 3px solid transparent; font-size: .9375rem; }

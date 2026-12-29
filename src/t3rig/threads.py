@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
-from t3rig.mcp import McpClient
+from t3rig.mcp import McpClient, credential_version
 from t3rig.t3 import T3Cli, T3Error
 
 BUSY_STATUSES = {"preparing", "queued", "starting", "running", "waiting"}
@@ -83,10 +83,12 @@ class T3Code:
         self.cli = cli or T3Cli()
         self.connect = connect
         self.tools: Tools | None = None
+        self.version: Any = None  # Of the credential that `tools` signed in with.
 
     def _call(self, tool: str, **arguments: Any) -> Any:
-        if self.tools is None:
-            self.tools = self.connect()
+        version = credential_version()
+        if self.tools is None or version != self.version:
+            self.tools, self.version = self.connect(), version
         try:
             return self.tools.call(tool, **arguments)
         except T3Error:

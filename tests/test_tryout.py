@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -97,6 +98,44 @@ def test_a_card_goes_from_ready_to_live(go, tmp_path):
     assert not folder.exists() and tryout.processes(folder) == []
     assert "Another card" in go("show", "two")
     assert "no try-out" in go("show", "one", fails=True)
+
+
+def test_the_sign_in_is_renewed_on_the_page_and_in_the_terminal(go, tmp_path):
+    go("start", "one")
+    page = re.search(r"Pages: (\S+)", go("t3rig", "one", "run"))[1]
+    credential = tmp_path / "one" / "config" / "t3rig" / "credentials.json"
+
+    def needs():
+        with urllib.request.urlopen(f"{page}needs", timeout=10) as reply:
+            return reply.read().decode()
+
+    def renew():
+        body = json.dumps({"key": re.search('data-renew="([^"]+)"', needs())[1]}).encode()
+        headers = {"X-T3rig": "1", "Content-Type": "application/json"}
+        with urllib.request.urlopen(
+            urllib.request.Request(f"{page}api/sign-in/renew", body, headers), timeout=10
+        ):
+            pass
+
+    assert "T3 sign-in" not in needs()
+    go("sign-in", "one", "48", "--access", "full-access")
+    assert "T3 sign-in ends" in needs()
+    go("fail", "one", "renewal")
+    before = credential.read_text()
+    with pytest.raises(urllib.error.HTTPError) as refused:
+        renew()
+    assert "HTTP 400" in refused.value.read().decode() and credential.read_text() == before
+    renew()
+    assert "T3 sign-in" not in needs()
+    assert json.loads(credential.read_text())["access"] == "full-access"
+    assert json.loads(before)["access_token"] != json.loads(credential.read_text())["access_token"]
+
+    go("sign-in", "one", "-1")
+    assert "T3 sign-in ended" in needs()
+    go("add", "one", "1", "--label", "workflow::build")  # Can't start until it's renewed.
+    assert "Signed in" in go("t3rig", "one", "login", "--access", "auto")
+    assert "T3 sign-in" not in needs()
+    go("wait", "one", "1", "implement")
 
 
 def test_it_cant_reach_the_real_ones(go, tmp_path, monkeypatch):

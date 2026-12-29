@@ -227,5 +227,6 @@ builder. Leaving Ready on needs the same yes as moving it there.
 
 **t3rig's polls keep failing.** Find out why: look at the board page (the error at its top) and
 t3rig's log, and check `glab auth status`, `gh auth status` and that T3 runs. A sign-in that expired,
-or anything else you can't fix, is the operator's: tell them what you found. t3rig messages you again once a
+or anything else you can't fix, is the operator's: tell them what you found. They renew the T3 sign-in with
+the button in "Needs you". t3rig messages you again once a
 poll works.

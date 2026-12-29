@@ -21,9 +21,22 @@ effort. If they don't match, t3rig archives the thread and blocks the card. When
 permission, answer in T3; the page marks the card as needing you, and the {term}`lead` is told once,
 with a link to the thread.
 
-The credential is in `~/.config/t3rig/credentials.json`, readable only by you, for 30 days. After
-that t3rig can't start or finish steps: cards stay in their columns and the board page shows the error
-until you sign in again. A poll that has to start or finish a step fails, and once polls have failed
+The credential is in `~/.config/t3rig/credentials.json`, readable only by you, for 30 days. All t3rigs
+on this computer share it.
+
+**Renew it with the button "Renew"** on the page "Settings", which always shows the access level and until when
+the sign-in lasts. From three days before it ends, "Needs you" starts with the same button. Or run `t3rig login`
+again. A running t3rig uses the new sign-in without a restart.
+
+- **The button never changes the access level:** it takes the one in the credential. For another level, run
+  `t3rig login --access <level>`.
+- **If renewing fails,** the old sign-in stays and the page says why.
+- **If the credential is missing or can't be used,** such as when others can read it, there's no button, only
+  the command to run.
+- **The old sign-in** stays valid in T3 until it ends. To end it sooner, use `t3 auth session revoke`.
+
+After it has ended, t3rig can't start or finish steps: cards stay in their columns and the board page shows
+the error until you renew it. A poll that has to start or finish a step fails, and once polls have failed
 for 10 minutes the lead is told. t3rig's messages go through the `t3` command, not this sign-in, so
 they still arrive.
 
@@ -40,7 +53,7 @@ they still arrive.
   every merge. Whoever can merge decides what they run.
 - Anyone who can move a card to Ready can start agent work.
 - t3rig's pages accept changes only from this machine, and not from other websites. That doesn't stop an
-  agent that may run shell commands: it could answer a card there as you.
+  agent that may run shell commands: it could answer a card there as you, or renew the T3 sign-in.
 - Anyone who can open an issue writes its description, which agents do get. On a public project, read a
   stranger's card before approving it.
 

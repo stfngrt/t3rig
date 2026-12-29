@@ -7,6 +7,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from t3rig.boards import Card, card_ref
+from t3rig.mcp import SignIn
 from t3rig.project import APPROVE
 from t3rig.scheduler import Scheduler, by_id, digest, fingerprint
 from t3rig.threads import TaskError
@@ -309,13 +310,25 @@ def urgent(board: dict[str, Any]) -> list[dict[str, Any]]:
     return [card for card in needing(board) if not card["waits"]]
 
 
-def summary(board: dict[str, Any]) -> list[str]:
+def about_sign_in(sign_in: SignIn) -> str:
+    """What the person should know of the T3 sign-in now, or nothing."""
+    if not sign_in.urgent:
+        return ""
+    if sign_in.problem:
+        return "T3 sign-in can't be used"
+    ends = datetime.fromisoformat(sign_in.ends)
+    return f"T3 sign-in {'ended' if sign_in.ended else 'ends'} {ends.day} {ends:%B}"
+
+
+def summary(board: dict[str, Any], sign_in: str = "") -> list[str]:
+    """The board in one line, with what `about_sign_in` says."""
     cards = {column["state"]: column["cards"] for column in board["columns"]}
     needs = len(urgent(board))
     active = len(cards["running"]) + len(cards["review"])
     queued = len(cards["ready"])
+    cards_need = f"{needs} {'card needs' if needs == 1 else 'cards need'} you" if needs else ""
     return [
-        f"{needs} {'card needs' if needs == 1 else 'cards need'} you" if needs else "All clear",
+        *(list(filter(None, [cards_need, sign_in])) or ["All clear"]),
         f"{active} in progress" if active else "Nothing in progress",
         f"{queued} ready" if queued else "Nothing ready",
     ]

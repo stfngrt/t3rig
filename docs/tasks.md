@@ -550,6 +550,9 @@ The page "Settings" changes the settings that vary from day to day, and no other
 | Each workflow's review rounds | `workflows.<workflow>.max_review_rounds` |
 | How often the lead is woken while cards are open | `wake_lead_minutes` |
 
+It also shows the [T3 sign-in](permissions.md): its {term}`access level`, until when it lasts and a button to
+renew it at that level.
+
 Everything else stays in `tasks.yaml`, such as what agents may do, the provider and the instructions, so
 that a change to it leaves a trace in a pull request. t3rig refuses it here.
 
@@ -618,7 +621,11 @@ being worked stops its agent. t3rig itself fills In progress and In review. You 
 card's workflow before it starts. A card with two column labels can't be changed here: it's in a "Two
 columns" section of its own until you remove one of them in the tracker.
 
-"Needs you" starts with the cards that hold up others: those that keep the {term}`place` another card waits
+"Needs you" starts with the [T3 sign-in](permissions.md) from three days before it ends, with a button to renew
+it, or with what's wrong if it can't be used. It counts in the number beside "Needs you", and the board page's
+summary names it. It goes away once the sign-in is renewed, also from the terminal.
+
+Then come the cards that hold up others: those that keep the {term}`place` another card waits
 for. Then come the rest, and last those that only have to wait, such as for running tests. In each part,
 the longest wait is first. It counts from when the last step ended or the questions were posted. If t3rig
 doesn't know that, no time is shown.
@@ -631,7 +638,7 @@ contacts no other server.
 
 There's no login, so only this machine can change anything. `--host` serves the pages on another
 address of this machine, where anyone who can reach it can read them, with the cards' descriptions and
-comments, and nobody can answer, change the board or the settings, pause or resume. `--no-page` leaves them
+comments, and nobody can answer, change the board or the settings, renew the T3 sign-in, pause or resume. `--no-page` leaves them
 out.
 
 (card-pages)=

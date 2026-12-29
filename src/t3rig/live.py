@@ -10,10 +10,12 @@ import time
 from contextlib import suppress
 from pathlib import Path
 from threading import Event
+from typing import Any
 
 from t3rig.worktrees import _git, default_branch
 
 TIMEOUT_SECONDS = 30 * 60
+FETCH_SECONDS = 60  # As for the other programs t3rig runs that use the network.
 END_SECONDS = 3  # Between asking a command to stop and killing it.
 OUTPUT = 3000  # Characters of a command's output that go on the card.
 
@@ -37,13 +39,23 @@ def head(main: Path) -> str:
     return _git(main, "rev-parse", "HEAD") or ""
 
 
-def update(main: Path) -> bool:
-    """Fetch, and fast-forward the main folder to the remote's default branch. Nothing else."""
-    branch = default_branch(main)
-    return (
-        _git(main, "fetch", "--quiet", "origin") is not None
-        and _git(main, "merge", "--ff-only", "--quiet", f"origin/{branch}") is not None
-    )
+class Stopped(Exception):
+    """A command was stopped before it ended. Its text says why."""
+
+
+def update(main: Path, stopping: Event) -> str | None:
+    """Fetch, and fast-forward the main folder to the remote's default branch. Nothing else. Says
+    why that didn't work, or None. git's own words stay out: they can hold an address."""
+    try:
+        fetch = ["git", "-C", str(main), "fetch", "--quiet", "origin"]
+        code, _ = finish(fetch, stopping, FETCH_SECONDS)
+    except Stopped as stopped:
+        return f"`git fetch` was stopped {stopped}"
+    if code != 0:
+        return "`git fetch` failed"
+    if _git(main, "merge", "--ff-only", "--quiet", f"origin/{default_branch(main)}") is None:
+        return "it couldn't be fast-forwarded"
+    return None
 
 
 def run(command: str, main: Path, env: dict[str, str], stopping: Event) -> tuple[bool, str]:
@@ -51,19 +63,33 @@ def run(command: str, main: Path, env: dict[str, str], stopping: Event) -> tuple
     t3rig is being stopped, the command is stopped too, which counts as not having worked."""
     if stopping.is_set():
         return False, "t3rig is being stopped."
+    try:
+        code, output = finish(
+            command, stopping, TIMEOUT_SECONDS, shell=True, cwd=main, env={**os.environ, **env}
+        )
+    except Stopped as stopped:
+        return False, f"It was stopped {stopped}."
+    if len(output) > OUTPUT:
+        output = "…" + output[-OUTPUT:]
+    return code == 0, f"Exit status {code}.\n\n{fenced(output)}"
+
+
+def finish(
+    command: str | list[str], stopping: Event, seconds: float, **options: Any
+) -> tuple[int, str]:
+    """Run a command to its end, and return its exit status and output. After this many seconds,
+    or once t3rig is being stopped, the command and all it started are stopped instead."""
     process = subprocess.Popen(
         command,
-        shell=True,
-        cwd=main,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
         errors="replace",
-        env={**os.environ, **env},
         process_group=0,  # To stop what it started as well.
+        **options,
     )
-    deadline = time.monotonic() + TIMEOUT_SECONDS
+    deadline = time.monotonic() + seconds
     try:
         while True:
             try:
@@ -72,17 +98,15 @@ def run(command: str, main: Path, env: dict[str, str], stopping: Event) -> tuple
             except subprocess.TimeoutExpired:
                 if stopping.is_set():
                     end(process)
-                    return False, "t3rig is being stopped."
+                    raise Stopped("because t3rig is being stopped") from None
                 if time.monotonic() > deadline:
                     end(process)
-                    return False, f"Stopped after {TIMEOUT_SECONDS // 60} minutes."
+                    span = f"{seconds} seconds" if seconds < 120 else f"{seconds // 60} minutes"
+                    raise Stopped(f"after {span}") from None
     except BaseException:  # Ctrl-C without the page.
         end(process)
         raise
-    output = (out + err).strip()
-    if len(output) > OUTPUT:
-        output = "…" + output[-OUTPUT:]
-    return process.returncode == 0, f"Exit status {process.returncode}.\n\n{fenced(output)}"
+    return process.returncode, (out + err).strip()
 
 
 def end(process: subprocess.Popen) -> None:

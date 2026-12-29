@@ -10,6 +10,7 @@ from t3rig.boards import (
     GitHubProject,
     TrackerError,
     by_person,
+    run_json,
     without_quick_actions,
 )
 from t3rig.project import STATES
@@ -287,3 +288,12 @@ def test_github_lists_the_accounts_own_new_comments(monkeypatch):
 )
 def test_who_wrote_a_comment(body, person):
     assert by_person(body) == person
+
+
+@pytest.mark.parametrize("program", ["glab", "gh"])
+def test_a_call_that_hangs_fails(monkeypatch, tmp_path, program):
+    (tmp_path / program).write_text("#!/bin/sh\nexec sleep 20\n")
+    (tmp_path / program).chmod(0o755)
+    monkeypatch.setattr("t3rig.boards.TIMEOUT_SECONDS", 0.2)
+    with pytest.raises(TrackerError, match="timed out"):
+        run_json([str(tmp_path / program), "api", "user"])

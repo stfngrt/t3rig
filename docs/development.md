@@ -62,11 +62,15 @@ In a script, use a function instead of the alias: `tryout() { uv run python test
 - **Any t3rig command** runs with `tryout t3rig <name> …`. `run --once` polls once. To see what a stop
   halfway does, use `tryout halt <name>`, with `--hard` for a crash, and then `run` again.
 - **The agents' other replies:** `end --line "T3RIG CHANGES"` for findings, `--line "T3RIG BLOCKED"`, and
-  `--line ""` for questions. `--status failed` is a run that broke.
+  `--line ""` for questions. `--status failed` is a run that broke. This is one that Claude's usage
+  limit stopped, with a reset time that's soon: `end one 1 "You've hit your 5-hour limit · resets 3:20pm (Europe/Berlin)" --line ""
+  --status failed`. t3rig goes on two minutes after that time.
 - **The operator:** `comment`, also `--on pull`, `line` or `review`, and `move` to a column.
 - **What goes wrong outside t3rig:** `checks` sets how the pull request's checks ended, and `fail` lets the
-  next calls to `glab`, `gh` or `t3` fail, or only sending to or launching a thread. T3 refuses a model
-  whose name doesn't start with `claude-` or `gpt-`.
+  next calls to `glab`, `gh` or `t3` fail, or only sending to or launching a thread. `hang` lets the next
+  calls to `glab`, `gh` or `t3` never answer, until t3rig gives up after a minute. With `git`, both are
+  about the next `git fetch` in `app`, such as t3rig's when it goes live. T3 refuses a model whose
+  name doesn't start with `claude-` or `gpt-`.
 - **Its project** is in `app` in its folder, with a small `tasks.yaml` that has this repository's
   workflows. Change that one, or start with another: `start --tasks <file>`. A card's worktree is there
   too, for git by hand, such as `git merge origin/main` when its pull request is behind.

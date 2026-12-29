@@ -260,6 +260,11 @@ class StandIns:
         raise Refused(f"the stand-in for T3 doesn't know {name} {asked}")
 
     def launch(self, asked: dict[str, Any]) -> dict[str, Any]:
+        wanted = asked.get("modelSelection", {})
+        if wanted and not wanted["model"].startswith(("claude-", "gpt-")):
+            raise Refused(
+                f"Model {wanted['model']} is not advertised by provider {wanted['instanceId']}."
+            )
         place, folder = asked.get("workspaceStrategy") or {}, str(self.app)
         if place.get("type") == "existing_worktree":
             folder = place["worktreePath"]

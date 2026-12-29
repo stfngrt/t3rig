@@ -503,7 +503,8 @@ that a change to it leaves a trace in a pull request. t3rig refuses it here.
   back to it. An empty field is a setting that's left out: T3's default, or never waking the lead.
 - **The rules of `tasks.yaml` count here too:** `effort` needs a model, and more than one place needs
   worktrees. A refused change says why and saves nothing. As in `tasks.yaml`, t3rig can't tell whether T3
-  knows a model: if it doesn't, the step's card stops in Needs answer.
+  knows a model or effort. If T3 refuses it when a step starts, the card stops in Needs answer with T3's
+  reason. Correct the setting, then move the card to Ready.
 - **A change that no longer fits** `tasks.yaml` isn't used, and the page says why. One for a task or
   workflow that's gone is ignored. If the file is damaged, t3rig goes on with `tasks.yaml`, and the page
   says so.

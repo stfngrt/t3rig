@@ -553,10 +553,15 @@ def test_an_open_list_follows_when_a_card_finishes(go, run, page):  # noqa: F811
     page.goto(f"{address}/done")
     expect(page.get_by_text("No card has finished yet")).to_be_visible()
     # Only a card that a poll has seen open can finish. On a slow machine that takes a while.
-    seen = (
-        "async () => JSON.stringify(await (await fetch('/api/board')).json()).includes('Paint it')"
-    )
-    page.wait_for_function(seen)
+    # `wait_for_function` can't wait for it: to that, an async function's promise is a yes.
+    seen = """async () => {
+      for (let i = 0; i < 600; i++) {
+        if ((await (await fetch("/api/board")).text()).includes("Paint it")) return true;
+        await new Promise((done) => setTimeout(done, 100));
+      }
+      return false;
+    }"""
+    assert page.evaluate(seen)
     go("close", "one", "1")
     # It counts as closed at the second poll without it, and polls take long there too.
     expect(page.get_by_role("link", name="Paint it")).to_be_visible(timeout=60_000)

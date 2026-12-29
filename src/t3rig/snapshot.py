@@ -1,35 +1,48 @@
 """The board as plain data, for the pages and the paper."""
 
+from collections.abc import Callable
 from contextlib import suppress
 from typing import Any
 
 from t3rig.boards import Card, card_ref
 from t3rig.project import APPROVE
-from t3rig.scheduler import Scheduler
+from t3rig.scheduler import Scheduler, by_id
 from t3rig.threads import TaskError
 
 CONFLICT = "conflict"  # Stands in for the state of a card with several columns' labels.
 
 
 def starts(scheduler: Scheduler) -> dict[str, str]:
-    """What the cards in line for a place wait for, by id: each builder that waits for one, and the
-    first card in Ready."""
+    """What the cards in line wait for, by id: each builder that waits for a place, the first card
+    in Ready, and the first one that builds nothing to merge, if it can go past those before it."""
     waiting = scheduler.builders()
-    queue = [card.id for card in scheduler.cards.values() if scheduler.queued(card)]
-    first = next((i for i in queue if i not in scheduler.places), None)
+    queue = [
+        card
+        for card in scheduler.cards.values()
+        if scheduler.queued(card) and card.id not in scheduler.places
+    ]
 
-    def when(ahead: list[str]) -> str:
+    def when(ahead: list[str], event: Callable[[str], str]) -> str:
         needed = len(ahead) - scheduler.project.parallel + 1
         if needed < 1:
             return "Starts next"
-        events = [until(scheduler, card_id) for card_id in ahead]
+        events = [event(card_id) for card_id in ahead]
         if needed in {1, len(events)}:
             return f"Starts when {(' or ' if needed == 1 else ' and ').join(events)}"
         return f"Starts when {needed} of these are over: {', '.join(events)}"
 
-    taken = sorted(scheduler.taken(), key=lambda i: (len(i), i))
-    notes = {i: when(taken + waiting[:n]) for n, i in enumerate(waiting)}
-    return notes | ({first: when(taken + waiting)} if first else {})
+    def over(card_id: str) -> str:
+        return until(scheduler, card_id)
+
+    taken = sorted(scheduler.taken(), key=by_id)
+    notes = {i: when(taken + waiting[:n], over) for n, i in enumerate(waiting)}
+    if queue and scheduler.builds(queue[0]):
+        notes[queue[0].id] = when(taken + waiting, over)
+    free = next((card for card in queue if not scheduler.builds(card)), None)
+    ahead, room = scheduler.ahead()
+    if free and (free is queue[0] or not room):
+        notes[free.id] = when(ahead, idle)
+    return notes
 
 
 def after_resume(scheduler: Scheduler, card: Card, run: dict | None, note: str) -> str:
@@ -65,11 +78,16 @@ def held(board: dict[str, Any]) -> dict[str, Any]:
     return board | {"columns": columns}
 
 
+def idle(card_id: str) -> str:
+    """What ends an agent's work on a card."""
+    return f"{card_ref(card_id)}'s agents are done or ask something"
+
+
 def until(scheduler: Scheduler, card_id: str) -> str:
     """What ends a card's hold on its place."""
     run, ref = scheduler.runs.get(card_id, {}), card_ref(card_id)
     if card_id not in scheduler.places and not scheduler.awaits_place(card_id, run):
-        return f"{ref}'s agents are done or ask something"
+        return idle(card_id)
     if "live" in run:
         return f"{ref} is live"
     return f"{ref} is merged"

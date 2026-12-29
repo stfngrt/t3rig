@@ -16,6 +16,7 @@ from test_merge_requests import (  # noqa: F401
 )
 
 from t3rig.page import BoardServer
+from t3rig.pause import pause, resume
 from t3rig.state import load_state, save_state
 
 
@@ -180,7 +181,8 @@ def test_a_plan_and_its_children_dont_block_each_other(rig):  # noqa: F811
     build(rig, "2")
     to(rig, "1", "ready")
     rig.tick()
-    assert states(rig)["1"] == "ready"
+    assert states(rig) == {"1": "running", "2": "approve"}  # A plan needs no place.
+    at_work(rig, "1")
     rig.board.rows["3"] = replace(rig.board.rows["2"], id="3", state=None)
     merge(rig, "2")
     rig.tick()
@@ -281,3 +283,112 @@ def test_a_comment_given_to_the_builder_isnt_told(rig):  # noqa: F811
     assert [text for text in to_lead(rig) if "commented" in text] == [
         "t3rig: the operator commented on the merge request of card #1. link72"
     ]
+
+
+# A card that builds nothing to merge needs no place, only fewer agents at work than places.
+
+
+@pytest.fixture
+def specs(rig):  # noqa: F811
+    flows = rig.project.workflows
+    spec = replace(flows["change"], steps=("ready-check",), then="change")
+    rig.project = replace(rig.project, workflows=flows | {"spec": spec})
+    return rig
+
+
+SPEC = {"workflow::spec"}
+
+
+def at_work(rig, card):  # noqa: F811
+    """The card's agent hasn't finished yet."""
+    rig.t3.put("t", threadId=rig.runs[card]["thread"], status="running")
+
+
+@pytest.mark.parametrize("request_open", [True, False])  # In Approve, or in Needs answer.
+def test_a_spec_starts_past_a_build_while_a_merge_waits(specs, request_open):
+    build(specs, "1", request=request_open)
+    kept = states(specs)["1"]
+    ready(specs, "2")
+    ready(specs, "3", "4", labels=SPEC)
+    hold = pause(specs.path, "a test")
+    specs.tick()
+    assert hold and states(specs) == {"1": kept, "2": "ready", "3": "ready", "4": "ready"}
+    assert note(specs, "3") == "Starts after resume"
+    resume(specs.path)
+    assert note(specs, "2") == "Starts when #1 is merged"
+    assert note(specs, "3") == "Starts next" and note(specs, "4") == ""
+    specs.tick()
+    at_work(specs, "3")
+    specs.tick()
+    assert states(specs) == {"1": kept, "2": "ready", "3": "running", "4": "ready"}
+    done = "#3's agents are done or ask something"
+    assert note(specs, "2") == f"Starts when #1 is merged and {done}"
+    assert note(specs, "4") == f"Starts when {done}"
+    reply(specs, "Written.\nT3RIG DONE", "3")
+    assert states(specs) == {"1": kept, "2": "ready", "3": "blocked", "4": "running"}
+    reply(specs, "1. Blue?", "4")
+    assert states(specs)["4"] == "blocked" and states(specs)["2"] == "ready"
+
+
+def test_the_build_starts_after_the_merge(specs):
+    build(specs, "1")
+    ready(specs, "2")
+    ready(specs, "3", labels=SPEC)
+    specs.tick()
+    at_work(specs, "3")
+    merge(specs)
+    specs.tick()
+    specs.tick()
+    assert states(specs) == {"2": "ready", "3": "running"}  # The spec's agent takes the place.
+    reply(specs, "Written.\nT3RIG DONE", "3")
+    assert states(specs) == {"2": "running", "3": "blocked"}
+
+
+def test_no_spec_starts_while_a_build_is_at_work(specs):
+    ready(specs, "2")
+    ready(specs, "3", labels=SPEC)
+    worktree(specs, "1")
+    for text in ("Nothing to ask.", "Built."):  # Also not between two steps.
+        reply(specs, f"{text}\nT3RIG DONE")
+        assert states(specs)["3"] == "ready"
+        assert note(specs, "2") == "Starts when #1 is merged"
+        assert note(specs, "3") == "Starts when #1's agents are done or ask something"
+
+
+def test_a_spec_that_wont_overtake_the_build_ahead_promises_nothing(specs):
+    ready(specs, "1", labels=SPEC)
+    ready(specs, "2")
+    ready(specs, "3", labels=SPEC)
+    specs.tick()
+    assert note(specs, "2") == "Starts when #1's agents are done or ask something"
+    assert note(specs, "3") == ""
+    reply(specs, "Written.\nT3RIG DONE", "1")
+    assert states(specs) == {"1": "blocked", "2": "running", "3": "ready"}
+
+
+def test_a_waiting_builder_gets_the_free_place_before_a_spec(specs):
+    worktree(specs, "1")
+    ready(specs, "2")
+    reply(specs, "1. Blue?", "1")
+    build(specs, "2")
+    to(specs, "1", "ready")
+    specs.tick()
+    ready(specs, "3", labels=SPEC)
+    merge(specs, "2")
+    reply(specs, "Blue it is.\nT3RIG DONE", "1")
+    assert states(specs) == {"1": "running", "3": "ready"} and "thread" not in specs.runs["1"]
+    assert note(specs, "3") == "Starts when #1's agents are done or ask something"
+    specs.tick()
+    assert "implement" in specs.t3.launched[-1]["title"] and states(specs)["3"] == "ready"
+
+
+def test_a_plan_goes_on_while_a_merge_waits(specs):
+    ready(specs, "1", labels={"workflow::plan"})
+    ready(specs, "2", "3")
+    specs.board.rows["3"] = replace(specs.board.rows["3"], state=None)
+    reply(specs, "T3RIG WAIT #3", "1")
+    build(specs, "2")
+    specs.board.rows["3"] = replace(specs.board.rows["3"], state="done")
+    specs.tick()
+    assert states(specs)["2"] == "approve"
+    assert "Child #3 reached Done" in specs.t3.sent[-1][1]

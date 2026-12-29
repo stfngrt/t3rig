@@ -346,12 +346,17 @@ stays in Approve, and t3rig looks again at the next poll.
 
 **A card keeps its {term}`place`** from when its builder starts until it's merged and live, closed, or moved
 to Done or to no column. So Approve counts towards `max_parallel`, and so does Needs answer after a
-build, also across a restart. With one place, the next card starts from a default branch that has the
-last one in it, and nothing new starts, not even a first check or a spec, until you've merged the one
+build, also across a restart. With one place, the next card that builds starts from a default branch
+that has the last one in it: it doesn't start, not even its first check, until you've merged the one
 that waits. Both kinds of restart above begin at once, because the card has its place already. A merge
-request closed without merging doesn't free it. A workflow with `then`, or whose task `waits`, builds
-nothing to merge, so its cards take a place only while an agent works on them. A built card that
-starts again with such a workflow gives its place up.
+request closed without merging doesn't free it. A built card that starts again with a workflow that builds nothing to merge gives its place up.
+
+**Specs and plans go on while a merge waits.** A workflow with `then`, or whose task `waits`, builds
+nothing to merge. Its cards keep no place, and start when fewer cards than `max_parallel` have an agent
+at work. One in Approve, or in Needs answer after a build, has none. They're taken in the order of Ready,
+past cards that build and still have to wait. While such an agent works, it counts towards
+`max_parallel`, so a card that builds waits for it too. Only a card that has its place already doesn't:
+if it goes back to its builder, both work at once.
 
 A card whose questions are answered while every place is taken finishes that step, and its builder waits
 in the running column, ahead of the cards in Ready. The board page says what it waits for.
@@ -506,7 +511,7 @@ stays changed.
 `t3rig run` serves the paper, the board, what needs you and the archive at <http://127.0.0.1:8765/>.
 They update by themselves. Each card on the board shows what the tracker can't: its steps, with links
 to their threads. The Ready column is the queue in its order, and its first card says what it waits for,
-such as "Starts when #29 is merged". `/api/board` has the same data as JSON. Its `paused` is `null`, or
+such as "Starts when #29 is merged". So does a spec or plan further down that starts before it. `/api/board` has the same data as JSON. Its `paused` is `null`, or
 says `since` when t3rig is [paused](#pausing) and where that came from (`by`). Both are empty if the
 pause file can't be read.
 

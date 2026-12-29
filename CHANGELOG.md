@@ -35,8 +35,11 @@ the version is 0.x, a minor version can change behaviour.
   merge requests, of questions answered in T3, and of cards with wrong workflow labels. Agents must sign
   their comments with a 🤖 line, or they count as yours.
 - **Ready is the queue:** with `merge_requests`, a card keeps its place in `max_parallel` from when its
-  builder starts until it's merged and live, closed or withdrawn. With one place, no new card starts
-  while a merge request waits for you. The board page says what the first card in Ready waits for.
+  builder starts until it's merged and live, closed or withdrawn. With one place, no other card that
+  builds starts while a merge request waits for you. The board page says what the first card in Ready
+  waits for.
+- **Specs and plans go on while a merge waits:** a card that builds nothing to merge starts when fewer
+  cards than `max_parallel` have an agent at work, past cards in Ready that wait for a place.
 - **This repository's lead answers question rounds first,** and passes on what it can't. The merge request
   lists its answers.
 - **Docs:** the workflow page opens with an overview of a card's way from an idea to running, and the

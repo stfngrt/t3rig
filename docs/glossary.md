@@ -83,10 +83,13 @@ lead
 
 place
   One of the `max_parallel` cards that may be worked at once. With `merge_requests`, a card keeps its
-  place from when its {term}`builder` starts until it's merged and live, closed or withdrawn.
+  place from when its {term}`builder` starts until it's merged and live, closed or withdrawn. A card
+  that builds nothing to merge, such as a {term}`spec`, needs none: it starts when fewer agents are at
+  work than there are places.
 
 queue
-  The approved cards in Ready, built in their order on the {term}`board`.
+  The approved cards in Ready, taken in their order on the {term}`board`. One that builds nothing to
+  merge can go past cards that wait for a {term}`place`.
 
 planning thread
   A T3 thread that settles one topic with the operator and hands the result to the {term}`lead`. It

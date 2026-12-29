@@ -94,8 +94,11 @@ enforce them.
   merged and live, closed or withdrawn (moved to Done or to no column, for example). In Approve it
   still has it, and in Needs answer after a build too. So with one place, the next card starts from a
   default branch that has the last one in it. It also means that while a merge request waits for the
-  operator, no new card starts, not even its first check or its spec.
-- **Before its build,** a card takes a place only while an agent works on it. One that waits for answers
+  operator, no other card that builds starts, not even its first check.
+- **A card that builds nothing to merge,** such as a spec or a plan, needs no place. It starts when fewer
+  cards than `max_parallel` have an agent at work, past cards in Ready that wait for a place. So specs
+  and plans go on while a merge waits.
+- **Before its build,** or without one, a card takes a place only while an agent works on it. One that waits for answers
   or for a spec's approval holds nobody up. When its answers come, the {term}`conversation` carries on
   at once, even if that makes one card too many, but its builder waits for a place, in In progress. It
   goes before the cards in Ready.
@@ -104,7 +107,7 @@ enforce them.
 - **Without `merge_requests`,** the other Ready cards wait until the card is in Done or Needs answer.
 
 The board page shows the queue in its order, and says what its first card waits for, such as "Starts
-when #29 is merged".
+when #29 is merged", and the same for a spec or plan that starts before it.
 
 **While t3rig is [paused](tasks.md#pausing),** none of this starts: agents finish the step they're at, and
 the next one waits until someone resumes. So do answers and a no that were moved to Ready. Merges still go
@@ -322,12 +325,12 @@ merged with `Closes #<n>` while the plan still waits for others, the plan card g
 | Say what's wanted | Operator | T3 (to the lead) or GitLab | There's no card |
 | Move a card to Ready | Operator; lead for work the operator asked for or approved | GitLab or the board page | It stays where it is |
 | Answer questions in a conversation | Lead; operator for those it can't answer | T3, in the card's thread, or GitLab: comment, then Ready | It stays in Needs answer with its thread open. Other cards go on |
-| Answer any other card in Needs answer | Operator; lead if the answer is already known | GitLab: comment, then Ready | It stays in Needs answer. Other cards go on, unless it was built already: then it keeps its place, and with `max_parallel: 1` they wait |
+| Answer any other card in Needs answer | Operator; lead if the answer is already known | GitLab: comment, then Ready | It stays in Needs answer. Other cards go on, unless it was built already: then it keeps its place, and with `max_parallel: 1` they wait, except specs and plans |
 | Approve a spec | Operator; the lead then moves the card | GitLab or the board page | It stays in Needs answer. Nothing is built |
 | Agree to a plan's child cards | Operator | GitLab: comment, then Ready | No child cards are created |
 | Answer a permission prompt | Operator | T3, in the card's thread | The card stands still, and with `max_parallel: 1` so do all others. The lead is told once |
 | Remove a second column label | Operator or lead | GitLab | The card stands still, and keeps its place if it has one. Otherwise other cards go on. The lead is told once |
-| Approve the merge | Operator; the lead merges when told to | GitHub, or T3 (to the lead) | The card waits in Approve, t3rig keeps its merge request mergeable, and with `max_parallel: 1` no new card starts |
+| Approve the merge | Operator; the lead merges when told to | GitHub, or T3 (to the lead) | The card waits in Approve, t3rig keeps its merge request mergeable, and with `max_parallel: 1` only specs and plans start |
 | Say no to a merge request | Operator; the lead may move the card | GitHub: comment on the merge request. Then GitLab or the board page: move the card to Ready | It waits in Approve, and keeps its place |
 | Answer a card whose going live didn't finish | Operator; lead if the answer is already known | Terminal, then GitLab: move it to Ready to try again | Nothing else goes live. Merging still works |
 | Renew the T3 sign-in, every 30 days | Operator | Terminal: `t3rig login` | No step can start or finish, though a conversation can go on. The board page and t3rig's own output say so, and after 10 minutes of failed polls the lead is told |

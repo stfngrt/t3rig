@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from contextlib import suppress
+from datetime import datetime, timedelta
 from typing import Any
 
 from t3rig.boards import Card, card_ref
@@ -14,7 +15,8 @@ CONFLICT = "conflict"  # Stands in for the state of a card with several columns'
 
 def starts(scheduler: Scheduler) -> dict[str, str]:
     """What the cards in line wait for, by id: each builder that waits for a place, the first card
-    in Ready, and the first one that builds nothing to merge, if it can go past those before it."""
+    in Ready, and the first one that builds nothing to merge, if it can go past those before it.
+    Also when an agent that a usage limit stopped goes on."""
     waiting = scheduler.builders()
     queue = [
         card
@@ -42,6 +44,20 @@ def starts(scheduler: Scheduler) -> dict[str, str]:
     ahead, room = scheduler.ahead()
     if free and (free is queue[0] or not room):
         notes[free.id] = when(ahead, idle)
+    return notes | limits(scheduler)
+
+
+def limits(scheduler: Scheduler) -> dict[str, str]:
+    """When each card goes on whose agent a usage limit stopped, by id, on this machine's clock."""
+    notes = {}
+    for card in scheduler.cards.values():
+        at = scheduler.runs.get(card.id, {}).get("limit")
+        if at and not card.conflict:
+            moment = datetime.fromisoformat(at)
+            far = moment - scheduler.clock() >= timedelta(days=1)
+            moment = moment.astimezone()
+            day = f"{moment.day} {moment:%B} " if far else ""
+            notes[card.id] = f"Goes on {day}at {moment:%H:%M}, after the usage limit"
     return notes
 
 
@@ -50,6 +66,8 @@ def after_resume(scheduler: Scheduler, card: Card, run: dict | None, note: str) 
     it would start or go on now."""
     if card.conflict:
         return ""
+    if run and "limit" in run:
+        return "Goes on after resume"
     if note:
         return note.replace("Starts next", "Starts after resume").replace(
             "Starts when", "Starts after resume, once"

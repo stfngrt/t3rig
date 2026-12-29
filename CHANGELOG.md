@@ -106,6 +106,9 @@ the version is 0.x, a minor version can change behaviour.
   a new one starts and the card says why.
 - **This repository's reviewer comments on the code lines** of the pull request. The builder answers each
   comment and resolves it.
+- **Work goes on by itself after a usage limit:** if Claude's limit stops an agent, its card keeps its place,
+  and the agent is told in the same thread to go on once the limit has reset. The board page says when. The
+  card used to go to Needs answer, and its finished steps ran again.
 - **The lead hears why** a card is in Needs answer, in t3rig's own words.
 - On GitLab, cards are taken in board order, agents don't see internal notes, and replies can't run
   quick actions.

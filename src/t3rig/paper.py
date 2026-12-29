@@ -23,7 +23,7 @@ from t3rig.merges import view as with_requests
 from t3rig.project import Project
 from t3rig.scheduler import Scheduler, launch, rules
 from t3rig.services import CODE_HOSTS
-from t3rig.snapshot import rounds, snapshot, urgent
+from t3rig.snapshot import many, rounds, snapshot, urgent, with_lead
 from t3rig.state import SAVE_PAPER, database
 from t3rig.threads import (
     MAX_MESSAGE,
@@ -194,6 +194,7 @@ def gather(scheduler: Scheduler, end: datetime, listing: Listing | None = None) 
     board = rounds(scheduler, snapshot(scheduler))
     if scheduler.project.merge_requests:
         board = with_requests(scheduler, board, listing)
+    board = with_lead(scheduler, board)
     told: list[dict[str, Any]] = []
     for column in board["columns"]:
         for card in column["cards"]:
@@ -218,6 +219,12 @@ def gather(scheduler: Scheduler, end: datetime, listing: Listing | None = None) 
         for card in told
     ]
     needs = [{key: card[key] for key in ("title", "url", "need")} for card in urgent(board)]
+    what = "thing needs you", "things need you"
+    if not board["asks"]:
+        what = "card needs you", "cards need you"
+    for ask in board["asks"]:
+        asked = f"The lead asks you {many(len(ask['round']['mine']))}"
+        needs.append({"title": asked, "url": "/needs", "need": asked})
     landed = commits(scheduler.project, start)
     return {
         "from": start.isoformat(timespec="minutes"),
@@ -226,7 +233,7 @@ def gather(scheduler: Scheduler, end: datetime, listing: Listing | None = None) 
             [len(landed), "change landed", "changes landed"],
             [sum(map(len, steps.values())), "step finished", "steps finished"],
             [len(steps), "card worked on", "cards worked on"],
-            [len(needs), "card needs you", "cards need you"],
+            [len(needs), *what],
         ],
         "quiet": not landed and not steps,
         "needs": needs,

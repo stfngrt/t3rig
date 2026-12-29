@@ -49,6 +49,12 @@ the version is 0.x, a minor version can change behaviour.
   say that you see it differently. When all are answered, the card goes on by itself, and its page keeps who answered what.
   The lead has three new commands: `t3rig questions`, `answer` and `pass-on`. t3rig tells agents how to ask, so
   instructions don't have to. The version before still works with the database.
+- **The lead asks you on the pages too,** such as whether it may merge. Its questions are in "Needs you" and on the card's page,
+  marked "From the lead", with choices like an agent's. Your answers go to its thread, once all of a round are there, and
+  t3rig keeps them word for word. New commands: `t3rig ask`, `t3rig withdraw` and `t3rig questions --id`. If an update
+  fails, the version before ends the lead's open questions, which then have to be asked again.
+- **`t3rig answer --accept` refuses a text on stdin** instead of dropping it.
+- **A running t3rig keeps its own pages while it goes live,** instead of reading those of the version it's about to start.
 - **Moving a card to Ready no longer accepts the recommended answers.** While a question is open, t3rig's pages refuse it, and a
   move in the tracker without a comment is undone. **If you relied on that:** press "Take all recommendations", then send.
 - **"Its checks passed"** replaces "Everything passed" at a merge request, which could stand right above "Nobody

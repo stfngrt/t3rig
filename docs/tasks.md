@@ -154,6 +154,7 @@ is the one lasting thread. Run `t3rig lead` inside that thread, and t3rig messag
   it or talking on it was given the comment already;
 - a question round was answered in its thread in T3;
 - you [see one of its answers differently](#questions);
+- you answered [its own questions](#lead-asks);
 - a card's merge request was closed without merging;
 - a card's thread waits for a person in T3, for a permission or an answer;
 - a card has two column labels, so t3rig does nothing on it until one is removed;
@@ -170,7 +171,8 @@ text for its agent is too long for T3, or something went wrong. One about Approv
 links to the merge request. One about Approve, a spec to approve or Done says if [nobody reviewed the work, or
 not after the last change](#reviews). The messages hold only t3rig's
 own words, with the card's reference and links: no text from a card, a comment, an agent or an
-error.
+error. The one with your answers to the lead's own questions is the exception: it has each question's title and your
+answer, word for word.
 
 **Your comments** are told from those of agents that post from your account by a line starting with 🤖,
 which agents must put at the top or the bottom, and from t3rig's own by their start, `t3rig:` or
@@ -581,7 +583,7 @@ Any text that explains the question, as long as needed.
   appears twice or a `Recommended` is missing. Nothing is lost, and the card doesn't stop for it.
 
 **Each question is with the lead or with you.** A new round is with the {term}`lead`, which answers what it
-can and passes on the rest, with [three commands](#lead-commands). A question goes to you by itself if there's no
+can and passes on the rest, [by command](#lead-commands). A question goes to you by itself if there's no
 lead, or if the lead has had it for 15 minutes. That time runs only while t3rig runs and isn't
 [paused](#pausing). The lead can still answer until you have.
 
@@ -612,6 +614,22 @@ before the build doesn't count towards `max_parallel`, and an answered one carri
 history gets one entry when the step ends. An empty turn still blocks the card, and so do
 `T3RIG BLOCKED` and a failed turn, unless a [usage limit](#usage-limits) stopped it. Closing the card or moving it to another column stops it.
 
+(lead-asks)=
+#### The lead's own questions
+
+The lead can ask you too, such as whether it may merge something or start new work. On the pages, its questions look
+like an agent's and say "From the lead". One about a card is shown with whatever else that card needs. Any other
+is an entry of its own in "Needs you".
+
+- **You answer them only on the pages,** also in parts. Nothing else answers one: no comment, no move and no command.
+  A card never waits for a question of the lead's.
+- **Your answer is a yes to exactly what the question says.** The lead can't change a question that you were shown, only
+  withdraw it and ask anew. An answer to a withdrawn one is refused.
+- **Once a round has no open question,** t3rig sends the lead one message with each answer, also during a
+  [pause](#pausing). Without a lead, it waits for the next one.
+- **A question about a card ends with the card:** when it's closed, in Done or taken out of its column. A card that
+  was never in a column hasn't ended.
+
 (lead-commands)=
 #### The lead's commands
 
@@ -620,9 +638,12 @@ answers once it runs.
 
 | Command | What it does |
 |---|---|
-| `t3rig questions [<card>]` | Shows the open rounds, with whom each question is, and the answers so far, word for word. With a card, its newest round |
+| `t3rig questions [<card>]` | Shows the open rounds, with whom each question is, and the answers so far, word for word. With a card, its agents' newest round and the lead's own about it |
+| `t3rig questions --id <id>` | Shows the whole round that a question is in, open or not. `ask` gives the id |
 | `t3rig answer <card> <question> --because <reason>` | Answers it with the text from stdin, or with `--accept` as recommended |
 | `t3rig pass-on <card> <question>` | Gives it to you. A note for you comes from stdin. `--recommend <text>` gives the lead's own recommendation |
+| `t3rig ask [--card <card>]` | Asks you [a round of the lead's own](#lead-asks), from stdin, and prints an id for each question |
+| `t3rig withdraw <id>` | Takes back a question of the lead's own that isn't answered yet |
 
 ```sh
 echo "Green, as in the logo." | t3rig answer 12 1 --because "docs/look.md"
@@ -636,6 +657,11 @@ t3rig pass-on 12 2 --choice "Yes: anyone can see it" --choice "No: only you" < /
 - **`pass-on` needs two to four choices.** If the agent gave none, or poor ones, the lead gives them with
   `--choice`, and they replace the agent's. A question that reaches you without choices in another way is
   shown with the recommendation and "Something else".
+- **`--accept` takes no text.** With one on stdin it's refused, so that the text isn't lost.
+- **`ask` takes the form that [agents use](#questions),** and nothing else: every question needs two to four choices and
+  a recommendation that is one of them. The card can be any open one that isn't in Done.
+- **`ask` and `withdraw` work only in the lead's own T3 thread.** That prevents mistakes. It doesn't stop an agent that
+  pretends to be the lead.
 
 (usage-limits)=
 ### When Claude's usage limit is reached
@@ -772,7 +798,7 @@ are still at work. t3rig keeps polling:
 |---|---|
 | An agent that's working | Finishes its step. Its reply is posted and the card moves on, but the next step waits |
 | Cards in Ready | Stay there. That goes for new cards, answers and a no at a merge request. Only a card that was moved there with [open questions](#questions) and no comment goes back at once, since that answers nothing |
-| Answers on the pages or by the lead's commands | Are kept. The card goes on after resume |
+| Answers on the pages or by the lead's commands | Are kept. The card goes on after resume. Those to the lead's own questions go to the lead at once |
 | "I see it differently" about an answer of the lead's | Goes on the card and to the lead. The agent gets it at once only if it's working. If it has finished its turn, the objection and its reply wait until resume |
 | A card that waited for other cards, for a {term}`place` or for a [usage limit](#usage-limits) | Waits |
 | An answer typed in the agent's T3 thread | The agent works on it, because t3rig can't prevent that. If the card is in Ready too, the reply waits |
@@ -816,7 +842,8 @@ the longest wait is first. It counts from when the last step ended or the questi
 doesn't know that, no time is shown.
 
 **Questions** are asked one by one, [as described above](#questions), under their card. The number at the top of the page counts the
-questions that are with you, and the one beside "Needs you" counts cards. A card whose questions are all with the
+questions that are with you, and the one beside "Needs you" counts cards. A round of the [lead's own](#lead-asks) that's about no card
+counts there as one, and the board's summary and the paper name it too. A card whose questions are all with the
 lead is in neither. Below the cards are two folded lists: "With the lead", where you can answer without waiting,
 and "Answered for you", with all the lead's answers of the last 7 days.
 
@@ -890,7 +917,7 @@ so and shows the rest.
 
 **You can answer its agent's questions there,** as in "Needs you": see [Questions](#questions). The page also
 keeps all earlier rounds, with who answered each question: "You", with the name of a paired device,
-"The lead", "In T3" or "In a comment".
+"The lead", "In T3" or "In a comment". The [lead's own questions](#lead-asks) about the card are among them.
 
 - **What you've picked or written stays** when the page updates or sending fails. If a question was
   answered elsewhere meanwhile, the page says so and keeps your text. Reloading the page empties it.
@@ -960,6 +987,9 @@ t3rig never deletes a copy. The copies only feed these pages: they never start w
   seen, to notice when one is gone, and `filling` how far filling in the older ones has come.
 - `devices` has a row per [paired device](#paired-devices): its name, when it was paired and last used, and a
   hash of its token. `pairing` has the hash of the newest code. Neither can be read back from its hash.
+- `questions` has a row per [question](#questions), with its answer and who gave it, and `lead_rounds` the lead's own
+  rounds whose answers it hasn't got yet. If an update fails, a version from before the lead could ask ends the lead's open
+  questions, so they have to be asked again. No question gets an answer by that.
 
 Before the database, these were in a `.history.jsonl` and a `.papers` folder. Each start of `t3rig run`
 or `t3rig paper` adds what the database is missing from them, and never changes or deletes them. So an

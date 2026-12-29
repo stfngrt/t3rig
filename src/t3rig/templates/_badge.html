@@ -1,2 +1,2 @@
-{% set count = urgent|length + (1 if about_sign_in else 0) %}
+{% set count = urgent|length + board.asks|length + (1 if about_sign_in else 0) %}
 {% if count %}<b class="badge">{{ count }}</b>{% endif %}

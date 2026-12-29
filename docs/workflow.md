@@ -215,6 +215,7 @@ A comment from the operator would also reach the lead, as below.
   those from before there was a lead.
 - questions were answered in a card's thread in T3, with the thread's link.
 - the operator sees one of the lead's answers differently, with the card's link.
+- the operator answered the lead's own questions, with each question's title and the answer word for word.
 - a card's merge request was closed without merging, once.
 - an agent waits for permission or an answer in a card's thread. The message links to the thread.
 - a card has two column labels. The message names both columns.
@@ -225,7 +226,7 @@ A comment from the operator would also reach the lead, as below.
 
 Each message about a card has its number and a link. One about Needs answer also says why, in t3rig's
 own words, as under [How a card stops](#how-a-card-stops). The details are in the card's last comment.
-For failing polls it points to the board page and t3rig's log. No message holds text from a card, a
+For failing polls it points to the board page and t3rig's log. Apart from the answers to the lead's own questions, no message holds text from a card, a
 comment or an answer.
 
 Each is sent once, also across a restart. One that can't be sent is tried again at every poll until it
@@ -276,6 +277,9 @@ card moves between its steps, or someone pauses or resumes t3rig.
 The lead answers first, with t3rig's commands, and passes on what it can't. What it hasn't dealt with after 15 minutes goes to
 the operator by itself. {doc}`tasks` has [the details](tasks.md#questions).
 
+**The lead's own questions,** such as whether it may merge, are on the same pages, marked "From the lead". They're
+answered only there, and the answers go to the lead's thread. {doc}`tasks` has [the details](tasks.md#lead-asks).
+
 **To answer any other card in Needs answer**, comment on it, then move it to Ready. Approving a spec needs
 no comment.
 
@@ -303,6 +307,8 @@ The `spec` and `ready-check` tasks have `talks`. Section 6 says who answers what
   instructions. The operator can object on t3rig's pages at once, or at the merge request, which lists the lead's answers.
 - **A comment from the operator,** without a 🤖 line, can answer a question or ask for changes on a merge
   request. It's never a yes to new work, a spec, a plan, a merge, publishing or what agents may do.
+- **The lead asks for a yes on the pages.** An answer there is a yes to exactly what the question says. Only publishing
+  and what agents may do are asked in T3.
 :::
 
 ## 5. From Approve to merged and live
@@ -321,7 +327,7 @@ where. The way of a card is the same. Here, the board is on GitLab, and the code
 its merge requests (pull requests) are on GitHub.
 
 - **Is it ready?** The page "Merge requests" says so, or what's in the way.
-- **Yes:** merge it, or tell the lead to. At its next poll t3rig goes live, then moves the card to
+- **Yes:** merge it, or tell the lead to, such as by answering its question on the page. At its next poll t3rig goes live, then moves the card to
   Done, closes it and removes its worktree if nothing in it is uncommitted.
 - **No:** comment on the merge request, then move the card to Ready on the board. Or say what should change
   on the card's page and press "Send back with changes". The builder goes on in
@@ -355,11 +361,12 @@ counts as the operator's. Without a lead, all of it is the operator's.
 | Move a card to Ready | Operator; lead for work the operator asked for or approved | GitLab or the board page | It stays where it is |
 | Answer questions in a conversation | Lead; operator for those it can't answer | The lead by command. The operator on the page Needs you or the card's page, in T3 in the card's thread, or on GitLab: comment, then Ready | After 15 minutes the lead's go to the operator. Then it stays in Needs answer with its thread open. Other cards go on |
 | Answer any other card in Needs answer | Operator; lead if the answer is already known | GitLab: comment, then Ready. The operator also on the card's page | It stays in Needs answer. Other cards go on, unless it was built already: then it keeps its place, and with `max_parallel: 1` they wait, except specs and plans |
+| Answer the lead's own questions | Operator | The page Needs you or the card's page | The lead waits. Cards go on |
 | Approve a spec | Operator; the lead then moves the card | GitLab or the board page. The operator also on the card's page | It stays in Needs answer. Nothing is built |
 | Agree to a plan's child cards | Operator | The card's page, or GitLab: comment, then Ready | No child cards are created |
 | Answer a permission prompt | Operator | T3, in the card's thread | The card stands still, and with `max_parallel: 1` so do all others. The lead is told once |
 | Remove a second column label | Operator or lead | GitLab | The card stands still, and keeps its place if it has one. Otherwise other cards go on. The lead is told once |
-| Approve the merge | Operator; the lead merges when told to | GitHub, or T3 (to the lead) | The card waits in Approve, t3rig keeps its merge request mergeable, and with `max_parallel: 1` only specs and plans start |
+| Approve the merge | Operator; the lead merges when told to | GitHub, or to the lead: its question on the pages, or T3 | The card waits in Approve, t3rig keeps its merge request mergeable, and with `max_parallel: 1` only specs and plans start |
 | Say no to a merge request | Operator; the lead may move the card | GitHub: comment on the merge request. Then GitLab or the board page: move the card to Ready. The operator also on the card's page, in one go | It waits in Approve, and keeps its place |
 | Answer a card whose going live didn't finish | Operator; lead if the answer is already known | Terminal, then GitLab: move it to Ready to try again. The operator also on the card's page | Nothing else goes live. Merging still works |
 | Renew the T3 sign-in, every 30 days | Operator | The pages Needs you, from three days before it ends, and Settings: "Renew". Or terminal: `t3rig login --access <level>` | No step can start or finish, though a conversation can go on. The pages and t3rig's own output say so, and after 10 minutes of failed polls the lead is told |

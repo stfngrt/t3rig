@@ -1,4 +1,4 @@
-{# Agents' questions, one by one. questions.js sends the answers, and keeps what's chosen and written
+{# Agents' and the lead's questions, one by one. questions.js sends the answers, and keeps what's chosen and written
    when the page updates: `data-question` and `data-fold` say which part is which. #}
 {% macro more(q, key) %}
 {% if q.body and not q.whole %}
@@ -6,7 +6,7 @@
 {% else %}<div class="said">{{ q.body|markdown(4) }}</div>{% endif %}
 {% endif %}
 {% if q.intro %}
-<details data-fold="intro-{{ key }}-{{ q.id }}"><summary>What the agent wrote before its questions</summary><div class="said">{{ q.intro|markdown(4) }}</div></details>
+<details data-fold="intro-{{ key }}-{{ q.id }}"><summary>What the {{ "lead" if q.from_lead else "agent" }} wrote before its questions</summary><div class="said">{{ q.intro|markdown(4) }}</div></details>
 {% endif %}
 {% endmacro %}
 
@@ -68,7 +68,7 @@
 </li>
 {% endmacro %}
 
-{# The round that a card's agent waits at. #}
+{# The round that a card's agent waits at, or one of the lead's: see `with_lead` in snapshot.py. #}
 {% macro current(card, key) %}
 {% set round = card.round %}
 {% if round.mine %}{{ ask(card.id, round.mine, key) }}{% endif %}

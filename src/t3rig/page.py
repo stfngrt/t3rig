@@ -17,6 +17,8 @@ from contextlib import (
 )
 from contextvars import ContextVar
 from datetime import UTC, date, datetime, time
+from hashlib import sha256
+from mimetypes import guess_type
 from pathlib import Path
 from time import monotonic, sleep
 from types import FrameType
@@ -25,9 +27,9 @@ from urllib.parse import urlencode
 
 import uvicorn
 from fastapi import Body, FastAPI, HTTPException, Query, Request
-from fastapi.responses import HTMLResponse, PlainTextResponse, StreamingResponse
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import HTMLResponse, PlainTextResponse, Response, StreamingResponse
 from jinja2 import Environment, PackageLoader
+from starlette.types import Receive, Scope, Send
 
 from t3rig import done, finished, merges, paper, questions
 from t3rig.boards import card_ref
@@ -51,6 +53,7 @@ from t3rig.snapshot import (
     snapshot,
     summary,
     urgent,
+    with_lead,
 )
 from t3rig.state import load_state, save_state
 from t3rig.t3 import T3Error
@@ -153,7 +156,10 @@ class BoardServer:
         self.version = 0
         self.wake: asyncio.Event | None = None
         self.changed = asyncio.Condition()
-        self.templates = Environment(loader=PackageLoader("t3rig", "templates"), autoescape=True)
+        # While going live, the main folder already has the next version's files. This one keeps the
+        # templates it started with: all are read below, and never again.
+        loader = PackageLoader("t3rig", "templates")
+        self.templates = Environment(loader=loader, autoescape=True, auto_reload=False)
         self.templates.filters["ago"] = ago
         self.templates.filters["clock"] = clock
         self.templates.filters["when"] = when
@@ -169,6 +175,8 @@ class BoardServer:
         code = scheduler.configured.code_host
         self.templates.globals["host"] = CODE_HOSTS[code.kind].name if code else ""
         self.tag_problems: dict[str, str] = {}  # Why a tag couldn't be created, by its name.
+        for name in self.templates.list_templates():
+            self.templates.get_template(name)
         self.closing = False
         # What's under way, with how long a stop waits for it, and a request's address here.
         self.work: dict[object, tuple[str, float, tuple[str, int] | None]] = {}
@@ -394,7 +402,7 @@ class BoardServer:
         if self.merging:
             kept = done.kept(self.scheduler.path)
             board = merges.view(self.scheduler, board, self.listing, bool(paused), kept)
-        return board, paused
+        return with_lead(self.scheduler, board), paused
 
     def has_board(self) -> bool:
         """Whether t3rig has read the board since it started. Until then it looks empty."""
@@ -416,9 +424,11 @@ class BoardServer:
         return [questions.view(row) for row in questions.by_lead(self.scheduler.path, since)]
 
     def rounds(self, card_id: str, but: list[Any] | None = None) -> list[list[dict[str, Any]]]:
-        """A card's question rounds, the newest first, without the one its agent waits at."""
+        """A card's question rounds, the newest first, without the one its agent waits at (`but`)
+        and the lead's that are still open."""
         found = questions.of_card(self.scheduler.path, card_id)
         found = [x for x in found if [x[0]["attempt"], x[0]["turn"]] != but]
+        found = [x for x in found if not (x[0]["from_lead"] and any(q["open"] for q in x))]
         return [[questions.view(row) for row in rows] for rows in reversed(found)]
 
     def about(self, board: dict[str, Any], card_id: str) -> dict[str, Any]:
@@ -599,6 +609,31 @@ class BoardServer:
                 yield ": keepalive\n\n"
 
 
+class KeptFiles:
+    """The files that the pages load, as they were when t3rig started, like the templates."""
+
+    def __init__(self, folder: Path):
+        self.files = {path.name: path.read_bytes() for path in folder.iterdir()}
+        self.tags = {
+            name: f'"{sha256(file).hexdigest()[:32]}"' for name, file in self.files.items()
+        }
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        request = Request(scope, receive)
+        name = request.url.path.removeprefix("/static/")
+        response = PlainTextResponse("Not Found", 404)
+        if request.method not in ("GET", "HEAD"):
+            response = PlainTextResponse("Method Not Allowed", 405)
+        elif name in self.files:
+            headers = {"ETag": self.tags[name], "Cache-Control": "no-cache"}
+            if self.tags[name] in request.headers.get("if-none-match", ""):
+                response = Response(status_code=304, headers=headers)
+            else:
+                kind = guess_type(name)[0] or "text/plain"
+                response = Response(self.files[name], media_type=kind, headers=headers)
+        await response(scope, receive, send)
+
+
 def create_app(server: BoardServer, host: str | None = None) -> FastAPI:
     """`host` is the network address, where only paired devices see and change anything."""
 
@@ -628,7 +663,7 @@ def create_app(server: BoardServer, host: str | None = None) -> FastAPI:
         host=host,
         opened=server.at_work,
     )
-    app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
+    app.mount("/static", KeptFiles(Path(__file__).parent / "static"), name="static")
 
     @app.get("/", response_class=HTMLResponse)
     @app.get("/paper/{day}", response_class=HTMLResponse)

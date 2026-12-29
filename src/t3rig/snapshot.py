@@ -297,6 +297,40 @@ def rounds(scheduler: Scheduler, board: dict[str, Any]) -> dict[str, Any]:
     return board | {"columns": columns}
 
 
+def with_lead(scheduler: Scheduler, board: dict[str, Any]) -> dict[str, Any]:
+    """The board with the lead's own open questions, as they are right now: `asks` of a card for
+    those about it, and `asks` of the board for the rest, also about a card that isn't on it. It
+    comes last, since such a card needs the person now, whatever else it waits for."""
+    about: dict[str, list[dict[str, Any]]] = {}
+    for found in questions.lead_open(scheduler.path):
+        views = [questions.view(row) for row in found]
+        first, mine = views[0], [q for q in views if q["open"]]
+        given = [q for q in views if q["answered"]]
+        # As a card with its round, for the same parts of the page.
+        shown = {
+            "id": f"asks-{first['id']}",
+            "round": {"mine": mine, "lead": [], "answered": given},
+        }
+        shown |= {key: first[key] for key in ("card", "ref", "card_title", "card_url", "asked")}
+        about.setdefault(first["card"], []).append(shown)
+
+    def shown(card: dict[str, Any]) -> dict[str, Any]:
+        asks = about.pop(card["id"], [])
+        if not asks:
+            return card | {"asks": []}
+        need = f"The lead asks you {many(open_in(asks))}"
+        more = {key: f"{need}. {card[key]}" for key in ("need", "need_here") if card.get(key)}
+        return card | {"need": need} | more | {"asks": asks, "waits": False}
+
+    columns = [c | {"cards": [shown(card) for card in c["cards"]]} for c in board["columns"]]
+    rest = sorted((ask for asks in about.values() for ask in asks), key=lambda ask: ask["asked"])
+    return board | {"columns": columns, "asks": rest}
+
+
+def open_in(asks: list[dict[str, Any]]) -> int:
+    return sum(len(ask["round"]["mine"]) for ask in asks)
+
+
 def many(count: int) -> str:
     return f"{count} question{'' if count == 1 else 's'}"
 
@@ -342,6 +376,8 @@ def in_order(board: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
 
     def longest(card: dict[str, Any]) -> tuple[bool, str]:
         since = (card["stop"] or {}).get("since")
+        if not card["stop"] and card.get("asks"):
+            since = card["asks"][0]["asked"]
         return not since, since or ""
 
     groups: dict[str, list[dict[str, Any]]] = {"holding": [], "rest": [], "waiting": []}
@@ -373,8 +409,10 @@ def summary(board: dict[str, Any], sign_in: str = "") -> list[str]:
     active = len(cards["running"]) + len(cards["review"])
     queued = len(cards["ready"])
     cards_need = f"{needs} {'card needs' if needs == 1 else 'cards need'} you" if needs else ""
+    asks = open_in(board.get("asks", []))  # Those about a card are in the count of cards.
+    lead_asks = f"The lead asks you {many(asks)}" if asks else ""
     return [
-        *(list(filter(None, [cards_need, sign_in])) or ["All clear"]),
+        *(list(filter(None, [cards_need, lead_asks, sign_in])) or ["All clear"]),
         f"{active} in progress" if active else "Nothing in progress",
         f"{queued} ready" if queued else "Nothing ready",
     ]

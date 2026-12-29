@@ -6,14 +6,14 @@ This is how information travels. The thick arrow is how the lead hears what need
 ```mermaid
 flowchart TD
     Operator -->|wishes, yes or no| Lead
-    Lead -->|questions, links| Operator
+    Lead -->|what it did, and links| Operator
     t3rig ==>|what needs it, with a link| Lead
     Lead -->|writes it, moves it to Ready| Card
     Operator -->|comments, or moves it to Ready| Card
     t3rig <-->|reads the column, posts replies| Card
     t3rig <-->|card and instructions out, reply back| Agents
-    Lead -->|answers questions first, or passes them on, by command| t3rig
-    Operator -->|answers the rest on Needs you| t3rig
+    Lead -->|answers questions first, or passes them on, and asks its own, by command| t3rig
+    Operator -->|answers the rest and the lead on Needs you| t3rig
     Operator -->|permissions, in T3| Agents
     Agents -->|builder opens it, checks add remarks| MR[Merge request]
     Operator -->|merges or comments| MR
@@ -26,7 +26,7 @@ flowchart TD
 
 | Who | Does | Doesn't |
 |---|---|---|
-| Operator | Says what's wanted, approves specs and merges, answers what the lead can't | |
+| Operator | Says what's wanted, approves specs and merges, answers what the lead can't and what it asks | |
 | Lead | Creates cards, picks their level, moves approved ones to Ready, answers the steps' questions first and passes the rest on to the operator, checks results, merges when the operator says so. Makes simple changes the operator asked for in small pull requests that it merges itself, as `lead.md` describes | Write any other code, open other merge requests or go live |
 | Planning thread | Settles one topic with the operator and records it on its ticket | Create cards, move them to Ready, or change code |
 | Steps (builder, reviewer, tester) | Work on one card. The builder runs the tests, commits and opens the merge request; the reviewer checks it; on a careful card, the tester then uses the result | Approve or merge |

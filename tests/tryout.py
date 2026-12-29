@@ -32,9 +32,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from t3rig.cli import build_parser
+from t3rig.cli import build_parser, typed_beside
 from t3rig.mcp import ACCESS_LEVELS
-from t3rig.project import load_project
+from t3rig.project import Project, load_project
 from t3rig.scheduler import state_file
 from t3rig.settings import settings_file
 from t3rig.threads import MAX_MESSAGE, TaskError, is_busy, length
@@ -42,6 +42,7 @@ from t3rig.threads import MAX_MESSAGE, TaskError, is_busy, length
 REPO = "example/app"  # The only one the stand-ins know.
 REAL_PORT = 8765
 SIGN_IN_HOURS = 24 * 30  # As long as T3's.
+READ_SECONDS = 2  # For a tasks.yaml that git is just writing.
 COMMAND_SECONDS = 120  # For a t3rig command, and a request to the stand-ins.
 START_SECONDS = 30
 STOP_SECONDS = 15
@@ -154,6 +155,19 @@ def until(holds: Callable[[], Any], seconds: float) -> Any:
     while not (found := holds()) and time.monotonic() < deadline:
         time.sleep(0.05)
     return found
+
+
+def load(tasks: Path) -> Project:
+    """The project in this file. While t3rig goes live, git writes the one in `app`, which is gone
+    or empty for a moment, so one that can't be used is read again."""
+    deadline = time.monotonic() + READ_SECONDS
+    while True:
+        try:
+            return load_project(tasks)
+        except (TaskError, OSError):
+            if time.monotonic() > deadline:
+                raise
+        time.sleep(0.05)
 
 
 # --- The stand-ins: one server for each try-out.
@@ -324,6 +338,8 @@ class StandIns:
             return [r for r in self.remarks if (r["pull"], r["on"]) == (found[2], where)]
         if found := re.fullmatch(r"/commits/(\w+)/check-runs", path):
             ended = self.checks.get(found[1], "success")
+            if ended == "none":
+                return {"check_runs": []}
             status = "in_progress" if ended == "running" else "completed"
             return {"check_runs": [{"status": status, "conclusion": ended}]}
         if re.fullmatch(r"/commits/\w+/status", path):
@@ -357,9 +373,12 @@ class StandIns:
         check = {"status": "IN_PROGRESS" if running else "COMPLETED"}
         check["conclusion"] = None if running else ended.upper()
         contexts = {"nodes": [check], "pageInfo": {"hasNextPage": False}}
+        rollup = None if ended == "none" else {"contexts": contexts}
         threads = [{"isResolved": r["resolved"]} for r in self.lines(pull)]
         merging = pull["mergeable_state"].upper()
-        if merging == "CLEAN" and (ended != "success" or not all(t["isResolved"] for t in threads)):
+        if merging == "CLEAN" and (
+            ended not in ("success", "none") or not all(t["isResolved"] for t in threads)
+        ):
             merging = "BLOCKED"
         rule = {"parameters": {"requiredReviewThreadResolution": True}}
         return {
@@ -379,7 +398,7 @@ class StandIns:
             "reviewDecision": None,
             "baseRef": {"branchProtectionRule": None, "rules": {"nodes": [rule]}},
             "reviewThreads": {"nodes": threads},
-            "commits": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": contexts}}}]},
+            "commits": {"nodes": [{"commit": {"statusCheckRollup": rollup}}]},
         }
 
     def lines(self, pull: dict[str, Any]) -> list[dict[str, Any]]:
@@ -519,11 +538,7 @@ class StandIns:
         return note
 
     def columns(self) -> list[str]:
-        path = self.app / "tasks.yaml"
-        with suppress(TaskError):
-            return list(load_project(path).tracker.states.values())
-        time.sleep(0.5)  # While a merge goes live, git leaves the file empty for a moment.
-        return list(load_project(path).tracker.states.values())
+        return list(load(self.app / "tasks.yaml").tracker.states.values())
 
     def of(self, key: str) -> list[dict[str, Any]]:
         """The threads of a card's steps, oldest first."""
@@ -680,6 +695,14 @@ class StandIns:
         thread.update(status=status, activeRunId=None, updatedAt=ended)
         return f"ended {thread['title']}"
 
+    def say(self, card: str, text: str) -> str:
+        """What the operator types in the thread of a card's newest step, or in this thread."""
+        threads = [self.threads[card]] if card in self.threads else self.of(card)
+        if not threads:
+            raise Refused(f"card {card} has no thread yet")
+        self.t3(["thread", "send", threads[-1]["threadId"]], text)
+        return f"said in {threads[-1]['title']}"
+
     def end_checks(self, card: str, result: str) -> str:
         sha = self.pull(card)["head"]["sha"] if card in self.pulls else None
         if not sha:
@@ -694,7 +717,7 @@ class StandIns:
             raise Refused(f"the pull request of card {card} is {pull['state']}")
         sha, state = pull["head"]["sha"], pull["mergeable_state"]
         checks = self.checks.get(sha, "success")
-        if (state, checks) != ("clean", "success"):
+        if state != "clean" or checks not in ("success", "none"):
             raise Refused(f"it can't be merged: it's {state}, and its checks: {checks}")
         if not all(remark["resolved"] for remark in self.lines(pull)):
             raise Refused("it can't be merged: it has open comments on its lines")
@@ -933,7 +956,7 @@ def ask(folder: Path, do: str, **fields: Any) -> Any:
 
 def check_tasks(tasks: Path, folder: Path | None = None) -> None:
     """Refuse a tasks.yaml that's for anything but the stand-ins, such as this repository's."""
-    project = load_project(tasks)
+    project = load(tasks)
     code = project.code
     if (project.tracker.address, code and code.address) != (
         f"gitlab.com/{REPO}",
@@ -951,7 +974,9 @@ def log_end(path: Path) -> str:
     return "\n".join(path.read_text(errors="replace").splitlines()[-10:]) if path.exists() else ""
 
 
-def start(name: str, tasks: Path | None, port: int | None, itself: str | None) -> str:
+def start(
+    name: str, tasks: Path | None, port: int | None, itself: str | None, no_lead: bool
+) -> str:
     folder = place(name)
     if port == REAL_PORT:
         raise Refused(f"port {REAL_PORT} is the real t3rig's")
@@ -1017,7 +1042,7 @@ def start(name: str, tasks: Path | None, port: int | None, itself: str | None) -
         userdata.mkdir(parents=True)
         (userdata / "server-runtime.json").write_text(json.dumps({"origin": origin}))
         ask(folder, "sign_in", hours=SIGN_IN_HOURS, access="auto", origin=origin)
-        said, code = t3rig(folder, ["lead"], {"T3CODE_THREAD_ID": "lead"})
+        said, code = ("", 0) if no_lead else t3rig(folder, ["lead"])
         if code:
             raise Refused(said)
     except BaseException:
@@ -1031,9 +1056,10 @@ def remove(folder: Path) -> None:
     shutil.rmtree(folder)
 
 
-def t3rig(folder: Path, args: list[str], more: dict[str, str] | None = None) -> tuple[str, int]:
+def t3rig(folder: Path, args: list[str]) -> tuple[str, int]:
     """Run the real command in the try-out's checkout. `run` without `--once` stays running. What's
-    typed into this program goes on to those that read it."""
+    typed into this program goes on to those that read it. What only the lead
+    may do runs in its thread."""
     port, own = (folder / "page.port").read_text(), folder / "app" / "tasks.yaml"
     if args[:1] == ["run"]:
         args = ["run", "--port", port, "--interval", "1", *args[1:]]
@@ -1046,15 +1072,21 @@ def t3rig(folder: Path, args: list[str], more: dict[str, str] | None = None) -> 
     check_tasks(own, folder)
     stays = wanted.command == "run" and not wanted.once
     log, typed = folder / ("t3rig.log" if stays else "command.log"), folder / "typed.txt"
-    reads = wanted.command == "pass-on" or (wanted.command == "answer" and not wanted.accept)
-    typed.write_text(sys.stdin.read() if reads and not sys.stdin.isatty() else "")
+    given = ""
+    if wanted.command == "answer" and wanted.accept:
+        given = typed_beside()
+    elif wanted.command in ("ask", "pass-on", "answer") and not sys.stdin.isatty():
+        given = sys.stdin.read()
+    typed.write_text(given)
     command, env = program(folder)
+    if wanted.command in ("lead", "ask", "withdraw"):
+        env |= {"T3CODE_THREAD_ID": "lead"}
     began = log.stat().st_size if stays and log.exists() else 0
     with log.open("a" if stays else "w") as out, typed.open() as stdin:
         process = subprocess.Popen(
             [*command, *args],
             cwd=folder / "app",
-            env=env | (more or {}),
+            env=env,
             stdin=stdin,
             stdout=out,
             stderr=subprocess.STDOUT,
@@ -1178,7 +1210,7 @@ def older_settings(folder: Path, text: str) -> str:
         json.loads(text)
     except ValueError as error:
         raise Refused(f"that isn't JSON: {error}") from None
-    name = state_file(load_project(folder / "app" / "tasks.yaml")).name
+    name = state_file(load(folder / "app" / "tasks.yaml")).name
     path = settings_file(folder / "state" / "t3rig" / name)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
@@ -1223,6 +1255,7 @@ def parser() -> argparse.ArgumentParser:
     new.add_argument(
         "--tasks", type=Path, help="its tasks.yaml, for example/app (default: a small one)"
     )
+    new.add_argument("--no-lead", action="store_true", help="no T3 thread leads its project")
     new.add_argument("--port", type=int, help="its page's port (default: a free one)")
     new.add_argument(
         "--itself",
@@ -1258,6 +1291,8 @@ def parser() -> argparse.ArgumentParser:
     push.add_argument("--broken", nargs="?", const="polling", choices=ways, help=broken)
     pull = add("pull", "As the lead: open a pull request without a card.", "branch")
     pull.add_argument("--title", default="", help="default: the branch")
+    typed = add("say", "As the operator: type in the T3 thread of a card's newest step.", "card")
+    typed.add_argument("text")
     add("resolve", "Resolve the comments on the lines of a card's pull request.", "card")
     end = add("end", "End the step at work on a card, or in a thread, with this reply.", "card")
     end.add_argument("reply")
@@ -1265,7 +1300,7 @@ def parser() -> argparse.ArgumentParser:
     end.add_argument("--status", choices=("completed", "failed", "interrupted"))
     end.set_defaults(status="completed")
     checks = add("checks", "Set how the checks on a pull request's newest commit ended.", "card")
-    checks.add_argument("result", choices=("success", "failure", "running"))
+    checks.add_argument("result", choices=("success", "failure", "running", "none"))
     add("merge", "Merge the pull request of a card, or of a branch without one.", "card")
     close = add("close", "Close a card, as a person would.", "card")
     close.add_argument("--pull", action="store_true", help="its pull request instead")

@@ -1,4 +1,4 @@
-"""The questions agents ask, one by one: how they're read from an agent's reply, and who answered
+"""The questions agents and the lead ask, one by one: how they're read from a text, and who answered
 them. Pages and commands only write here. The scheduler takes what's new from here to the card, the
 agent and the lead, so that a stop at any moment loses nothing.
 
@@ -12,15 +12,17 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from markdown_it import MarkdownIt
 
 from t3rig.boards import card_ref
 from t3rig.finished import changed, rows, utc
 from t3rig.state import database, storable
-from t3rig.threads import TaskError, length
+from t3rig.threads import MAX_MESSAGE, TaskError, cut, length
 
 LEAD, OPERATOR = "lead", "operator"
+FROM_LEAD = "From the lead"  # In place of a step, for the lead's own questions.
 LEAD_SECONDS = 15 * 60  # Then a question goes from the lead to the operator by itself.
 ROOM = 40_000  # Characters for one round's answers. T3 takes 120,000, and GitHub 65,536.
 ACCEPT = "I accept the recommended answers"  # The one choice for a text not in the form.
@@ -44,7 +46,8 @@ FIELD = re.compile(r"[*_]{0,2}(For|Recommended|Choices)[*_]{0,2}:[*_]{0,2}\s*(.*
 ITEM = re.compile(r"(?:[-*+]|\d+[.)])\s+(\S.*)")
 # A choice, and after a colon what it means. A colon in code is part of the choice.
 MEANING = re.compile(r"((?:`[^`]*`|[^`])+?):\s+(\S.*)")
-FEWEST, MOST = 2, 4  # Choices of a question that the lead passes on.
+FEWEST, MOST = 2, 4  # Choices of a question that the lead passes on or asks itself.
+TITLE = 300  # Characters of a question's title that fit on one line of a message.
 SHORT = 700  # Characters of a question's text that are shown without opening it.
 FOR_OPERATOR = re.compile(r"(?im)^\W*for\W+(?:the )?operator\b")
 _PARSER = MarkdownIt("commonmark")
@@ -69,6 +72,38 @@ def read(text: str) -> list[Question]:
     text = text.strip()
     marked = OPERATOR if FOR_OPERATOR.search(text) else ""
     return _in_form(text) or [Question(1, "", ACCEPT, body=text, marked=marked, whole=True)]
+
+
+def read_own(text: str) -> list[Question]:
+    """The lead's own questions. What isn't in the form is refused here: the lead can write it anew,
+    and the operator's yes counts for exactly what a question says."""
+    if not text.strip():
+        raise TaskError(f"nothing was asked: give the questions on stdin, such as:\n\n{FORM}")
+    if length(text) > ROOM:
+        raise TaskError(f"that's {length(text):,} characters, and a round can have {ROOM:,}")
+    found = _in_form(text.strip())
+    if not found:
+        raise TaskError(
+            "nothing was asked: that isn't in the form. Each question needs a number of its own, a "
+            f"recommendation and choices, such as:\n\n{FORM}"
+        )
+    for question in found:
+        number, choices = question.number, question.choices
+        if not FEWEST <= len(choices) <= MOST:
+            raise TaskError(
+                f"question {number} has {len(choices) or 'no'} choices, and the operator needs "
+                f"{FEWEST} to {MOST}"
+            )
+        if len(options(vars(question) | {"lead_recommended": "", "lead_choices": []})) > len(
+            choices
+        ):
+            raise TaskError(
+                f"question {number} recommends none of its choices. Start `Recommended` with the "
+                "exact words of one, before its colon"
+            )
+        if len(question.title) > TITLE:
+            raise TaskError(f"the title of question {number} has more than {TITLE} characters")
+    return found
 
 
 def _in_form(text: str) -> list[Question] | None:
@@ -210,12 +245,15 @@ def recommended(question: dict[str, Any]) -> str:
 
 # What's kept.
 
+OPEN = "answered IS NULL AND over IS NULL"
+
 
 def _shown(row: dict[str, Any]) -> dict[str, Any]:
     row["choices"] = json.loads(row["choices"])
     row["lead_choices"] = json.loads(row["lead_choices"] or "[]")
     row["undelivered"] = json.loads(row["undelivered"] or "[]")
     row["open"] = row["answered"] is None and row["over"] is None
+    row["from_lead"] = row["attempt"] == LEAD
     return row
 
 
@@ -223,6 +261,22 @@ def _find(state: Path, where: str, *values: Any) -> list[dict[str, Any]]:
     with database(state) as db:
         found = rows(db, f"SELECT * FROM questions WHERE {where}", values)
     return [_shown(row) for row in found]
+
+
+def _keep(db: Any, about: dict[str, Any], questions: list[Question], at: datetime) -> None:
+    """Add a round, with the next number for its card, attempt and step."""
+    (last,) = db.execute(
+        "SELECT max(round) FROM questions WHERE card = ? AND attempt = ? AND step = ?",
+        (about["card"], about["attempt"], about["step"]),
+    ).fetchone()
+    for question in questions:
+        row = about | vars(question)
+        row |= {"choices": json.dumps(question.choices), "round": (last or 0) + 1}
+        row |= {"asked": utc(at), "waited": 0, "changed": changed()}
+        db.execute(
+            f"INSERT INTO questions ({', '.join(row)}) VALUES (?{', ?' * (len(row) - 1)})",
+            [storable(value) for value in row.values()],
+        )
 
 
 def ask(
@@ -234,19 +288,8 @@ def ask(
         same = (about["card"], about["attempt"], about["turn"])
         known = "SELECT 1 FROM questions WHERE card = ? AND attempt = ? AND turn = ?"
         if not db.execute(known, same).fetchone():
-            (last,) = db.execute(
-                "SELECT max(round) FROM questions WHERE card = ? AND attempt = ? AND step = ?",
-                (about["card"], about["attempt"], about["step"]),
-            ).fetchone()
-            for question in questions:
-                row = about | vars(question)
-                row |= {"choices": json.dumps(question.choices), "round": (last or 0) + 1}
-                row |= {"asked": utc(at), "waited": 0, "changed": changed()}
-                row |= {"holder": LEAD if led else OPERATOR, "holder_why": "" if led else "alone"}
-                db.execute(
-                    f"INSERT INTO questions ({', '.join(row)}) VALUES (?{', ?' * (len(row) - 1)})",
-                    [storable(value) for value in row.values()],
-                )
+            holder = {"holder": LEAD if led else OPERATOR, "holder_why": "" if led else "alone"}
+            _keep(db, about | holder, questions, at)
         else:  # t3rig stopped before it had saved that this round is asked.
             db.execute(
                 "UPDATE questions SET over = NULL WHERE card = ? AND attempt = ? AND turn = ?", same
@@ -261,15 +304,26 @@ def of_round(state: Path, card: str, attempt: str | None, turn: str | None) -> l
 
 
 def of_card(state: Path, card: str) -> list[list[dict[str, Any]]]:
-    """All of a card's rounds, the oldest first."""
+    """All of a card's rounds, the oldest first: its agents' and the lead's about it."""
+    return _by_round(_find(state, "card = ? ORDER BY id", card))
+
+
+def _by_round(found: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
     rounds: dict[Any, list[dict[str, Any]]] = {}
-    for row in _find(state, "card = ? ORDER BY id", card):
+    for row in found:
         rounds.setdefault((row["attempt"], row["turn"]), []).append(row)
     return [sorted(found, key=lambda row: row["number"]) for found in rounds.values()]
 
 
 def still_open(state: Path) -> list[dict[str, Any]]:
-    return _find(state, "answered IS NULL AND over IS NULL ORDER BY id")
+    return _find(state, f"{OPEN} ORDER BY id")
+
+
+def round_with(state: Path, question: int) -> list[dict[str, Any]]:
+    """The whole round that this question is in, open or not."""
+    if not (found := _find(state, "id = ?", question)):
+        raise TaskError(f"there's no question with the id {question}")
+    return of_round(state, *(found[0][key] for key in ("card", "attempt", "turn")))
 
 
 def by_lead(state: Path, since: datetime) -> list[dict[str, Any]]:
@@ -294,9 +348,6 @@ def _set(db: Any, question: int, fields: dict[str, Any], only: str = "1") -> boo
     names = ", ".join(f"{name} = ?" for name in fields)
     values = [*map(storable, fields.values()), question]
     return db.execute(f"UPDATE questions SET {names} WHERE id = ? AND {only}", values).rowcount == 1
-
-
-OPEN = "answered IS NULL AND over IS NULL"
 
 
 def spend(state: Path, seconds: float, at: datetime, led: bool) -> None:
@@ -325,9 +376,10 @@ def settle(state: Path, questions: Iterable[int], how: str, at: datetime) -> Non
 
 def end_others(state: Path, asked: Collection[tuple[str, Any, Any]], at: datetime) -> None:
     """The open questions of any other round are no longer asked, such as when their card was taken
-    away. `asked` has the card, attempt and turn of each round that is."""
+    away. `asked` has the card, attempt and turn of each round that is. The lead's own questions
+    don't depend on a run."""
     for row in still_open(state):
-        if (row["card"], row["attempt"], row["turn"]) not in asked:
+        if not row["from_lead"] and (row["card"], row["attempt"], row["turn"]) not in asked:
             with database(state) as db:
                 _set(db, row["id"], {"over": utc(at)}, OPEN)
 
@@ -341,6 +393,124 @@ def deliver(state: Path, questions: Iterable[int], *places: str) -> None:
             left = json.loads(db.execute(query, (question,)).fetchone()[0] or "[]")
             left = json.dumps([place for place in left if place not in places])
             _set(db, question, {"undelivered": left})
+
+
+# The lead's own questions.
+
+
+def ask_as_lead(
+    state: Path, about: dict[str, Any], questions: list[Question], placed: bool, at: datetime
+) -> list[dict[str, Any]]:
+    """Put a round of the lead's to the operator. `about` has the card, its title and its link, all
+    empty without a card, and the lead's thread. `placed` is whether the card is in a column."""
+    turn = uuid4().hex
+    about = about | {"attempt": LEAD, "step": FROM_LEAD, "turn": turn, "holder": OPERATOR}
+    with database(state) as db:
+        db.execute("BEGIN IMMEDIATE")
+        _keep(db, about, questions, at)
+        db.execute("INSERT INTO lead_rounds (turn, placed) VALUES (?, ?)", (turn, placed))
+    return of_round(state, about["card"], LEAD, turn)
+
+
+def lead_open(state: Path) -> list[list[dict[str, Any]]]:
+    """The lead's own rounds with an open question, whole, the oldest first."""
+    where = f"attempt = '{LEAD}' AND turn IN (SELECT turn FROM questions WHERE {OPEN}) ORDER BY id"
+    return _by_round(_find(state, where))
+
+
+def lead_rounds(state: Path) -> list[dict[str, Any]]:
+    """The lead's own rounds whose answers it hasn't got yet, each with its `questions`."""
+    with database(state) as db:
+        found = rows(db, "SELECT * FROM lead_rounds ORDER BY rowid")
+    where = f"attempt = '{LEAD}' AND turn = ? ORDER BY number"
+    return [
+        row
+        | {"sending": json.loads(row["sending"] or "null")}
+        | {"questions": _find(state, where, row["turn"])}
+        for row in found
+    ]
+
+
+def note_placed(state: Path, turn: str) -> None:
+    """The card of this round was seen in a column."""
+    with database(state) as db:
+        db.execute("UPDATE lead_rounds SET placed = 1 WHERE turn = ?", (turn,))
+
+
+def note_sending(state: Path, turn: str, sending: dict[str, Any]) -> None:
+    """The answers of this round are about to go there."""
+    with database(state) as db:
+        values = (json.dumps(sending), turn)
+        db.execute("UPDATE lead_rounds SET sending = ? WHERE turn = ?", values)
+
+
+def lead_has(state: Path, turn: str) -> None:
+    """The lead has the answers of this round, or it needs none."""
+    with database(state) as db:
+        db.execute("DELETE FROM lead_rounds WHERE turn = ?", (turn,))
+
+
+def withdraw(state: Path, question: int, at: datetime) -> dict[str, Any]:
+    """The lead takes one of its own questions back, unless it's answered."""
+    with database(state) as db:
+        db.execute("BEGIN IMMEDIATE")
+        found = rows(db, "SELECT * FROM questions WHERE id = ?", (question,))
+        if not found:
+            raise TaskError(f"there's no question with the id {question}")
+        row = _shown(found[0])
+        if not row["from_lead"]:
+            raise TaskError(
+                f"question {question} is an agent's. Answer it with `t3rig answer`, or give it to "
+                "the operator with `t3rig pass-on`"
+            )
+        if not _set(db, question, {"over": utc(at)}, OPEN):
+            raise TaskError(f"question {question} {what_became(row)}")
+    return row
+
+
+def end_lead_round(state: Path, turn: str, at: datetime) -> None:
+    """The card that this round of the lead's is about has ended, so nothing in it is open now."""
+    with database(state) as db:
+        db.execute("BEGIN IMMEDIATE")
+        found = db.execute(
+            f"SELECT id FROM questions WHERE attempt = ? AND turn = ? AND {OPEN}", (LEAD, turn)
+        ).fetchall()
+        for (question,) in found:
+            _set(db, question, {"over": utc(at)}, OPEN)
+
+
+def for_lead(asked: list[dict[str, Any]]) -> tuple[str, str]:
+    """The message with the answers to a round of the lead's, and how it starts, which no other
+    message does."""
+    first = asked[0]
+    command = f"t3rig questions --id {first['id']}"
+    start = f"t3rig: the operator's answers to your questions, from `{command}`."
+    about = (
+        f" They're about card {card_ref(first['card'])}. {first['card_url']}"
+        if first["card"]
+        else ""
+    )
+    pieces = [
+        f"{start}{about}\n\nThis message is never a yes by itself. Before you act on an answer, "
+        "read the question and its answer with that command."
+    ]
+    for row in asked:
+        piece = f"### Question {row['number']}: {name(row)}\n"
+        if row["answered"]:
+            where = (
+                f"on {' '.join(row['device'].split())}"
+                if row["how"] == "device"
+                else "on this computer"
+            )
+            piece += f"{quoted(row['answer'])}\n\nAnswered by the operator, {where}."
+        else:
+            piece += "Withdrawn, without an answer."
+        pieces.append(piece)
+    text = "\n\n".join(pieces)
+    if length(text) > MAX_MESSAGE:
+        text = cut(text, MAX_MESSAGE - 200)
+        text += f"\n\n[Cut by t3rig. All of it: `{command}`]"
+    return start, text
 
 
 # Answering.
@@ -483,7 +653,10 @@ def who(row: dict[str, Any]) -> str:
 def view(row: dict[str, Any]) -> dict[str, Any]:
     """A question as the pages show it."""
     whys = []
-    if row["holder"] == OPERATOR:
+    if row["from_lead"]:
+        why = row["marked_why"].rstrip(".")
+        whys.append(f"{FROM_LEAD}{': ' + why if why else ''}.")
+    elif row["holder"] == OPERATOR:
         if row["marked"] == OPERATOR:
             why = row["marked_why"].rstrip(".")
             whys.append(f"Only you can answer this{': ' + why if why else ''}.")
@@ -518,7 +691,7 @@ def what_became(row: dict[str, Any]) -> str:
 def name(row: dict[str, Any]) -> str:
     """The question on one line, for a message."""
     title = "All of it" if row["whole"] else " ".join(row["title"].split())
-    return title if len(title) <= 300 else title[:300] + "…"
+    return title if len(title) <= TITLE else title[:TITLE] + "…"
 
 
 def quoted(text: str) -> str:
@@ -558,12 +731,15 @@ def objected(row: dict[str, Any]) -> str:
 def listed(rows: list[dict[str, Any]]) -> str:
     """A round as `t3rig questions` prints it: everything that's kept, word for word."""
     first = rows[0]
-    out = [f"{card_ref(first['card'])} {first['card_title']}"]
-    out += [f"{first['step']}, round {first['round']}. {first['card_url']}"]
+    about = f"{card_ref(first['card'])} {first['card_title']}" if first["card"] else "About no card"
+    out = [about]
+    out += [f"{first['step']}, round {first['round']}. {first['card_url']}".rstrip()]
     if first["intro"]:
         out += ["", first["intro"]]
     for row in rows:
         out += ["", f"### Question {row['number']}: {name(row)}"]
+        if row["from_lead"]:  # The others go by their card and number.
+            out.append(f"Id: {row['id']}")
         if row["marked"]:
             why = f", {row['marked_why']}" if row["marked_why"] else ""
             out.append(f"For: {row['marked']}{why}")
@@ -578,12 +754,18 @@ def listed(rows: list[dict[str, Any]]) -> str:
             out.append(f"The lead's note: {row['note']}")
         if row["open"] and row["holder"] == LEAD:
             out.append(f"Open. With the lead, for {int(row['waited'] // 60)} minutes.")
+        elif row["open"] and row["from_lead"]:
+            out.append("Open. With the operator.")
         elif row["open"]:
             whys = {"passed": "the lead passed it on", "alone": "there's no lead"}
             why = whys.get(row["holder_why"], "the lead didn't answer in time")
             out.append(f"Open. With the operator: {why}.")
         elif row["answered"] is None:
-            out.append("Not asked any more, and never answered.")
+            out.append(
+                "Withdrawn, and never answered."
+                if row["from_lead"]
+                else "Not asked any more, and never answered."
+            )
         else:
             by = "the lead" if row["answered_by"] == LEAD else "the operator"
             how = f"in {row['how'].upper()}" if row["how"] != "device" else f"on {row['device']}"

@@ -78,7 +78,8 @@ SCHEMA = (
     # See questions.py. A round is the `turn` of a thread that asked it. `holder` is who the
     # question is with, "lead" or "operator", and `waited` the seconds it has counted with the lead.
     # `over` is when it stopped being asked without an answer. `undelivered` is where an objection
-    # still has to go. `changed` leaves out `waited`.
+    # still has to go. `changed` leaves out `waited`. The lead's own questions
+    # have the attempt "lead", and no card if they aren't about one.
     """CREATE TABLE IF NOT EXISTS questions (id INTEGER PRIMARY KEY AUTOINCREMENT,
     card TEXT, card_title TEXT, card_url TEXT, attempt TEXT, step TEXT, round INTEGER, thread TEXT,
     link TEXT, turn TEXT, number INTEGER, intro TEXT, title TEXT, body TEXT, whole INTEGER,
@@ -89,6 +90,9 @@ SCHEMA = (
     over TEXT, objection TEXT, objected TEXT, undelivered TEXT, changed REAL,
     UNIQUE (card, attempt, turn, number))""",
     "CREATE INDEX IF NOT EXISTS questions_by_answer ON questions (answered)",
+    # The lead's own rounds whose answers it hasn't got yet. `placed` is whether the card was ever
+    # seen in a column, and `sending` where the message was about to go.
+    "CREATE TABLE IF NOT EXISTS lead_rounds (turn TEXT PRIMARY KEY, placed INTEGER, sending TEXT)",
 )
 INSERT_STEP = f"""INSERT INTO steps (identity, {", ".join(STEP)})
     VALUES (?{", ?" * len(STEP)}) ON CONFLICT (identity) DO """

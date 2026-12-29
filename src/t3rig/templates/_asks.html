@@ -1,2 +1,3 @@
-{% set count = needing|selectattr("round")|map(attribute="round.mine")|map("length")|sum %}
-{% if count %}{{ count|many }}{% endif %}
+{% set count = namespace(of=needing|selectattr("round")|map(attribute="round.mine")|map("length")|sum) %}
+{% for asks in needing|map(attribute="asks")|list + [board.asks] %}{% set count.of = count.of + asks|map(attribute="round.mine")|map("length")|sum %}{% endfor %}
+{% if count.of %}{{ count.of|many }}{% endif %}

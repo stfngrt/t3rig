@@ -8,6 +8,7 @@ import re
 import shutil
 import signal
 import subprocess
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -512,3 +513,86 @@ def test_the_stand_ins_for_systemd_know_only_their_own(go, tmp_path):
         assert shutil.which(command[0], path=tryout.environment(folder)["PATH"]).startswith(
             str(folder)
         )
+
+
+def test_the_lead_asks_to_merge_and_the_operator_says_yes_on_the_page(go):
+    """Also with a stop before the lead has the answer. A phone does it in the browser's tests."""
+    go("start", "one")
+    page = re.search(r"Pages: (\S+)", go("t3rig", "one", "run"))[1]
+    go("add", "one", "1", "--title", "Say hello", "--label", "workflow::build")
+    go("wait", "one", "1", "implement")
+    go("push", "one", "1")
+    go("end", "one", "1", "Built it.")
+    go("wait", "one", "1", "review")
+    go("end", "one", "1", "Looks right.")
+    go("wait", "one", "1", "Approve")
+    go("checks", "one", "1", "none")
+    assert tryout.until(lambda: states(page) == {"Say hello": "Ready for you"}, 10), states(page)
+    said = go("t3rig", "one", "ask", "--card", "1", typed=MERGE)
+    number = int(re.search(r"has the id (\d+)", said)[1])
+    with urllib.request.urlopen(f"{page}api/board", timeout=10) as reply:
+        columns = json.load(reply)["columns"]
+    (card,) = [card for column in columns for card in column["cards"]]
+    (question,) = card["asks"][0]["round"]["mine"]
+    assert (
+        question["id"] == number and "The lead asks you 1 question. Ready for you" in card["need"]
+    )
+    given = {"id": number, "seen": question["version"], "choice": "Yes, merge it", "text": "Go!"}
+    headers = {"X-T3rig": "1", "Content-Type": "application/json"}
+    body = json.dumps({"answers": [given]}).encode()
+    go("fail", "one", "send")  # The first try to tell the lead.
+    request = urllib.request.Request(f"{page}api/questions/answers", body, headers)
+    with urllib.request.urlopen(request, timeout=10) as reply:
+        assert json.load(reply) == {"sent": [number], "refused": []}
+    go("halt", "one")
+    go("t3rig", "one", "run")
+    told = f"t3rig questions --id {number}"
+    assert tryout.until(lambda: told in go("show", "one", "--full"), 10)
+    shown = go("t3rig", "one", "questions", "--id", str(number))
+    for line in MERGE.splitlines():
+        assert line in shown
+    assert "Answered by the operator on the page" in shown and "> Yes, merge it\n>\n> Go!" in shown
+    assert "answered by the operator already" in go(
+        "t3rig", "one", "withdraw", str(number), fails=True
+    )
+    go("merge", "one", "1")
+    go("wait", "one", "1", "closed")
+    assert go("show", "one", "--full").count(told) == 1
+
+
+MERGE = """### Question 1: May I merge https://github.invalid/example/app/pull/501?
+For: operator, it goes live
+Recommended: Yes, merge it. I read the diff.
+Choices:
+- Yes, merge it: it goes live at once
+- No, not yet: the card waits in Approve
+
+It changes one file."""
+
+
+def test_an_answer_in_t3_and_a_project_without_a_lead(go):
+    go("start", "one", "--no-lead")
+    go("add", "one", "1", "--title", "Paint it")
+    go("t3rig", "one", "run")
+    go("wait", "one", "1", "ready-check")
+    go("end", "one", "1", "### Question 1: Blue?\nRecommended: Yes", "--line", "")
+    go("wait", "one", "1", "Needs answer")
+    assert "With the operator: there's no lead" in go("t3rig", "one", "questions", "1")
+    assert "has no lead" in go("t3rig", "one", "ask", typed=MERGE, fails=True)
+    accept = ("answer", "1", "1", "--because", "docs", "--accept")
+    assert "would be lost" in go("t3rig", "one", *accept, typed="Green", fails=True)
+    go("say", "one", "1", "Blue it is")
+    go("wait", "one", "1", "ready-check")
+    assert "Answered by the operator in T3" in go("t3rig", "one", "questions", "1")
+
+
+def test_a_tasks_yaml_that_git_is_writing_is_read_again(tmp_path):
+    """What let `test_the_version_before_comes_back_with_its_settings` fail at random."""
+    path = tmp_path / "tasks.yaml"
+    path.write_text("")
+    later = threading.Timer(0.3, lambda: path.write_text(tryout.TASKS))
+    later.start()
+    assert tryout.load(path).tracker.repo == tryout.REPO
+    path.write_text("")
+    with pytest.raises(tryout.TaskError, match="non-empty mapping"):
+        tryout.load(path)

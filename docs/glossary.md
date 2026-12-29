@@ -64,7 +64,8 @@ question round
   A turn of a `talks` step that ends with questions instead of an ending line. t3rig posts it on
   the card, which waits in Needs answer with its thread open until every question is answered. Each question
   is either with the {term}`lead`, which has it first, or with the operator, after the lead passed it on or
-  didn't deal with it in time. _Avoid:_ round, alone.
+  didn't deal with it in time. The lead can ask the operator a round of its own, which holds up no card.
+  _Avoid:_ round, alone.
 
 conversation
   A `talks` step's thread across its question rounds, from its first prompt to its ending line.

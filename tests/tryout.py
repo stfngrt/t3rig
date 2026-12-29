@@ -90,6 +90,8 @@ def _fails(self):
 
 Scheduler.work = _fails
 """
+# Instead of its command line: it ends before it reads or writes anything.
+NEVER_STARTS = 'raise SystemExit("this version can\'t start")\n'
 # `systemctl` and `systemd-run`, which this file answers, and `uv run` with the t3rig in `app`.
 SYSTEM = """\
 #!/bin/sh
@@ -155,7 +157,7 @@ def until(holds: Callable[[], Any], seconds: float) -> Any:
 # --- The stand-ins: one server for each try-out.
 
 
-def put_version(folder: Path, version: str, broken: bool = False) -> None:
+def put_version(folder: Path, version: str, broken: str | None = None) -> None:
     """Put t3rig's own code into the folder: a commit's, or for "." this checkout's as it is."""
     source = folder / "src" / "t3rig"
     shutil.rmtree(source, ignore_errors=True)
@@ -169,7 +171,9 @@ def put_version(folder: Path, version: str, broken: bool = False) -> None:
             raise Refused(f"there's no version {version}: {packed.stderr.decode().strip()}")
         with tarfile.open(fileobj=io.BytesIO(packed.stdout)) as archive:
             archive.extractall(folder, filter="data")
-    if broken:
+    if broken == "starting":
+        (source / "cli.py").write_text(NEVER_STARTS)
+    elif broken:
         with (source / "scheduler.py").open("a") as code:
             code.write(NEVER_POLLS)
 
@@ -584,7 +588,7 @@ class StandIns:
         file: str | None,
         text: str | None,
         version: str | None = None,
-        broken: bool = False,
+        broken: str | None = None,
     ) -> str:
         """What a builder does: commit in the card's worktree, push, and open the pull request."""
         threads = self.of(card)
@@ -1203,7 +1207,9 @@ def parser() -> argparse.ArgumentParser:
     push.add_argument("--file", help="the file to write (default: card-<card>.txt)")
     push.add_argument("--text", help="what to write in it (default: something new)")
     push.add_argument("--version", help="also t3rig's code, for --itself: a commit, or .")
-    push.add_argument("--broken", action="store_true", help="that version never polls")
+    broken = "that version fails at this (default: polling)"
+    ways = ("polling", "starting")
+    push.add_argument("--broken", nargs="?", const="polling", choices=ways, help=broken)
     pull = add("pull", "As the lead: open a pull request without a card.", "branch")
     pull.add_argument("--title", default="", help="default: the branch")
     add("resolve", "Resolve the comments on the lines of a card's pull request.", "card")

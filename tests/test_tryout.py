@@ -342,15 +342,17 @@ def test_this_version_takes_over_from_the_one_before(go, itself):
     assert "max_parallel: 3" in text and "Build it well." in text
 
 
-def test_the_version_before_comes_back_with_its_settings(go, itself):
+@pytest.mark.parametrize("fails", ["polling", "starting"])
+def test_the_version_before_comes_back_with_its_settings(go, itself, fails):
     app, update = itself
     before = (app / "tasks.yaml").read_bytes()
-    update("--broken")
+    update("--broken", fails)
     said = go("wait", "one", "1", "Needs answer", "--limit", "60")
     assert "Needs answer" in said
     assert (app / "tasks.yaml").read_bytes() == before and status(app) == ""
     assert json.loads(of_state(app, ".settings.json").read_text()) == OLDER
-    assert "Written into tasks.yaml: max_parallel is 2" in (app.parent / "t3rig.log").read_text()
+    moved = "Written into tasks.yaml: max_parallel is 2" in (app.parent / "t3rig.log").read_text()
+    assert moved == (fails == "polling")
     assert "so the previous one runs again" in go("show", "one", "--full")
     assert not (app / "src" / "t3rig" / "folder.py").exists()
 

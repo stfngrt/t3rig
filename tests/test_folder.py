@@ -611,6 +611,34 @@ def test_this_versions_own_update_is_taken_back(older, monkeypatch, saves):
     assert settings.current(load_project(older.tasks), older.path).parallel == want
 
 
+@pytest.mark.parametrize("stopped", ["at the start", "while moving"])
+def test_a_new_version_that_never_moved_the_settings_is_taken_back(older, monkeypatch, stopped):
+    """It fails as it starts, so the older file still counts beside a tasks.yaml without it."""
+    assert update.main(["start", "--service", "x"]) == 0
+    if stopped == "while moving":  # Written into tasks.yaml, and then the file isn't renamed.
+        settings.move(load_project(older.tasks), older.path)
+        settings.moved_file(older.path).rename(settings.settings_file(older.path))
+        assert "max_parallel: 2" in older.tasks.read_text()
+    assert restore(older.main, older.path, older.before) == []
+    assert git(older.main, "rev-parse", "HEAD") == older.before
+    assert git(older.main, "status", "--porcelain") == ""
+    assert settings.settings_file(older.path).read_text() == older.kept
+
+
+@pytest.mark.parametrize("which", MERGES)
+def test_settings_that_couldnt_be_moved_yet_stay_when_going_back(ready, which):
+    """The same between two versions like this one, with another setting changed by hand since."""
+    settings.settings_file(ready.path).write_text('{"max_parallel": 2}')
+    merged_with(ready, MERGES[which])
+    is_live(ready)
+    ready.tasks.write_text(ready.tasks.read_text() + "wake_lead_minutes: 45\n")
+    assert go_back(ready) == []
+    assert json.loads(settings.settings_file(ready.path).read_text()) == {
+        "max_parallel": 2,
+        "wake_lead_minutes": 45,
+    }
+
+
 def test_a_stop_while_this_versions_own_update_is_taken_back(older, monkeypatch):
     """The version before may start next. It reads only its own file, and finishes nothing."""
     after, seen = os.environ["T3RIG_AFTER"], set()

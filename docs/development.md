@@ -107,7 +107,8 @@ In a script, use a function instead of the alias: `tryout() { uv run python test
 - **t3rig updates itself:** `start one --itself 2d5d045` makes a project that is t3rig at that commit, or with `.` as
   it is in this checkout. `service one start` runs it as systemd would, again after a crash, too.
   `push one 1 --version .` puts this checkout's t3rig into the card's pull request, and once that's merged the service
-  updates itself. With `--broken` that version never polls, so the one before comes back. The helper waits 10 seconds here
+  updates itself. With `--broken` that version never polls, so the one before comes back.
+  With `--broken starting` it ends as it starts, before it moves any settings. The helper waits 10 seconds here
   instead of a minute. `older-settings one '{"max_parallel": 2}'` writes the file in which older versions kept the
   page's settings. `systemctl`, `systemd-run` and `uv` are stand-ins: they never reach the real service.
 - **Nothing waits for good:** each command gives up after a limit and says where things are. A forgotten

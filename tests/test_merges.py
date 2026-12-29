@@ -123,8 +123,8 @@ def approve(rig):  # noqa: F811
 @pytest.mark.parametrize(
     ("kind", "fields", "missing", "label", "then"),
     [
-        ("gitlab", {}, 0, "Ready for you", "merge it to approve"),
-        ("gitlab", {"headPipeline": None}, 0, "Ready for you", "merge it to approve"),
+        ("gitlab", {}, 0, "Ready for you", "Its checks passed: merge it to approve"),
+        ("gitlab", {"headPipeline": None}, 0, "Ready for you", "It has no checks: merge it"),
         (
             "gitlab",
             {"detailedMergeStatus": "CI_STILL_RUNNING", "headPipeline": {"status": "PENDING"}},

@@ -101,10 +101,9 @@ With `workflow::spec`:
 
 1. **spec** reads the code and the card, and asks for the decisions they don't settle, in
    {term}`question rounds <question round>`. Each round is posted on the card, which waits in Needs
-   answer with the thread still open. Answer in the thread, or in a comment and move the card to
-   Ready. Moving it to Ready without a comment accepts the recommended answers. Rounds go on until
-   it's agreed how the result will be tested, and the spec is written. With a {term}`lead`, as here,
-   that thread answers first and brings you only the questions it can't answer. The spec says who
+   answer with the thread still open. With a {term}`lead`, as here, that thread answers first, and
+   "Needs you" shows you only [the questions it can't answer](#questions). Rounds go on until
+   it's agreed how the result will be tested, and the spec is written. The spec says who
    decided what.
 2. The spec replaces the card's description, with your original text kept word for word at the end.
    It starts with `## Summary`: at most five sentences on what you get, what you don't, and what was
@@ -121,7 +120,8 @@ Later steps don't see the comments from before your approval. Everything they ne
 `change` and `careful` start with **ready-check**, a `talks` task. It checks only that the card says
 why it exists and what you asked for in your own words, that a builder wouldn't have to guess
 something that changes the result, that nothing in it is untrue, and that the cards it comes after
-are live. What the code or the docs answer, it adds itself. The rest it asks, with a recommended
+are live. If one isn't, it waits for that by itself, without a question. What the code or the docs answer, it adds
+itself. The rest it asks, with a recommended
 answer: the lead answers first, and you what the lead can't. Its last reply repeats the answers and
 who gave them, because the builder can't see what was said in T3. `workflow::build` skips it, since
 challenge has checked the card or the lead has settled its questions already, and so does
@@ -153,6 +153,7 @@ is the one lasting thread. Run `t3rig lead` inside that thread, and t3rig messag
 - you comment on a card or its open merge request, on whichever host each is, unless an agent building
   it or talking on it was given the comment already;
 - a question round was answered in its thread in T3;
+- you [see one of its answers differently](#questions);
 - a card's merge request was closed without merging;
 - a card's thread waits for a person in T3, for a permission or an answer;
 - a card has two column labels, so t3rig does nothing on it until one is removed;
@@ -163,7 +164,7 @@ It sends nothing when a person moves a card. Each is sent once, also across a re
 can't be sent is tried at every poll until it arrives, unless the card has moved on, and of several
 about where a card is only the newest is sent. The last four are sent again if they stop and come
 back, and one that holds before a lead registers is sent then. A message about Needs answer says
-which it is: questions to answer, a spec to approve, the agent is blocked, no step is left that can fix a check's findings, it has more than one workflow label or an unknown one, the merge request is missing or
+which it is: questions to answer, with how many there are and which the agent marked as yours, a spec to approve, the agent is blocked, no step is left that can fix a check's findings, it has more than one workflow label or an unknown one, the merge request is missing or
 incomplete, a waiting merge request still can't be merged after a fix, going live didn't finish, a
 text for its agent is too long for T3, or something went wrong. One about Approve
 links to the merge request. One about Approve, a spec to approve or Done says if [nobody reviewed the work, or
@@ -243,7 +244,7 @@ Each entry in `tasks` takes:
 | `returns_to` | Makes it a {term}`check`: the earlier step it can send the card back to |
 | `writes_spec: true` | Its reply, from the first `##` heading on, replaces the card's description, above the original text |
 | `comments: false` | It sees only the description, not the comments |
-| `waits: true` | Lets it pause until other cards are done |
+| `waits: true` | Lets it pause until other cards are done. It can have `talks` too |
 | `talks: true` | A reply without an ending line is a {term}`question round`: see below |
 
 At the top level, `merge_requests: true` makes finished work wait at its merge request (it needs
@@ -546,24 +547,93 @@ GitLab, internal notes aren't shown to agents, and lines in a reply that GitLab 
 actions](https://docs.gitlab.com/user/project/quick_actions/) are escaped: `/label ~Ready` could
 otherwise approve work.
 
+(questions)=
 ### Questions
 
 For a task with `talks: true`, a turn that completes without an ending line is a {term}`question
 round`. Its thread stays open, neither settled nor archived. t3rig posts the questions on the card with the thread's link, moves
-the card to Needs answer, and tells the lead. Answer in one of these ways:
+the card to Needs answer, and tells the lead.
 
-- **On t3rig's pages,** on [the card's page](#card-pages) or in "Needs you". That comments and moves the
-  card for you, or accepts all recommended answers.
-- **In T3,** by replying in the thread. While the agent works on it, the card is back in its column.
-- **On the card,** by commenting and moving it to Ready. t3rig sends
-  the comments made since the questions to the same thread, and only a reply from a turn that began
-  after that counts. Without a comment, it tells the agent to go with its recommended answers, unless
-  the agent was already given an answer in T3: then its reply to that counts.
+**t3rig tells the agent how to ask,** so the task's instructions don't have to. This is plain Markdown,
+which people can read in T3 and in the tracker:
+
+```
+What I looked at, in a few sentences.
+
+### Question 1: Should `spec` get 2 reviews?
+For: operator, they'd notice it
+Recommended: Yes, 2. The approved spec says so.
+Choices:
+- Yes, 2: a second look costs about 10 minutes for each spec
+- No, keep 1: what the first look misses is found in the build
+
+Any text that explains the question, as long as needed.
+```
+
+- **`Recommended`** is required. If it starts with the exact words of a choice, it means that choice. Any other text
+  becomes a choice of its own, and t3rig never guesses which one it's near to.
+- **`For`** says who the agent thinks has to answer, `lead` or `operator`, and why.
+- **`Choices`** are what can be picked, each with what it means after a colon. The agent is told to give
+  every question for you two to four.
+- **What isn't in this form** is shown whole, as one question. The same goes for a round where a number
+  appears twice or a `Recommended` is missing. Nothing is lost, and the card doesn't stop for it.
+
+**Each question is with the lead or with you.** A new round is with the {term}`lead`, which answers what it
+can and passes on the rest, with [three commands](#lead-commands). A question goes to you by itself if there's no
+lead, or if the lead has had it for 15 minutes. That time runs only while t3rig runs and isn't
+[paused](#pausing). The lead can still answer until you have.
+
+**You answer** in one of these ways:
+
+- **On t3rig's pages,** in "Needs you" or on [the card's page](#card-pages): pick an answer for each question, or
+  "Something else" and write your own. Any answer can have a note. You can send some now and the rest later.
+- **In T3,** by replying in the thread. While the agent works on it, the card is back in its column. It
+  counts for everything that's still open, and t3rig sends the answers given so far to that thread.
+- **On the card,** by commenting and moving it to Ready. That counts for everything that's still open too. t3rig sends
+  the comments made since the questions to the same thread, with the answers given so far, and only a
+  reply from a turn that began after that counts.
+
+**Once every question has an answer,** the card goes on by itself within a few seconds. t3rig posts one comment with
+each question, its answer and who gave it, and gives the agent the same text.
+
+**Moving the card to Ready answers nothing.** While a question is open, the pages refuse it and lead to the
+questions. If the card was moved in the tracker without a comment, t3rig moves it back each time. The first
+time in a round, it also says on the card which questions are open.
+
+**If you see an answer of the lead's differently,** say so with the button below it, in "Needs you" or on the card's
+page, also when the card is finished. t3rig posts it on the card as your comment and always tells the
+lead. The agent gets it too if it's still in that conversation. It never counts as an answer to another
+question.
 
 This repeats until the agent ends with a line from the table. A conversation waiting for an answer
 before the build doesn't count towards `max_parallel`, and an answered one carries on at once. The
 history gets one entry when the step ends. An empty turn still blocks the card, and so do
 `T3RIG BLOCKED` and a failed turn, unless a [usage limit](#usage-limits) stopped it. Closing the card or moving it to another column stops it.
+
+(lead-commands)=
+#### The lead's commands
+
+Run them in the project's folder. They work while t3rig is stopped or paused too, and it goes on with the
+answers once it runs.
+
+| Command | What it does |
+|---|---|
+| `t3rig questions [<card>]` | Shows the open rounds, with whom each question is, and the answers so far, word for word. With a card, its newest round |
+| `t3rig answer <card> <question> --because <reason>` | Answers it with the text from stdin, or with `--accept` as recommended |
+| `t3rig pass-on <card> <question>` | Gives it to you. A note for you comes from stdin. `--recommend <text>` gives the lead's own recommendation |
+
+```sh
+echo "Green, as in the logo." | t3rig answer 12 1 --because "docs/look.md"
+t3rig pass-on 12 2 --choice "Yes: anyone can see it" --choice "No: only you" < /dev/null
+```
+
+- **An answer by command is always the lead's,** whoever runs the command. It's shown and posted as the
+  lead's, with the reason.
+- **A question marked `For: operator`** is refused without `--said "<your words>"`: what you said about it, and
+  `--because` says where.
+- **`pass-on` needs two to four choices.** If the agent gave none, or poor ones, the lead gives them with
+  `--choice`, and they replace the agent's. A question that reaches you without choices in another way is
+  shown with the recommendation and "Something else".
 
 (usage-limits)=
 ### When Claude's usage limit is reached
@@ -597,9 +667,10 @@ sure to stay whole. If these don't fit, the card goes to Needs answer, and t3rig
 takes the most room, such as the description, the card's comments or those on its merge request.
 Shorten that, then move the card to Ready.
 
-Answers from the card to a question round are never shortened. If they're too long, the card goes back
+Answers to a question round are never shortened. Comments on the card can be too long: then it goes back
 to Needs answer, and its thread stays open. Shorten or delete some of the comments and move the card to
-Ready, or answer in T3.
+Ready, or answer in T3. On the pages, a round's answers together can have 40,000 characters, and one that
+goes past that is refused at once.
 
 (settings)=
 ## Settings
@@ -660,7 +731,9 @@ are still at work. t3rig keeps polling:
 | | During a pause |
 |---|---|
 | An agent that's working | Finishes its step. Its reply is posted and the card moves on, but the next step waits |
-| Cards in Ready | Stay there. That goes for new cards, answers and a no at a merge request |
+| Cards in Ready | Stay there. That goes for new cards, answers and a no at a merge request. Only a card that was moved there with [open questions](#questions) and no comment goes back at once, since that answers nothing |
+| Answers on the pages or by the lead's commands | Are kept. The card goes on after resume |
+| "I see it differently" about an answer of the lead's | Goes on the card and to the lead. The agent gets it at once only if it's working. If it has finished its turn, the objection and its reply wait until resume |
 | A card that waited for other cards, for a {term}`place` or for a [usage limit](#usage-limits) | Waits |
 | An answer typed in the agent's T3 thread | The agent works on it, because t3rig can't prevent that. If the card is in Ready too, the reply waits |
 | A merge request that can't be merged | Stays in Approve. It goes back to its builder after resume, if that's still needed |
@@ -701,6 +774,11 @@ Then come the cards that hold up others: those that keep the {term}`place` anoth
 for. Then come the rest, and last those that only have to wait, such as for running tests. In each part,
 the longest wait is first. It counts from when the last step ended or the questions were posted. If t3rig
 doesn't know that, no time is shown.
+
+**Questions** are asked one by one, [as described above](#questions), under their card. The number at the top of the page counts the
+questions that are with you, and the one beside "Needs you" counts cards. A card whose questions are all with the
+lead is in neither. Below the cards are two folded lists: "With the lead", where you can answer without waiting,
+and "Answered for you", with all the lead's answers of the last 7 days.
 
 What agents and other people wrote is shown as formatted Markdown: cards' descriptions, comments and
 questions, "Why it stopped" on the board, "What it said" in "Needs you", and what each step said, under a
@@ -770,12 +848,23 @@ The comments are those from [people with access](permissions.md#who-reaches-agen
 open the page and after you answer. Reload it for newer ones. If the tracker can't be reached, the page says
 so and shows the rest.
 
-**You can answer there,** and for questions and most stopped cards also in "Needs you". t3rig posts your text
+**You can answer its agent's questions there,** as in "Needs you": see [Questions](#questions). The page also
+keeps all earlier rounds, with who answered each question: "You", with the name of a paired device,
+"The lead", "In T3" or "In a comment".
+
+- **What you've picked or written stays** when the page updates or sending fails. If a question was
+  answered elsewhere meanwhile, the page says so and keeps your text. Reloading the page empties it.
+- **An answer belongs to the question you saw.** If that isn't open any more, or the lead has changed its choices, what
+  they mean, the recommendation or the note since, it's refused. The page then shows the new question with
+  nothing chosen, says that it changed, and keeps your text.
+- **An answer is kept on this computer at once,** also while the tracker or T3 can't be reached. t3rig posts it
+  when it can.
+
+**For other stopped cards** there's a box, for most also in "Needs you". t3rig posts your text
 as a comment, as you wrote it, and moves the card to Ready:
 
 | The card | What you can do |
 |---|---|
-| Asks questions | Send an answer, or accept all recommended answers. If someone has commented since the questions, accepting first posts that you accept the rest, because the agent then gets only the comments |
 | Has a finished spec | Approve it. There's no text box, because a comment and Ready would approve it too. For changes, comment in the tracker, change the label back and move it to Ready |
 | Waits in Approve | Send it back to its builder with what should change. Merging stays on the code host |
 | Couldn't go live | Try again. A comment is optional, since no agent reads it |
@@ -789,7 +878,8 @@ as a comment, as you wrote it, and moves the card to Ready:
   something was posted, and then the program's own error. Your text stays in the box.
 - **The comment counts as yours,** so a text that starts with `t3rig:` or `t3rig ·`, or has a 🤖 line at the
   top or bottom, is refused. t3rig's own hidden markers are taken out.
-- **Questions from before t3rig had this page** are only on the card's page, among its comments.
+- **Questions that were open when t3rig was updated** to asking one by one are shown as one text, with a
+  box for the answer and a button that accepts all recommended answers.
 
 (finished-cards)=
 ### Finished cards

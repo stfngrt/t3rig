@@ -52,6 +52,12 @@ they still arrive.
 - `go_live` commands run in the project's main folder under your account, without a sandbox, after
   every merge. Whoever can merge decides what they run.
 - Anyone who can move a card to Ready can start agent work.
+- **t3rig can't prove that a person answered a question.** On the pages, in a comment or in T3, an agent that may run
+  commands could answer as you. Two things are certain: nothing sent with
+  [t3rig's commands](tasks.md#lead-commands) ever counts as yours, only as the lead's, and an answer on the pages always
+  belongs to the very question that was shown: if the lead changes anything in it meanwhile, the answer is refused.
+- `For: operator` in an agent's question is a hint, not a permission. The lead's command refuses to answer such a question
+  without your words, but t3rig can't check that you said them. "Answered for you" shows them to you.
 - Anyone who can use the pages, paired devices too, can change the [settings on the page](tasks.md#settings), which t3rig
   writes into `tasks.yaml`. Nothing else in the file can be changed there, such as `mode` or `go_live`.
 - Anyone who can use the pages can set a workflow's [review rounds](tasks.md#reviews) to 0. Its cards then reach

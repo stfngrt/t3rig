@@ -1,5 +1,7 @@
 {% extends "base.html" %}
 {% from "_rows.html" import ending %}
+{% from "_round.html" import earlier as rounds %}
+{% block head %}<script src="/static/questions.js" defer></script>{% endblock %}
 {% block title %}{{ copy.ref }} {{ copy.title }}{% endblock %}
 {% macro said(text) %}
 {% if text.excerpt %}
@@ -44,6 +46,10 @@
   </li>
   {% endfor %}
 </ol>
+{% endif %}
+{% if earlier %}
+<h2 class="part">Questions</h2>
+<div data-unit="earlier">{{ rounds(earlier) }}</div>
 {% endif %}
 <h2 class="part">Comments</h2>
 {% if copy.unknown_comments %}

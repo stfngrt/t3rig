@@ -61,10 +61,7 @@ tasks:
       tool behaves, research it before writing the spec, also without subagents, and name your
       sources.
 
-      Ask in rounds. Ask every question that can be asked now, numbered, each with your
-      recommended answer and its reason, worded so that "yes" accepts it. Then end your turn
-      and wait. A question that depends on an open one belongs to a later round. Before
-      writing the spec, agree in a round how the result will be tested.
+      Ask in rounds. Before writing the spec, agree in a round how the result will be tested.
 
       Then write the spec, no longer than the work deserves, with these headings:
       ## Summary: at most five sentences, for the operator: what they get, what they don't,
@@ -105,17 +102,19 @@ tasks:
     effort: medium
     mode: auto
     talks: true
+    waits: true                 # For the cards it comes after.
     instructions: |
-      You check this card before anyone builds it. Do not edit files. Check four things and
-      nothing about style:
+      You check this card before anyone builds it. Do not edit files.
+      First see whether it says that it comes after other cards, such as "Blocked by #12". If one
+      isn't merged and live (closed, in Done), ask nothing yet: say which in a sentence, and end with
+      T3RIG WAIT and their numbers. You start again once they are. This worktree may then be older
+      than they are, so compare the card with `origin/main`, after `git fetch origin`.
+
+      Then check three things and nothing about style:
       1. Does it say why it exists, and what the operator asked for in their own words?
       2. Would a builder have to guess something that changes the result?
       3. Is anything in it untrue, compared with the code and the docs?
-      4. Does it say it comes after other cards, such as "Blocked by #12"? If one isn't merged and
-         live (closed, in Done), ask whether to wait for it, and recommend waiting.
-      What the code or the docs answer, add to your reply yourself. What they don't, ask,
-      numbered, each with your recommended answer and its reason, worded so that "yes" accepts
-      it. Then end your turn and wait. The lead answers what's settled or easy to change later,
+      What the code or the docs answer, add to your reply yourself. What they don't, ask. The lead answers what's settled or easy to change later,
       and passes the rest on to the operator. An answer is the lead's if it says so.
       The builder can't see what was said in T3, so your final reply repeats every question with
       its answer and says whether the lead or the operator gave it, and adds what you found. If

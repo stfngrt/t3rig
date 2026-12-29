@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Needs you{% endblock %}
-{% block head %}<script src="/static/cards.js" defer></script>{% endblock %}
+{% block head %}<script src="/static/questions.js" defer></script><script src="/static/cards.js" defer></script>{% endblock %}
 {% block main %}
-<header class="top"><h1>Needs you</h1></header>
+<header class="top counted-top"><h1>Needs you</h1> <span class="fact" sse-swap="asks">{{ asks|safe }}</span></header>
 <p class="sent" role="status" data-sent></p>
 <!-- Outside the part that updates, so a reason stays. -->
 <p class="sent" role="status" data-renewed></p>

@@ -1,20 +1,21 @@
 """Moving cards, choosing their workflow and answering them from the pages. The tracker still holds
 the state: each change is made there first."""
 
-import re
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import replace
-from typing import TYPE_CHECKING, Annotated
+from typing import TYPE_CHECKING, Annotated, Any
 
-from fastapi import APIRouter, Body, HTTPException
-from fastapi.responses import HTMLResponse, PlainTextResponse
+from fastapi import APIRouter, Body, HTTPException, Request
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
+from pydantic import BaseModel
 
+from t3rig import questions
 from t3rig.boards import Card, TrackerError, by_person, card_ref
 from t3rig.project import APPROVE
-from t3rig.scheduler import answers, unmarked
+from t3rig.scheduler import answers, is_there, unmarked
 from t3rig.services import CODE_HOSTS, TRACKERS
-from t3rig.snapshot import stop
+from t3rig.snapshot import many, stop
 from t3rig.t3 import T3Error
 from t3rig.threads import TaskError
 
@@ -26,21 +27,22 @@ ACCEPT = "For everything not answered above, I accept your recommended answers."
 MAX_ANSWER = 30_000  # Characters. The trackers' programs take the text as one argument.
 
 
+class Given(BaseModel):
+    """An answer from a page: the `id` of the question, `seen` for the version of it that was shown,
+    and the text of the `choice` that was made, or none for an own answer in `text`. With a choice,
+    `text` is a note."""
+
+    id: int
+    seen: str
+    choice: str | None = None
+    text: str = ""
+
+
 def written(text: str) -> str:
     """The person's text as it can be posted: without t3rig's markers, or it could hide answers,
     and without what no program takes."""
     text = text.replace("\r\n", "\n").replace("\0", "")
     return unmarked(text.encode(errors="replace").decode()).strip()
-
-
-def is_there(text: str, comments: list[tuple[int, str]]) -> bool:
-    """Whether one of these comments is this text. A tracker can change the spaces, and escape a
-    line that it would take for a command, such as `/close`."""
-
-    def plain(body: str) -> list[str]:
-        return re.sub(r"(?m)^\\/", "/", body.replace("\r", "")).split()
-
-    return any(plain(body) == plain(text) for _, body in comments)
 
 
 def since_stop(kind: str, comments: list[tuple[int, str]]) -> list[tuple[int, str]]:
@@ -99,6 +101,12 @@ def moves(server: "BoardServer") -> APIRouter:
         if to not in TARGETS:
             raise HTTPException(400, f"Only t3rig moves cards to {names[to]}")
         with fresh(card_id) as card:
+            run = scheduler.runs.get(card_id, {})
+            asked = scheduler.asked(card_id, run) if card.state == run.get("state") else []
+            still = sum(row["open"] for row in asked)
+            if to == "ready" and still and not scheduler.said(card_id):
+                text = f"{card.ref} still has {many(still)} open, which moving it doesn't answer"
+                raise HTTPException(409, {"text": text, "to": f"/cards/{card_id}#round"})
             if (card.state or "") != origin:
                 raise HTTPException(
                     409, f"{card.ref} has moved to {names[card.state or '']} in the meantime"
@@ -165,6 +173,8 @@ def moves(server: "BoardServer") -> APIRouter:
 
         with fresh(card_id, failed) as card:
             kind = waiting(card, key, nothing)
+            if kind == "questions" and scheduler.asked(card_id, scheduler.runs[card_id]):
+                raise HTTPException(409, "Load this page again, to answer each question by itself")
             if accept != (kind == "spec") and not (accept and kind == "questions"):
                 raise HTTPException(
                     400,
@@ -196,6 +206,48 @@ def moves(server: "BoardServer") -> APIRouter:
                 then = f"{posted} couldn't be moved to {ready}.{kept} {again}"
                 raise failure(tracker, then, error) from error
         return f"{'Posted' if text else 'Accepted' if accept else 'Done'}: {card.ref} is in {ready}"
+
+    def person(text: str) -> str:
+        """What the person wrote, as it can be kept."""
+        text = written(text)
+        if len(text) > MAX_ANSWER:
+            raise TaskError(f"That's {len(text):,} characters. At most {MAX_ANSWER:,} can be sent")
+        return text
+
+    @router.post("/api/questions/answers", response_class=JSONResponse)
+    def answer_questions(
+        request: Request, answers: Annotated[list[Given], Body(embed=True, max_length=500)]
+    ) -> dict[str, Any]:
+        """Keep the person's answers, each by itself, so that one that's refused holds up none.
+        Takes no lock that a poll holds, and asks no service. The next poll does the rest."""
+        name = None
+        if (device := request.scope.get("device")) is not None:
+            name = server.devices.known.get(device, {}).get("name") or "another device"
+        sent, refused = [], []
+        for given in answers:
+            try:
+                text, at = person(given.text), scheduler.clock()
+                shown = (given.id, given.seen)
+                questions.answer_as_operator(scheduler.path, *shown, given.choice, text, name, at)
+                sent.append(given.id)
+            except TaskError as error:
+                taken = isinstance(error, questions.Taken)
+                refused.append({"id": given.id, "text": str(error), "taken": taken})
+        server.poll_soon()
+        return {"sent": sent, "refused": refused}
+
+    @router.post("/api/questions/{question}/objection", response_class=PlainTextResponse)
+    def objection(question: int, text: Annotated[str, Body(embed=True)]) -> str:
+        """The person sees an answer of the lead's differently. The next poll posts it."""
+        try:
+            text = person(text)
+            if not text:
+                raise TaskError("Write something first")
+            questions.object_to(scheduler.path, question, text, scheduler.clock())
+        except TaskError as error:
+            raise HTTPException(400, str(error)) from error
+        server.poll_soon()
+        return "Sent. It goes on the card, and to the lead"
 
     @router.post("/api/cards/{card_id}/workflow")
     def workflow(card_id: str, choice: Annotated[str, Body(embed=True)]) -> str:

@@ -194,6 +194,47 @@ body:has(.paused) .pause { display: none; }
 .answer button:not([type]), .answer button:only-of-type { border-color: var(--amber); color: var(--amber); font-weight: 600; }
 .answer output { color: var(--alarm); overflow-wrap: anywhere; }
 
+/* Its questions, one by one. */
+.round { max-width: 760px; margin-top: 12px; }
+.round fieldset { min-width: 0; margin: 0; padding: 14px 0; border: 0; border-top: 1px solid var(--line); }
+.round [data-recommended] { min-height: 38px; margin-bottom: 14px; }
+.round legend { float: left; width: 100%; padding: 0; font-weight: 600; } /* Floated, so the line stays above it. */
+.round legend + * { clear: both; }
+.round legend .fact:not(:empty) { margin-right: 6px; font-weight: 400; }
+.round .why { color: var(--text); font-size: .9375rem; }
+.round .note { margin: 6px 0; padding-left: 10px; border-left: 2px solid var(--line); }
+.option { display: flex; gap: 10px; margin-top: 8px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
+.option:hover { border-color: var(--muted); }
+.option:has(:checked) { border-color: var(--amber); background: var(--raised); }
+.option:has(:focus-visible) { outline: 2px solid var(--amber); outline-offset: 2px; }
+.option input:focus-visible { outline: none; }
+.option b { font-weight: 600; }
+.option input { flex: none; width: 18px; height: 18px; margin: 3px 0 0; accent-color: var(--amber); }
+.option small { margin-left: 4px; color: var(--amber); font-size: .8125rem; font-weight: 600; white-space: nowrap; }
+.meaning { display: block; margin-top: 2px; color: var(--muted); font-size: .875rem; }
+.because { color: var(--text); }
+.round fieldset:not(:has(input:checked)) .add, .round fieldset:has([data-else]:checked) .add, .round [data-noted] .add { display: none; }
+.round fieldset:not([data-noted]):not(:has([data-else]:checked)) .write { display: none; }
+.round fieldset:has([data-else]:checked) .extra, .round fieldset:not(:has([data-else]:checked)) .own { display: none; }
+.round .add { margin-top: 8px; padding: 4px 10px; font-size: .875rem; }
+.round + details { margin-top: 12px; }
+.write { display: block; margin: 10px 0 4px; font-size: .875rem; font-weight: 600; }
+.write textarea { display: block; width: 100%; margin-top: 4px; padding: 8px 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 4px; font-weight: 400; font-size: 1rem; resize: vertical; }
+.round output { color: var(--alarm); overflow-wrap: anywhere; }
+.round fieldset[data-taken] :is(.option, .add) { opacity: .7; }
+.send { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding-top: 14px; border-top: 1px solid var(--line); }
+.send[hidden] { display: none; }
+.send button { min-height: 38px; border-color: var(--amber); color: var(--amber); font-weight: 600; }
+.given > li { padding: 12px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.given h4 { margin: 0; font-size: 1rem; line-height: 1.35; }
+.given .said { margin-top: 4px; }
+.apart { max-width: 760px; margin-top: 18px; }
+.apart > summary, .round details > summary { padding: 4px 0; }
+.apart h3 { font-size: 1rem; }
+.needs h3 small { color: var(--muted); font-size: .875rem; font-weight: 400; }
+.counted-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; max-width: 760px; }
+.sent:focus { outline: none; }
+
 /* A card's page. */
 .card-page { max-width: 760px; overflow-wrap: anywhere; }
 .card-page .said { max-height: none; }

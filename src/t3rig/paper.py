@@ -23,7 +23,7 @@ from t3rig.merges import view as with_requests
 from t3rig.project import Project
 from t3rig.scheduler import Scheduler, launch, rules
 from t3rig.services import CODE_HOSTS
-from t3rig.snapshot import snapshot, urgent
+from t3rig.snapshot import rounds, snapshot, urgent
 from t3rig.state import SAVE_PAPER, database
 from t3rig.threads import (
     MAX_MESSAGE,
@@ -191,7 +191,7 @@ def gather(scheduler: Scheduler, end: datetime, listing: Listing | None = None) 
     for record in scheduler.history.read(since=start):
         steps.setdefault(record["card"], []).append(record)
 
-    board = snapshot(scheduler)
+    board = rounds(scheduler, snapshot(scheduler))
     if scheduler.project.merge_requests:
         board = with_requests(scheduler, board, listing)
     told: list[dict[str, Any]] = []

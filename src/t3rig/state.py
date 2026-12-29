@@ -73,6 +73,20 @@ SCHEMA = (
     "CREATE INDEX IF NOT EXISTS merge_requests_by_card ON merge_requests (card)",
     # How far the merge requests from before were read, by code host.
     "CREATE TABLE IF NOT EXISTS filling (host TEXT PRIMARY KEY, progress TEXT)",
+    # See questions.py. A round is the `turn` of a thread that asked it. `holder` is who the
+    # question is with, "lead" or "operator", and `waited` the seconds it has counted with the lead.
+    # `over` is when it stopped being asked without an answer. `undelivered` is where an objection
+    # still has to go. `changed` leaves out `waited`.
+    """CREATE TABLE IF NOT EXISTS questions (id INTEGER PRIMARY KEY AUTOINCREMENT,
+    card TEXT, card_title TEXT, card_url TEXT, attempt TEXT, step TEXT, round INTEGER, thread TEXT,
+    link TEXT, turn TEXT, number INTEGER, intro TEXT, title TEXT, body TEXT, whole INTEGER,
+    marked TEXT, marked_why TEXT, recommended TEXT, choices TEXT, asked TEXT,
+    holder TEXT, holder_why TEXT, waited REAL, note TEXT, lead_recommended TEXT,
+    lead_choices TEXT,
+    answer TEXT, answered_by TEXT, how TEXT, device TEXT, reason TEXT, said TEXT, answered TEXT,
+    over TEXT, objection TEXT, objected TEXT, undelivered TEXT, changed REAL,
+    UNIQUE (card, attempt, turn, number))""",
+    "CREATE INDEX IF NOT EXISTS questions_by_answer ON questions (answered)",
 )
 INSERT_STEP = f"""INSERT INTO steps (identity, {", ".join(STEP)})
     VALUES (?{", ?" * len(STEP)}) ON CONFLICT (identity) DO """

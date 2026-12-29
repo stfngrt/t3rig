@@ -56,23 +56,23 @@ round
 
 question round
   A turn of a `talks` step that ends with questions instead of an ending line. t3rig posts it on
-  the card, which waits in Needs answer with its thread open until it's answered, in T3 or on the
-  card. The {term}`lead` answers first, and passes on to the operator what it can't. _Avoid:_ round,
-  alone.
+  the card, which waits in Needs answer with its thread open until every question is answered. Each question
+  is either with the {term}`lead`, which has it first, or with the operator, after the lead passed it on or
+  didn't deal with it in time. _Avoid:_ round, alone.
 
 conversation
   A `talks` step's thread across its question rounds, from its first prompt to its ending line.
 
 attempt
   Everything from a card being taken to it reaching done or blocked. Moving it back to Ready starts
-  a new attempt, except for a card in a conversation, where Ready passes on an answer.
+  a new attempt, except for a card in a conversation, where Ready passes on the comments as the answer.
 
 worktree
   The card's git worktree on the branch `issue-<id>`, shared by all its steps.
 
 builder
   The step that builds a card's change: the one its workflow's last {term}`check` returns to, or the
-  first step if there's no check, but never a check itself. A no at the merge request, or a merge request that can't be merged,
+  first step that doesn't wait (`waits`) if there's no check, but never a check itself. A no at the merge request, or a merge request that can't be merged,
   sends the card back to it, in the same thread.
 
 merge request

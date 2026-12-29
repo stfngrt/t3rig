@@ -103,12 +103,14 @@
     const undo = to === undefined ? () => {} : place(card, to);
     let html = null;
     let problem = "";
+    let link = "";
     try {
       const response = await post(`/api/cards/${encodeURIComponent(card.dataset.id)}/${action}`, body);
       if (response.ok) html = await response.text();
       else {
         const { detail } = await response.json().catch(() => ({}));
-        problem = typeof detail === "string" ? detail : `t3rig answered ${response.status}`;
+        problem = detail?.text ?? (typeof detail === "string" ? detail : `t3rig answered ${response.status}`);
+        link = detail?.to;
       }
     } catch {
       problem = "Can't reach t3rig, so nothing may have changed";
@@ -119,6 +121,12 @@
       lock(false);
       card.querySelectorAll("select").forEach(reset);
       say(problem);
+      if (link) {
+        const to = document.createElement("a");
+        to.href = link;
+        to.textContent = "Answer them on its page";
+        status.append(". ", to);
+      }
     } else if (!held && !busy()) {
       show(html);
       return;

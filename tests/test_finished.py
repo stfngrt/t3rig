@@ -707,3 +707,42 @@ def test_an_open_page_of_a_card_that_has_ended_leads_on(rig):  # noqa: F811
     ticks(rig)
     pages.look()
     assert "See what came of it" in pages.server.fragment("card", "1")
+
+
+# An open list follows. It's loaded again whenever its mark changes.
+
+
+def looks(pages):
+    """What a page that loads the list now gets, and the mark it then has."""
+    mark = re.search(r'data-mark="([^"]*)"', pages.server.fragment("filling_cards"))[1]
+    return mark, pages.server.done()["count"]
+
+
+def test_a_list_loaded_in_the_middle_of_a_poll_is_loaded_again(rig, monkeypatch):  # noqa: F811
+    board = rig.board
+    board.rows["1"] = replace(board.rows["1"], state=None)
+    pages, during = Pages(rig), []
+    pages.server.step()
+    board.rows["1"] = replace(board.rows["1"], state="done")
+    listen = rig.listen
+    # Its copy is there, and the pages still have the board from before, with the open card.
+    monkeypatch.setattr(rig, "listen", lambda: (listen(), during.append(looks(pages))))
+    pages.server.step()
+    ((mark, count),), (newer, all_of_them) = during, looks(pages)
+    assert (count, all_of_them) == (0, 1) and newer != mark
+
+
+def test_a_card_that_finishes_while_the_page_is_made_is_on_it_or_loaded(rig, monkeypatch):  # noqa: F811
+    pages = Pages(rig)
+    look, late = pages.server.done, []
+
+    def finishes(**asked):
+        found = look(**asked)
+        if not late:
+            late.append(add(rig, "9", "A late one"))
+        return found
+
+    monkeypatch.setattr(pages.server, "done", finishes)
+    page = pages.http.get("/done").text
+    mark, _ = looks(pages)
+    assert "A late one" in page or f'data-mark="{mark}"' not in page

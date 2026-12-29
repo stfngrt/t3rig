@@ -1,5 +1,6 @@
 // Answering a card on its own page and on "Needs you". Both update by themselves, so what's written in
-// a box is kept, together with the round it's meant for. `post` comes from app.js.
+// a box is kept, together with the round it's meant for. Questions one by one are in questions.js.
+// `post` comes from app.js.
 {
   const region = document.querySelector("[data-units]");
   const sent = document.querySelector("[data-sent]");
@@ -37,10 +38,12 @@
     const focused = region.contains(document.activeElement) ? document.activeElement : null;
     const selection = focused?.name === "text" ? [focused.selectionStart, focused.selectionEnd, focused.scrollTop] : null;
     const gone = [];
+    const folds = new Map([...region.querySelectorAll("details[data-fold]")].map((details) => [details.dataset.fold, details.open]));
+    for (const details of next.querySelectorAll("details[data-fold]")) details.open = folds.get(details.dataset.fold) ?? details.open;
     for (const old of region.querySelectorAll("[data-unit]")) {
       const unit = unitIn(next, old.dataset.unit);
-      const open = [...old.querySelectorAll("details")].map((details) => details.open);
-      unit?.querySelectorAll("details").forEach((details, index) => { details.open = open[index] ?? false; });
+      const open = [...old.querySelectorAll("details:not([data-fold])")].map((details) => details.open);
+      unit?.querySelectorAll("details:not([data-fold])").forEach((details, index) => { details.open = open[index] ?? false; });
       let keep = false;
       for (const form of old.querySelectorAll("form[data-answer]")) {
         if (!inUse(form)) continue;
@@ -54,6 +57,16 @@
           else keep = true;
         }
       }
+      const lost = rounds.keepRound(old, unit, next);
+      const part = unit?.querySelector("h2.part"); // On a card's page, a long description follows.
+      if (lost.length && part) part.before(...lost);
+      else if (lost.length && unit) unit.append(...lost);
+      else if (lost.length) {
+        const [title, rest] = [old.querySelector("h1, h2, h3"), document.createElement("li")];
+        rest.dataset.unit = old.dataset.unit;
+        rest.append(...(title ? [title] : []), ...lost);
+        gone.push(rest);
+      }
       if (keep) gone.push(old);
     }
     if (gone.length) {
@@ -62,6 +75,8 @@
       list.append(...gone);
       next.prepend(list);
     }
+    next.querySelectorAll("form.round").forEach(rounds.tally);
+    const again = focused && rounds.placeOf(focused);
     region.replaceChildren(...next.childNodes);
     if (focused?.isConnected) {
       focused.focus({ preventScroll: true });
@@ -69,11 +84,15 @@
         focused.setSelectionRange(selection[0], selection[1]);
         focused.scrollTop = selection[2];
       }
+    } else if (again) {
+      const next = region.querySelector(again);
+      next?.focus({ preventScroll: true });
+      if (selection && next?.name === "text") next.setSelectionRange(selection[0], selection[1]);
     }
   };
 
   const settle = () => {
-    if (held === null || pending || composing) return;
+    if (held === null || pending || composing || rounds.busy()) return;
     const html = held;
     held = null;
     show(html);
@@ -93,6 +112,7 @@
     if (location.hash === "#questions") document.querySelector("#questions")?.scrollIntoView();
   };
   document.addEventListener("htmx:afterSettle", arrived);
+  document.addEventListener("rounds:done", settle);
   document.addEventListener("compositionstart", () => { composing = true; });
   document.addEventListener("compositionend", () => {
     composing = false;

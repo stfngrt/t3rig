@@ -10,6 +10,28 @@ from test_finished import many
 from test_tryout import go, press  # noqa: F401
 
 pytestmark = pytest.mark.browser  # Left out of a plain `pytest`: they take about a minute.
+ROUND = """It's about the fence.
+
+### Question 1: Which colour?
+For: operator, only you know the taste
+Recommended: Green. The logo has it.
+Choices:
+- Red: seen from afar
+- Green: like the logo
+
+### Question 2: How many posts?
+For: operator, it costs money
+Recommended: Ten. They hold in a storm.
+Choices:
+- Six
+- Ten
+
+### Question 3: Which brush?
+For: lead
+Recommended: Flat. Quicker.
+Choices:
+- Flat
+- Round"""
 INSTALL = "uv run playwright install --only-shell chromium"
 
 
@@ -63,18 +85,26 @@ def run(go):  # noqa: F811
 
 @pytest.fixture
 def asked(go, run):  # noqa: F811
-    """The address of a t3rig whose card 1 asks a question."""
+    """The address of a t3rig whose card 1 asks three questions. The lead passed two on."""
     address = run()
     go("add", "one", "1", "--title", "Paint it", "--body", "Please.\n\n" * 80)
     go("wait", "one", "1", "ready-check")
-    go("end", "one", "1", "1. Which colour?", "--line", "")
+    go("end", "one", "1", ROUND, "--line", "")
     go("wait", "one", "1", "Needs answer")
+    for number in ("1", "2"):
+        go("t3rig", "one", "pass-on", "1", number)
     return address
+
+
+def question(page, title):
+    return page.get_by_role("group", name=title)
 
 
 def write(page):
     """Half an answer, with the cursor inside it."""
-    box = page.get_by_label("Your answer")
+    colour = question(page, "Which colour?")
+    colour.get_by_text("Something else").click()
+    box = colour.get_by_label("Your answer")
     box.fill("Gren")
     box.evaluate("box => box.setSelectionRange(3, 3)")
     return box
@@ -86,7 +116,7 @@ def test_a_half_written_answer_stays_when_the_page_updates(go, asked, page):  # 
     go("add", "one", "2", "--title", "Another", "--column", "Needs answer")
     expect(page.get_by_role("link", name="Another")).to_be_visible()
     page.keyboard.type("e")  # Goes where the cursor was.
-    expect(box.first).to_have_value("Green")
+    expect(box).to_have_value("Green")
 
 
 def test_a_half_written_answer_stays_when_t3rig_restarts(go, run, asked, page):  # noqa: F811
@@ -94,7 +124,7 @@ def test_a_half_written_answer_stays_when_t3rig_restarts(go, run, asked, page): 
     box = write(page)
     page.evaluate("""() => {
       window.locked = false;
-      const look = () => { window.locked ||= document.querySelector("textarea").readOnly; };
+      const look = () => { window.locked ||= document.querySelector("textarea")?.readOnly; };
       const all = { subtree: true, childList: true, attributes: true };
       new MutationObserver(look).observe(document, all);
     }""")
@@ -111,31 +141,221 @@ def test_a_half_written_answer_stays_when_t3rig_restarts(go, run, asked, page): 
     page.keyboard.type("e")
     expect(box).to_have_value("Green")
 
-    # The tracker still fails: the page says so, and keeps the text.
-    page.get_by_role("button", name="Send answer").click()
-    said = page.locator("form[data-answer] output")
-    expect(said).to_contain_text("nothing was posted now. Your text is still in the box.")
-    expect(box).to_have_value("Green")
+    # The tracker still fails. That doesn't stop an answer: t3rig keeps it, and posts it later.
+    page.get_by_role("button", name="Send 1 answer").click()
+    expect(page.locator("[data-sent]")).to_contain_text("Sent 1 answer. 1 still open here.")
+    question(page, "How many posts?").get_by_text("Ten").click()
+    page.get_by_role("button", name="Send 1 answer").click()
+    expect(page.locator("[data-sent]")).to_contain_text("Nothing is open here any more.")
     go("fail", "one", "glab", "0")
-    page.get_by_role("button", name="Send answer").click()
-    expect(page.locator("[data-sent]")).to_contain_text("Posted")
-    assert "comment: Green" in go("show", "one", "1")
+    page.get_by_text("With the lead: 1 question").click()
+    question(page, "Which brush?").get_by_text("Flat").click()
+    page.get_by_role("button", name="Send 1 answer").click()
+    go("wait", "one", "1", "ready-check")
+    assert "Green" in go("show", "one", "1", "--full")
+
+
+def test_whats_chosen_stays_when_t3rig_cant_be_reached(asked, page):
+    page.goto(f"{asked}/needs")
+    box = write(page)
+    page.route("**/api/questions/answers", lambda route: route.abort())
+    page.get_by_role("button", name="Send 1 answer").click()
+    expect(page.get_by_text("Can't reach t3rig, so it may not have been sent")).to_be_visible()
+    expect(box).to_have_value("Gren")
+    page.unroute("**/api/questions/answers")
+    page.get_by_role("button", name="Send 1 answer").click()
+    expect(page.locator("[data-sent]")).to_contain_text("Sent 1 answer")
 
 
 def test_an_answer_thats_out_of_date_is_locked_until_its_question_is_back(go, asked, page):  # noqa: F811
     page.goto(f"{asked}/cards/1")
-    box, send = write(page), page.get_by_role("button", name="Send answer")
+    box, send = write(page), page.get_by_role("button", name="Send 1 answer")
     go("label", "one", "1", "Done")  # In two columns, so nobody knows where it is.
     expect(box).not_to_be_editable()
-    expect(send).to_be_disabled()
+    expect(send).to_be_hidden()
     expect(box).to_have_value("Gren")
-    expect(page.get_by_text("This card has moved on")).to_be_visible()
+    expect(page.get_by_text("the card has moved on")).to_be_visible()
     go("label", "one", "1", "Done", "--remove")
     expect(box).to_be_editable()
-    expect(page.get_by_text("This card has moved on")).to_be_hidden()
+    expect(page.get_by_text("the card has moved on")).to_be_hidden()
     expect(box).to_have_value("Gren")
     send.click()
-    expect(page.locator("[data-sent]")).to_contain_text("Posted")
+    expect(page.locator("[data-sent]")).to_contain_text("Sent 1 answer")
+
+
+BY_LEAD = ("t3rig", "one", "answer", "1", "3", "--because", "docs/tools.md says so")
+
+
+def test_questions_are_answered_one_by_one_on_a_phone(go, asked, phone):  # noqa: F811
+    go(*BY_LEAD, typed="A round one")
+    phone.goto(f"{asked}/needs")
+    expect(phone.get_by_text("2 questions", exact=True)).to_be_visible()
+    colour, posts = question(phone, "Which colour?"), question(phone, "How many posts?")
+    expect(colour.get_by_role("radio").first).to_have_attribute("value", "Green")
+    expect(colour.locator(".option").first).to_contain_text("recommended")
+    expect(colour.locator(".option").first).to_contain_text("The logo has it.")
+    # A finger's width. The page may update right now, so this waits, as `expect` does.
+    phone.wait_for_function("document.querySelector('.option')?.offsetHeight >= 44")
+
+    # Choose one and write something else for the other. The page updates meanwhile.
+    phone.get_by_role("button", name="Take all recommendations").tap()
+    expect(phone.get_by_role("button", name="Send 2 answers")).to_be_visible()
+    colour.get_by_text("Something else").tap()
+    colour.get_by_label("Your answer").fill("Blue, plea")
+    go("add", "one", "2", "--title", "Another", "--column", "Needs answer")
+    expect(phone.get_by_role("link", name="Another")).to_be_visible()
+    phone.keyboard.type("se")
+    expect(colour.get_by_label("Your answer")).to_have_value("Blue, please")
+    expect(posts.get_by_role("radio", name="Ten")).to_be_checked()
+    assert fits(phone)
+
+    # Send only a part, and the rest after a reload.
+    phone.reload()
+    expect(phone.get_by_role("button", name="Send answers")).to_be_visible()  # A reload empties it.
+    colour.get_by_text("Something else").tap()
+    colour.get_by_label("Your answer").fill("Blue, please")
+    expect(phone.get_by_text("1 is still open")).to_be_visible()
+    phone.get_by_role("button", name="Send 1 answer").tap()
+    expect(phone.locator("[data-sent]")).to_have_text("Sent 1 answer. 1 still open here.")
+    expect(colour).to_have_count(0)
+    phone.reload()
+    expect(posts).to_be_visible()
+    expect(colour).to_have_count(0)
+
+    # The lead's answer can be contradicted. The other question stays open meanwhile.
+    phone.get_by_text("The lead answered 1 other").tap()
+    expect(phone.get_by_text("A round one").first).to_be_visible()
+    phone.locator("details[open] summary", has_text="I see it differently").tap()
+    phone.get_by_label("What you’d say instead").first.fill("A flat one!")
+    go("add", "one", "3", "--title", "A third", "--column", "Needs answer")
+    expect(phone.get_by_role("link", name="A third")).to_be_visible()
+    expect(phone.get_by_label("What you’d say instead").first).to_have_value("A flat one!")
+    phone.get_by_role("button", name="Send", exact=True).first.tap()
+    expect(phone.get_by_text("You see it differently:").first).to_be_visible()
+    posts.get_by_text("Six").tap()
+    posts.get_by_role("button", name="Add a note").tap()
+    posts.get_by_label("Your note").fill("Wood is dear.")
+    assert fits(phone)
+    phone.get_by_role("button", name="Send 1 answer").tap()
+    go("wait", "one", "1", "ready-check")
+    said = go("show", "one", "1", "--full")
+    for text in ("Blue, please", "Six", "Wood is dear.", "A round one", "A flat one!"):
+        assert text in said
+
+
+def test_questions_are_answered_with_the_keyboard_alone(go, asked, page):  # noqa: F811
+    go(*BY_LEAD, typed="A round one")
+    page.goto(f"{asked}/cards/1")
+    keys = page.keyboard
+
+    def tab_to(target):
+        for _ in range(60):
+            if target.evaluate("target => target === document.activeElement"):
+                return
+            keys.press("Tab")
+        pytest.fail(f"no way there: {target}")
+
+    colour, posts = question(page, "Which colour?"), question(page, "How many posts?")
+    tab_to(colour.get_by_role("radio").first)
+    keys.press("Space")
+    keys.press("ArrowDown")
+    expect(colour.get_by_role("radio", name="Red")).to_be_checked()
+    keys.press("ArrowDown")
+    tab_to(colour.get_by_label("Your answer"))
+    keys.type("Blue, plea")
+    press(f"{asked}/", "pause")  # The page updates meanwhile.
+    expect(page.get_by_role("button", name="Resume")).to_be_visible()
+    press(f"{asked}/", "resume")
+    expect(page.get_by_role("button", name="Resume")).to_be_hidden()
+    keys.type("se")
+    expect(colour.get_by_label("Your answer")).to_have_value("Blue, please")
+    tab_to(page.get_by_role("button", name="Send 1 answer"))
+    keys.press("Enter")
+    expect(colour.get_by_role("radio")).to_have_count(0)
+    expect(posts.get_by_role("radio").first).to_be_focused()  # Goes on at the next one.
+
+    page.reload()
+    tab_to(page.locator("summary", has_text="The lead answered 1 other"))
+    keys.press("Enter")
+    tab_to(page.locator("summary", has_text="I see it differently").first)
+    keys.press("Enter")
+    tab_to(page.get_by_label("What you’d say instead").first)
+    keys.type("A flat one!")
+    keys.press("Tab")
+    keys.press("Enter")
+    expect(page.get_by_text("You see it differently:").first).to_be_visible()
+
+    page.reload()
+    tab_to(posts.get_by_role("radio").first)
+    keys.press("Space")
+    keys.press("Tab")
+    expect(posts.get_by_role("button", name="Add a note")).to_be_focused()
+    keys.press("Enter")
+    keys.type("They last.")
+    tab_to(page.get_by_role("button", name="Send 1 answer"))
+    keys.press("Enter")
+    expect(page.locator("[data-sent]")).to_be_focused()
+    go("wait", "one", "1", "ready-check")
+    said = go("show", "one", "1", "--full")
+    for text in ("Blue, please", "Ten", "They last.", "A flat one!"):
+        assert text in said
+
+
+def test_a_question_answered_elsewhere_keeps_whats_written(go, asked, page):  # noqa: F811
+    page.goto(f"{asked}/needs")
+    box = write(page)
+    said = ["--because", "in T3", "--said", "take the green", "--accept"]
+    go("t3rig", "one", "answer", "1", "1", *said)
+    expect(page.get_by_text("Answered meanwhile.")).to_be_visible()
+    expect(box).not_to_be_editable()
+    expect(box).to_have_value("Gren")
+
+
+def test_a_question_that_changes_meanwhile_is_shown_anew(go, asked, page):  # noqa: F811
+    page.goto(f"{asked}/needs")
+    posts = question(page, "How many posts?")
+    posts.get_by_text("Ten").click()
+    write(page)
+    change = ("t3rig", "one", "pass-on", "1")
+    go(*change, "1", "--choice", "Red", "--choice", "Black: not the logo's")
+    colour = question(page, "Which colour?")
+    expect(colour.get_by_text("Black")).to_be_visible()
+    expect(colour.get_by_text("This question has changed since you saw it")).to_be_visible()
+    expect(colour.locator("input:checked")).to_have_count(0)
+    expect(posts.get_by_role("radio", name="Ten")).to_be_checked()
+    page.keyboard.type("e")  # The cursor stays too.
+    expect(colour.get_by_role("textbox")).to_have_value("Green")
+    go(*change, "2", typed="Wood is dear.")
+    expect(posts.get_by_text("Wood is dear.")).to_be_visible()
+    expect(posts.get_by_text("nothing is chosen any more")).to_be_visible()
+    expect(posts.locator("input:checked")).to_have_count(0)
+    expect(colour.get_by_role("textbox")).to_have_value("Green")
+    colour.get_by_text("Something else").click()
+    expect(colour.get_by_text("This question has changed")).to_be_hidden()
+    page.get_by_role("button", name="Send 1 answer").click()
+    expect(page.locator("[data-sent]")).to_have_text("Sent 1 answer. 1 still open here.")
+
+
+def test_an_update_waits_while_answers_are_sent(go, asked, page):  # noqa: F811
+    page.goto(f"{asked}/needs")
+    write(page)
+    held = []
+    page.route("**/api/questions/answers", held.append)
+    with page.expect_request("**/api/questions/answers"):
+        page.get_by_role("button", name="Send 1 answer").click()
+    go("add", "one", "2", "--title", "Another", "--column", "Needs answer")
+    go("wait", "one", "2", "Needs answer")
+    held[0].continue_()
+    expect(page.get_by_role("link", name="Another")).to_be_visible()
+    expect(page.locator("[data-sent]")).to_have_text("Sent 1 answer. 1 still open here.")
+    expect(question(page, "Which colour?").get_by_role("radio")).to_have_count(0)
+
+
+def test_ready_leads_to_the_questions_instead(asked, page):
+    page.goto(f"{asked}/board")
+    page.get_by_label("Move #1 to").select_option("Ready")
+    page.get_by_role("link", name="Answer them on its page").click()
+    expect(question(page, "Which colour?")).to_be_in_viewport()
 
 
 def test_a_link_to_the_questions_scrolls_to_them(asked, page):
@@ -329,9 +549,14 @@ def test_an_open_list_follows_when_a_card_finishes(go, run, page):  # noqa: F811
     go("add", "one", "2", "--title", "Build it", "--column", "none")
     page.goto(f"{address}/done")
     expect(page.get_by_text("No card has finished yet")).to_be_visible()
-    press(f"{address}/", "resume")  # So that t3rig has seen both.
+    # Only a card that a poll has seen open can finish. On a slow machine that takes a while.
+    seen = (
+        "async () => JSON.stringify(await (await fetch('/api/board')).json()).includes('Paint it')"
+    )
+    page.wait_for_function(seen)
     go("close", "one", "1")
-    expect(page.get_by_role("link", name="Paint it")).to_be_visible()
+    # It counts as closed at the second poll without it, and polls take long there too.
+    expect(page.get_by_role("link", name="Paint it")).to_be_visible(timeout=60_000)
     expect(page.locator("#count")).to_have_text("1 finished card")
 
 
@@ -345,7 +570,7 @@ def away(go):  # noqa: F811
     local = re.search(r"Pages: (\S+)/", go("t3rig", "one", "run", "--host", "127.0.0.2"))[1]
     go("add", "one", "1", "--title", "Paint it")
     go("wait", "one", "1", "ready-check")
-    go("end", "one", "1", "1. Which colour?", "--line", "")
+    go("end", "one", "1", "1. Which colour?", "--line", "")  # Not in t3rig's form.
     go("wait", "one", "1", "Needs answer")
     return local.replace("127.0.0.1", "127.0.0.2")
 
@@ -373,9 +598,11 @@ def test_a_paired_phone_does_what_the_page_here_does(go, away, phone):  # noqa: 
     pair(go, phone)
     expect(phone.get_by_role("heading", name="Paint it")).to_be_visible()  # What it asked for,
     assert phone.url == f"{away}/cards/1#comments"  # and the code isn't in the address.
+    expect(phone.get_by_text("Which colour?").first).to_be_visible()
+    phone.get_by_text("Something else").tap()
     phone.get_by_label("Your answer").fill("Green")
-    phone.get_by_role("button", name="Send answer").tap()
-    expect(phone.locator("[data-sent]")).to_contain_text("Posted")
+    phone.get_by_role("button", name="Send 1 answer").tap()
+    expect(phone.locator("[data-sent]")).to_contain_text("Sent 1 answer")
     go("wait", "one", "1", "ready-check")
 
     go("add", "one", "2", "--title", "A shed " + "with-a-long-name-" * 9, "--column", "none")

@@ -7,6 +7,7 @@ from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Any
 
+from t3rig import questions
 from t3rig.boards import Card, card_ref
 from t3rig.mcp import SignIn
 from t3rig.project import APPROVE, Project
@@ -239,6 +240,8 @@ def snapshot(scheduler: Scheduler) -> dict[str, Any]:
             "to_approve": to_approve,
             "stop": waits_at,
             "questions": run.get("questions") if talking and card.state == "blocked" else None,
+            # Which round its agent waits at. See `rounds`.
+            "asked": [run["attempt"], run.get("asked")] if talking and waits_at else None,
             # It keeps the place that another card waits for.
             "holds_up": wanted and card.id in scheduler.places,
             "reason": records[-1]["text"]
@@ -270,6 +273,41 @@ def snapshot(scheduler: Scheduler) -> dict[str, Any]:
             {"state": state, "name": name, "cards": columns[state]} for state, name in names.items()
         ],
     }
+
+
+def rounds(scheduler: Scheduler, board: dict[str, Any]) -> dict[str, Any]:
+    """The board with the questions of each round as they are right now, which can be newer than the
+    board. A card needs the person only for those that are with them. A round that an older t3rig
+    posted has none, so its card stays as it is."""
+
+    def shown(card: dict[str, Any]) -> dict[str, Any]:
+        attempt, turn = card["asked"] or (None, None)
+        found = questions.of_round(scheduler.path, card["id"], attempt, turn) if turn else []
+        if not found:
+            return card
+        views = [questions.view(row) for row in found]
+        waiting = [q for q in views if q["open"]]
+        mine = [q for q in waiting if q["holder"] == questions.OPERATOR]
+        lead = [q for q in waiting if q["holder"] == questions.LEAD]
+        need, starts = "", "Its questions are answered, so it goes on at t3rig's next poll"
+        if mine:
+            need, starts = f"Its agent asks you {many(len(mine))}", ""
+        elif lead:
+            starts = f"Its agent asks {many(len(lead))}, with the lead for now"
+        elif scheduler.paused():
+            starts = "Its questions are answered. Goes on after resume"
+        if card["needs_input"]:
+            need = card["need"]
+        step = found[0]["step"]
+        about = {"mine": mine, "lead": lead, "answered": [q for q in views if not q["open"]]}
+        return card | {"need": need, "starts": starts, "round": about | {"step": step}}
+
+    columns = [c | {"cards": [shown(card) for card in c["cards"]]} for c in board["columns"]]
+    return board | {"columns": columns}
+
+
+def many(count: int) -> str:
+    return f"{count} question{'' if count == 1 else 's'}"
 
 
 def to_come(project: Project, run: dict) -> list[str]:

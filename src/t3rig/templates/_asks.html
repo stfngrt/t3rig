@@ -1,0 +1,2 @@
+{% set count = needing|selectattr("round")|map(attribute="round.mine")|map("length")|sum %}
+{% if count %}{{ count|many }}{% endif %}

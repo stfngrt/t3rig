@@ -29,21 +29,23 @@ from fastapi.responses import HTMLResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from jinja2 import Environment, PackageLoader
 
-from t3rig import done, finished, merges, paper, settings
+from t3rig import done, finished, merges, paper, questions, settings
 from t3rig.boards import card_ref
 from t3rig.devices import Devices
 from t3rig.guard import HOST, LOCAL, Guard, cookie_name
-from t3rig.markdown import markdown
+from t3rig.markdown import in_line, markdown
 from t3rig.mcp import LOGIN, read_sign_in, renew
 from t3rig.moves import moves
 from t3rig.pause import pause, read_pause, resume, when
-from t3rig.scheduler import QUESTIONS, Scheduler, now, unmarked
+from t3rig.scheduler import LOOK_SECONDS, QUESTIONS, Scheduler, now, unmarked
 from t3rig.services import CODE_HOSTS
 from t3rig.snapshot import (
     about_sign_in,
     held,
     in_order,
+    many,
     needing,
+    rounds,
     snapshot,
     summary,
     urgent,
@@ -67,7 +69,7 @@ CLOSING: ContextVar[tuple[str, int] | None] = ContextVar("closing", default=None
 STREAM_SECONDS = 24 * 60 * 60  # Then a paired device connects again, which renews its cookie.
 FRAGMENTS = (
     *("pause", "summary", "board", "log", "badge", "renew", "needs", "merges", "writing"),
-    *("filling_cards", "filling_requests"),
+    *("filling_cards", "filling_requests", "asks"),
 )
 # The last row that's shown, as `done.py` names it.
 AfterCard = Annotated[str, Query(pattern=r"^(\S+ \S+)?$")]
@@ -156,7 +158,9 @@ class BoardServer:
         self.templates.filters["on"] = on
         self.templates.filters["waited"] = waited
         self.templates.filters["markdown"] = markdown
+        self.templates.filters["in_line"] = in_line
         self.templates.filters["unmarked"] = unmarked
+        self.templates.filters["many"] = many
         self.templates.globals["login"] = LOGIN
         self.templates.globals["address"] = address
         code = scheduler.configured.code_host
@@ -322,6 +326,18 @@ class BoardServer:
             await self.notify()
             await asyncio.sleep(self.interval)
 
+    async def watch_answers(self) -> None:
+        """Poll as soon as someone answered, passed on or objected, here or with a command."""
+        path = self.scheduler.path
+        seen = await asyncio.to_thread(questions.mark, path)
+        while True:
+            await asyncio.sleep(LOOK_SECONDS)
+            with suppress(TaskError):  # The next poll says what's wrong with the database.
+                newest = await asyncio.to_thread(questions.mark, path)
+                if newest != seen:
+                    seen = newest
+                    self.poll_soon()
+
     async def keep_filling(self) -> None:
         while True:
             await asyncio.sleep(self.interval)
@@ -370,7 +386,7 @@ class BoardServer:
     def shown(self) -> tuple[dict[str, Any], dict[str, str] | None]:
         """The board as the pages show it, and the pause as it is right now."""
         paused = read_pause(self.scheduler.path)
-        board = held(self.board) if paused else self.board
+        board = rounds(self.scheduler, held(self.board) if paused else self.board)
         if self.merging:
             kept = done.kept(self.scheduler.path)
             board = merges.view(self.scheduler, board, self.listing, bool(paused), kept)
@@ -390,6 +406,17 @@ class BoardServer:
         open_ = self.columns().get(card_id, "done") != "done" or card_id in self.scheduler.runs
         return None if open_ else done.card(self.scheduler, card_id)
 
+    def for_you(self) -> list[dict[str, Any]]:
+        """What the lead answered in the last 7 days, the newest first."""
+        since = questions.week(self.scheduler.clock())
+        return [questions.view(row) for row in questions.by_lead(self.scheduler.path, since)]
+
+    def rounds(self, card_id: str, but: list[Any] | None = None) -> list[list[dict[str, Any]]]:
+        """A card's question rounds, the newest first, without the one its agent waits at."""
+        found = questions.of_card(self.scheduler.path, card_id)
+        found = [x for x in found if [x[0]["attempt"], x[0]["turn"]] != but]
+        return [[questions.view(row) for row in rows] for rows in reversed(found)]
+
     def about(self, board: dict[str, Any], card_id: str) -> dict[str, Any]:
         """What only a card's own page shows. Its card is None once it has left the board."""
         found = [(card, c["name"]) for c in board["columns"] for card in c["cards"]]
@@ -404,6 +431,7 @@ class BoardServer:
             "body": source.body if source else "",
             "request": next(iter(rows), None),
             "default": self.scheduler.project.default,
+            "earlier": self.rounds(card_id, card and card["asked"]),
             "finished": self.copy(card_id) is not None,
         }
 
@@ -426,6 +454,7 @@ class BoardServer:
             about_sign_in=about,
             needing=needing(board),
             groups=in_order(board),
+            every_card=[card for column in board["columns"] for card in column["cards"]],
             urgent=urgent(board),
             listing_error=self.listing_error,
             events=list(self.events),
@@ -436,14 +465,20 @@ class BoardServer:
             writing=self.writing,
             written=self.written,
             paper_error=self.paper_error,
-            filling=done.filling(self.scheduler) if name.startswith("filling") else None,
+            for_you=self.for_you() if name == "needs" else [],
+            filling=done.filling(self.scheduler, self.columns())
+            if name.startswith("filling")
+            else None,
             fill_error=self.fill_error,
             has_today=today in paper.editions(self.scheduler.path)[:1],
             **(self.about(board, card_id) if card_id else {}),
         )
 
     def page(self, here: str, template: str | None = None, **values: Any) -> str:
+        """`values` can have functions, for what has to be as new as the fragments at least. Then
+        an open page loads it again if it changes meanwhile."""
         fragments = {name: self.fragment(name) for name in FRAGMENTS}
+        values = {key: value() if callable(value) else value for key, value in values.items()}
         project = self.board["project"]
         return self.templates.get_template(f"{template or here}.html").render(
             fragments
@@ -481,7 +516,7 @@ class BoardServer:
         """A card's page. It loads the comments by itself, so a slow tracker doesn't hold it up. A
         finished one's page has them already. None if t3rig knows no such card."""
         if copy := self.copy(card_id):
-            return self.page("card", "finished", copy=copy)
+            return self.page("card", "finished", copy=copy, earlier=self.rounds(card_id))
         if card_id not in self.columns():
             return None
         return self.page("card", card=self.fragment("card", card_id), card_id=card_id)
@@ -571,7 +606,12 @@ def create_app(server: BoardServer, host: str | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         server.loop = asyncio.get_running_loop()
-        loops = [server.run(), server.keep_filling(), *([server.watch()] if server.merging else [])]
+        loops = [
+            server.run(),
+            server.keep_filling(),
+            server.watch_answers(),
+            *([server.watch()] if server.merging else []),
+        ]
         tasks = [asyncio.create_task(loop) for loop in loops]
         try:
             yield
@@ -624,7 +664,9 @@ def create_app(server: BoardServer, host: str | None = None) -> FastAPI:
 
         @app.get("/merge-requests", response_class=HTMLResponse)
         def merge_requests_page(card: str = "", shown: Shown = done.PART) -> str:
-            return server.page("merges", found=server.ended_requests(card=card, shown=shown))
+            return server.page(
+                "merges", found=lambda: server.ended_requests(card=card, shown=shown)
+            )
 
         @app.get("/merge-requests/list", response_class=HTMLResponse)
         def merge_requests_list(
@@ -642,7 +684,8 @@ def create_app(server: BoardServer, host: str | None = None) -> FastAPI:
 
     @app.get("/done", response_class=HTMLResponse)
     def done_page(q: str = "", workflow: str = "", how: str = "", shown: Shown = done.PART) -> str:
-        return server.page("done", found=server.done(q=q, workflow=workflow, how=how, shown=shown))
+        asked = {"q": q, "workflow": workflow, "how": how, "shown": shown}
+        return server.page("done", found=lambda: server.done(**asked))
 
     @app.get("/done/list", response_class=HTMLResponse)
     def done_list(

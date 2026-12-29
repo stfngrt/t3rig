@@ -10,7 +10,7 @@ from test_merge_requests import build, git, merge, replace_scheduler, reply, rig
 from test_paper import TODAY, desk, finished, story, words, write  # noqa: F401
 from test_places import ready
 from test_scheduler import runner, speccing  # noqa: F401
-from test_talks import talking, thread, to, turn  # noqa: F401
+from test_talks import older, talking, thread, to, turn  # noqa: F401
 
 from t3rig.boards import BoardConfig, TrackerError
 from t3rig.moves import ACCEPT, MAX_ANSWER, written
@@ -59,7 +59,9 @@ class Pages:
 
 @pytest.fixture
 def asked(talking):  # noqa: F811
+    """A round that was open when t3rig learned to ask one by one: it's still one text."""
     turn(talking, "1. **Blue?** Yes: it matches.")
+    older(talking)
     return Pages(talking)
 
 
@@ -198,6 +200,7 @@ def test_an_outdated_question_is_refused(asked):
     asked.rig.tick()
     refused(asked.send("Green", key=old), 409, "In progress")
     turn(asked.rig, "2. Dark?")
+    older(asked.rig)
     asked.look()
     for accept in (False, True):
         text = "" if accept else "Green"
@@ -311,6 +314,7 @@ def test_the_same_words_in_an_earlier_round_dont_count(asked):
     assert asked.send("Yes").status_code == 200
     asked.rig.tick()
     turn(asked.rig, "2. Dark?")
+    older(asked.rig)
     asked.look()
     assert asked.send("Yes").status_code == 200 and asked.notes().count("Yes") == 2
 

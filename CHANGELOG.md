@@ -41,8 +41,19 @@ the version is 0.x, a minor version can change behaviour.
   can do on this computer. The Settings page lists the devices and removes them. **If you use `--host` today:** the
   pages at that address could be read by anyone and now need pairing, `127.0.0.1` is served as well, and an
   address that isn't there no longer stops the start.
-- **`talks`:** a step can ask the operator questions in rounds, in one thread, answered in T3 or on
-  the card. This repository's `spec` step uses it.
+- **`talks`:** a step can ask the operator questions in rounds, in one thread, answered on t3rig's pages, in T3 or on
+  the card. This repository's `spec` and `ready-check` steps use it.
+- **"Needs you" asks one question at a time, and only what the lead can't answer.** Each has choices to pick from, the
+  recommended one first, and "Something else". You can send some answers now and the rest later. Every question goes to the
+  lead first, and to you if it passes it on, or after 15 minutes. What it answered for you is listed with its reason, and you can
+  say that you see it differently. When all are answered, the card goes on by itself, and its page keeps who answered what.
+  The lead has three new commands: `t3rig questions`, `answer` and `pass-on`. t3rig tells agents how to ask, so
+  instructions don't have to. The version before still works with the database.
+- **Moving a card to Ready no longer accepts the recommended answers.** While a question is open, t3rig's pages refuse it, and a
+  move in the tracker without a comment is undone. **If you relied on that:** press "Take all recommendations", then send.
+- **"Its checks passed"** replaces "Everything passed" at a merge request, which could stand right above "Nobody
+  reviewed this".
+- **An open "Done" page no longer misses a card** that finished while the page was being put together.
 - **`lead`** makes a T3 thread the project's lead. t3rig messages it when a card stops or is done,
   when a card's thread waits for a person in T3, when a card in progress or in review has no run,
   and when its polls have failed for 10 minutes and once they work again. Each is sent once, also

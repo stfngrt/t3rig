@@ -152,6 +152,12 @@ def requests_of(state: Path, cards: Collection[str]) -> dict[str, list[dict[str,
     return of
 
 
+def over(card: Mapping[str, Any], board: Mapping[str, str]) -> bool:
+    """Whether a card with a copy is finished now. `board` is as in `cards`."""
+    column = board.get(card["card"], "done")
+    return column == "done" or (column == "" and card["how"] == "away")
+
+
 def cards(
     scheduler: Scheduler,
     board: Mapping[str, str],
@@ -165,13 +171,9 @@ def cards(
     that's open: one that was opened again isn't finished just now. `after` is the last row of the
     part before, by its `next`: rows can have been added above it since, so its number won't do."""
 
-    def over(card: dict[str, Any]) -> bool:
-        column = board.get(card["card"], "done")
-        return column == "done" or (column == "" and card["how"] == "away")
-
     state, q = scheduler.path, q.strip()[:LONGEST_SEARCH]
-    every = [card for card in search(state, "") if over(card)]
-    found = [card for card in search(state, q) if over(card)] if q else every
+    every = [card for card in search(state, "") if over(card, board)]
+    found = [card for card in search(state, q) if over(card, board)] if q else every
     found = [c for c in found if workflow in ("", c["workflow"] or "none")]
     found = [c for c in found if how in ("", c["how"])]
     last = tuple(after.split(" "))
@@ -252,10 +254,11 @@ def requests(
     }
 
 
-def filling(scheduler: Scheduler) -> dict[str, Any]:
+def filling(scheduler: Scheduler, board: Mapping[str, str]) -> dict[str, Any]:
     """What the lists are still missing: how many finished cards from before are to be filled in
     (`old`), how many copies couldn't be completed yet, with the newest reason, and whether the
-    merge requests from before are still being read. `mark` tells whether the lists changed."""
+    merge requests from before are still being read. `mark` tells whether the lists changed. `board`
+    is as in `cards`: in the middle of a poll, a card can have its copy and still be open there."""
     with database(scheduler.path) as db:
         waiting = rows(
             db,
@@ -265,6 +268,7 @@ def filling(scheduler: Scheduler) -> dict[str, Any]:
             f"""SELECT max(changed) FROM (SELECT max(changed) AS changed FROM finished_cards UNION
             SELECT max(changed) FROM merge_requests WHERE {ENDED})"""
         ).fetchone()
+        copies = rows(db, "SELECT card, how FROM finished_cards ORDER BY card")
         code = scheduler.project.merge_requests and scheduler.project.code_host
         about = {"done": True}
         if code:
@@ -275,6 +279,7 @@ def filling(scheduler: Scheduler) -> dict[str, Any]:
     going = ",".join(
         f"{i}:{run['state']}" for i, run in dict(scheduler.runs).items() if "live" in run
     )
+    left_out = ",".join(copy["card"] for copy in copies if not over(copy, board))
     problems = [row["problem"] for row in waiting if row["problem"]]
     return {
         "old": sum(1 for row in waiting if row["filled"] and not row["problem"]),
@@ -282,7 +287,7 @@ def filling(scheduler: Scheduler) -> dict[str, Any]:
         "problem": problems[-1] if problems else "",
         "requests": not about["done"],
         "requests_problem": about.get("problem", ""),
-        "mark": f"{newest or ''} {going}".strip(),
+        "mark": f"{newest or ''} {going} {left_out}".strip(),
     }
 
 

@@ -297,7 +297,6 @@ def held(talking):  # noqa: F811
     turn(talking, "1. Blue?")
     hold(talking)
     to(talking, "1", "ready")
-    talking.tick()
     at_work(talking, T3_ANSWER)
     talking.tick()
     return talking

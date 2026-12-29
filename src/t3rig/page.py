@@ -21,6 +21,7 @@ from jinja2 import Environment, PackageLoader
 
 from t3rig import merges, paper, settings
 from t3rig.boards import card_ref
+from t3rig.markdown import markdown
 from t3rig.moves import moves
 from t3rig.pause import pause, read_pause, resume, when
 from t3rig.scheduler import Scheduler, now
@@ -80,6 +81,7 @@ class BoardServer:
         self.templates = Environment(loader=PackageLoader("t3rig", "templates"), autoescape=True)
         self.templates.filters["ago"] = ago
         self.templates.filters["when"] = when
+        self.templates.filters["markdown"] = markdown
         self.closing = False
         self.loop: asyncio.AbstractEventLoop | None = None
 

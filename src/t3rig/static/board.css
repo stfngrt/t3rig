@@ -30,7 +30,7 @@ main { display: flex; flex-direction: column; min-height: 0; padding: 18px 0 0; 
 .steps .current::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 5px; border-radius: 50%; background: var(--accent); vertical-align: middle; }
 .note, .reason { margin-top: 6px; font-size: .8125rem; }
 .needs-you .note { color: var(--amber); }
-.reason p { margin-top: 4px; }
+.reason .said { margin-top: 4px; }
 
 .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 8px 0 -4px -7px; font-size: .8125rem; }
 .controls select { min-width: 0; max-width: 100%; field-sizing: content; padding: 3px 2px; background: transparent; color: var(--muted); border: 1px solid transparent; border-radius: 4px; cursor: pointer; }

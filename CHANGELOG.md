@@ -23,6 +23,11 @@ the version is 0.x, a minor version can change behaviour.
 - **Agents' texts are formatted on t3rig's pages:** why a card stopped, on the board and in "Needs you", and
   what each step said, in the paper, also in older ones. Headings, lists, tables, code and links are shown as
   such instead of raw Markdown. HTML in a text is shown as text, and images as links.
+- **A page for each card,** with its description, steps and comments, where you can answer it: send an answer,
+  accept all recommended answers, approve a spec, or send a merge request back with changes. "Needs you" shows
+  the questions with the same box. An answer to an outdated question is refused, and nothing is posted twice.
+- **"Needs you" starts with what holds up other cards,** then the longest wait, and says how long each card has
+  waited. A card whose merge request is missing or incomplete no longer shows up as a spec to approve.
 - **`talks`:** a step can ask the operator questions in rounds, in one thread, answered in T3 or on
   the card. This repository's `spec` step uses it.
 - **`lead`** makes a T3 thread the project's lead. t3rig messages it when a card stops or is done,

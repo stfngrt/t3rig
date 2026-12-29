@@ -1,0 +1,15 @@
+{% if error %}
+<p class="error">Can’t get the comments: {{ error }}</p>
+<p><a href="{{ url }}">Open the card in the tracker</a></p>
+{% else %}
+<ol class="comments">
+  {% for comment in comments %}
+  <li{% if loop.index0 == last_round %} id="questions"{% endif %}>
+    <div class="said">{{ comment.text|unmarked|markdown(3) }}</div>
+    <p class="fact"><a href="{{ comment.url }}">Open it in the tracker</a></p>
+  </li>
+  {% else %}
+  <li class="fact">None from people with access to the project.</li>
+  {% endfor %}
+</ol>
+{% endif %}

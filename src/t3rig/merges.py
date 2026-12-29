@@ -75,7 +75,10 @@ def view(
         card_id = card_of(request, places.keys() | runs.keys() | closed.keys())
         card, column = places.get(card_id, (None, None))
         row = {"title": request.title, "url": request.url, "opened": request.opened}
-        row |= {"ref": card_ref(card_id) if card_id else "", "card": card["url"] if card else ""}
+        row |= {
+            "ref": card_ref(card_id) if card_id else "",
+            "card": f"/cards/{card_id}" if card else "",
+        }
         if request.state == "merged" or request.iid in over:  # The poll can see a merge first.
             label, then = fate(scheduler, request, card_id, card, runs, closed)
             merged.append(row | {"merged": request.merged, "label": label, "next": then})

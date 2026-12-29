@@ -24,8 +24,8 @@ from t3rig.boards import card_ref
 from t3rig.markdown import markdown
 from t3rig.moves import moves
 from t3rig.pause import pause, read_pause, resume, when
-from t3rig.scheduler import Scheduler, now
-from t3rig.snapshot import held, needing, snapshot, summary, urgent
+from t3rig.scheduler import QUESTIONS, Scheduler, now, unmarked
+from t3rig.snapshot import held, in_order, needing, snapshot, summary, urgent
 from t3rig.state import load_state, save_state
 from t3rig.threads import T3, T3Code, TaskError
 
@@ -36,14 +36,24 @@ FRAGMENTS = ("pause", "summary", "board", "log", "badge", "needs", "merges", "wr
 MARKS = {"done": "✓", "changes": "↩", "blocked": "!", "waiting": "…", "withdrawn": "×"}
 
 
-def ago(timestamp: str | None) -> str:
-    if not timestamp:
-        return "never"
+def lasted(timestamp: str) -> str:
+    """How long ago this was, or "" for less than a minute."""
     seconds = int((datetime.now(UTC) - datetime.fromisoformat(timestamp)).total_seconds())
     for size, unit in ((86400, "d"), (3600, "h"), (60, "min")):
         if seconds >= size:
-            return f"{seconds // size} {unit} ago"
-    return "just now"
+            return f"{seconds // size} {unit}"
+    return ""
+
+
+def ago(timestamp: str | None) -> str:
+    if not timestamp:
+        return "never"
+    long = lasted(timestamp)
+    return f"{long} ago" if long else "just now"
+
+
+def waited(timestamp: str) -> str:
+    return f"It has waited {lasted(timestamp) or 'less than a minute'}"
 
 
 def sse_message(event: str, data: str) -> str:
@@ -81,7 +91,9 @@ class BoardServer:
         self.templates = Environment(loader=PackageLoader("t3rig", "templates"), autoescape=True)
         self.templates.filters["ago"] = ago
         self.templates.filters["when"] = when
+        self.templates.filters["waited"] = waited
         self.templates.filters["markdown"] = markdown
+        self.templates.filters["unmarked"] = unmarked
         self.closing = False
         self.loop: asyncio.AbstractEventLoop | None = None
 
@@ -232,7 +244,27 @@ class BoardServer:
             board = merges.view(self.scheduler, board, self.listing, bool(paused))
         return board, paused
 
-    def fragment(self, name: str) -> str:
+    def on_board(self, card_id: str | None) -> bool:
+        return any(card["id"] == card_id for c in self.board["columns"] for card in c["cards"])
+
+    def about(self, board: dict[str, Any], card_id: str) -> dict[str, Any]:
+        """What only a card's own page shows. Its card is None once it has left the board."""
+        found = [(card, c["name"]) for c in board["columns"] for card in c["cards"]]
+        card, column = next(((x, name) for x, name in found if x["id"] == card_id), (None, ""))
+        source = self.scheduler.cards.get(card_id)
+        listed = board.get("merge_requests") or {"open": [], "merged": []}
+        rows = [r for r in listed["open"] + listed["merged"] if r["ref"] == card_ref(card_id)]
+        return {
+            "card": card,
+            "ref": card_ref(card_id),
+            "column": column,
+            "body": source.body if source else "",
+            "request": next(iter(rows), None),
+            "default": self.scheduler.project.default,
+        }
+
+    def fragment(self, name: str, card_id: str | None = None) -> str:
+        """`card_id` is for the fragment "card" alone, the part of its page that updates."""
         today = date.today().isoformat()
         board, paused = self.shown()
         working = [
@@ -245,6 +277,7 @@ class BoardServer:
             working=working,
             summary=summary(board),
             needing=needing(board),
+            groups=in_order(board),
             urgent=urgent(board),
             listing_error=self.listing_error,
             events=list(self.events),
@@ -257,6 +290,7 @@ class BoardServer:
             written=self.written,
             paper_error=self.paper_error,
             has_today=today in paper.editions(self.scheduler.path)[:1],
+            **(self.about(board, card_id) if card_id else {}),
         )
 
     def page(self, here: str, template: str | None = None, **values: Any) -> str:
@@ -282,11 +316,37 @@ class BoardServer:
                 return None
             values = paper.view(edition, day, days, today)
             values["story"] = values["stories"][place - 1] if place else None
+        # A card on the board has its own page here. A closed one is only in the tracker.
+        cards = [card for column in self.board["columns"] for card in column["cards"]]
+        pages = {card["url"]: f"/cards/{card['id']}" for card in cards}
         return self.page(
             "paper",
             **{"when": "No paper yet", "place": place} | values,
             tree=paper.tree(path, day, today),
             today=today.isoformat(),
+            pages=pages,
+        )
+
+    def card(self, card_id: str) -> str:
+        """A card's page. It loads the comments by itself, so a slow tracker doesn't hold it up."""
+        if not self.on_board(card_id):
+            return self.page("card", "nocard", ref=card_ref(card_id), checked=self.checked)
+        return self.page("card", card=self.fragment("card", card_id), card_id=card_id)
+
+    def comments(self, card_id: str) -> str | None:
+        """A card's comments, asked for now. None if it isn't on the board."""
+        card = self.scheduler.cards.get(card_id)
+        if card is None:
+            return None
+        board, said, error = self.scheduler.board, [], ""
+        try:
+            for i, text in board.comments(card_id):
+                said.append({"url": board.comment_url(card, i), "text": text})
+        except Exception as caught:  # Also an odd answer. The rest of the page is still right.
+            said, error = [], str(caught) or repr(caught)
+        asked = [i for i, comment in enumerate(said) if QUESTIONS in comment["text"]]
+        return self.templates.get_template("_comments.html").render(
+            comments=said, error=error, last_round=asked[-1] if asked else None, url=card.url
         )
 
     def settings(self) -> str:
@@ -305,15 +365,19 @@ class BoardServer:
         values = {"q": q, "tree": tree, "today": today.isoformat()}
         return self.page("archive", **values, months=list(months.items()))
 
-    async def stream(self, disconnected: Callable[[], Awaitable[bool]]) -> AsyncIterator[str]:
-        """Server-sent events: each fragment that changed, and a keepalive when nothing did."""
+    async def stream(
+        self, disconnected: Callable[[], Awaitable[bool]], card_id: str | None = None
+    ) -> AsyncIterator[str]:
+        """Server-sent events: each fragment that changed, and a keepalive when nothing did. With
+        `card_id`, that card's page gets its own one too."""
+        names = [*FRAGMENTS, *(["card"] if card_id else [])]
         seen = None
         sent: dict[str, str] = {}
         while not self.closing and not await disconnected():
             if seen != self.version:
                 seen = self.version
-                for name in FRAGMENTS:
-                    html = self.fragment(name)
+                for name in names:
+                    html = self.fragment(name, card_id if name == "card" else None)
                     if sent.get(name) != html:
                         sent[name] = html
                         yield sse_message(name, html)
@@ -374,6 +438,17 @@ def create_app(server: BoardServer, host: str = HOST) -> FastAPI:
     @app.get("/board", response_class=HTMLResponse)
     def board_page() -> str:
         return server.page("board")
+
+    @app.get("/cards/{card_id}", response_class=HTMLResponse)
+    def card_page(card_id: str) -> HTMLResponse:
+        return HTMLResponse(server.card(card_id), 200 if server.on_board(card_id) else 404)
+
+    @app.get("/cards/{card_id}/comments", response_class=HTMLResponse)
+    def card_comments(card_id: str) -> str:
+        html = server.comments(card_id)
+        if html is None:
+            raise HTTPException(404, "This card isn't on the board")
+        return html
 
     @app.get("/needs", response_class=HTMLResponse)
     def needs_page() -> str:
@@ -452,9 +527,9 @@ def create_app(server: BoardServer, host: str = HOST) -> FastAPI:
         return board | {"checked": server.checked, "error": server.error, "paused": paused}
 
     @app.get("/api/stream")
-    def stream(request: Request) -> StreamingResponse:
+    def stream(request: Request, card: str | None = None) -> StreamingResponse:
         return StreamingResponse(
-            server.stream(request.is_disconnected),
+            server.stream(request.is_disconnected, card),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache"},
         )

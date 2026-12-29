@@ -1,0 +1,37 @@
+{% from "_answer.html" import answer %}
+{% set ready = board.columns|selectattr("state", "equalto", "ready")|map(attribute="name")|first %}
+{% set results = {"done": "done", "changes": "sent the card back", "blocked": "stopped", "waiting": "waits for other cards", "withdrawn": "withdrawn", "current": "waits for your answer" if card and card.talking else "at work", "next": "comes next"} %}
+<div data-unit="{{ ref }}">
+{% if not card %}
+<header class="top"><h1>{{ ref }} isn’t on the board any more</h1></header>
+{% else %}
+<header class="top">
+  <p class="fact">{{ card.ref }} · {{ column }} · {{ card.workflow or ("workflow::" ~ default ~ " (default)" if default else "no workflow") }}</p>
+  <h1>{{ card.title }}</h1>
+  <p class="links">
+    <a href="{{ card.url }}">Open in the tracker</a>
+    {% if request or card.merge_request %}<a href="{{ request.url if request else card.merge_request }}">Merge request{% if request %}: {{ request.label }}{% endif %}</a>{% endif %}
+    {% for step in card.steps if step.result == "current" and step.link %}<a href="{{ step.link }}">Its thread</a>{% endfor %}
+  </p>
+</header>
+{% if card.need %}<p class="need{% if card.waits %} waits{% endif %}">{{ card.need }}</p>
+{% elif card.waiting_for %}<p>Waiting for {{ card.waiting_for|join(", ") }}</p>
+{% elif card.starts %}<p>{{ card.starts }}</p>{% endif %}
+{% if card.need and card.stop and card.stop.since %}<p class="fact">{{ card.stop.since|waited }}</p>{% endif %}
+{% if card.reason %}<div class="said">{{ card.reason|markdown(3) }}</div>{% endif %}
+{% if card.questions %}<div class="said questions">{{ card.questions|markdown(3) }}</div>
+{% elif card.talking %}<p><a href="#questions">The questions are in its comments, below</a></p>{% endif %}
+{% if editable and card.stop %}{{ answer(card, ready) }}{% endif %}
+{% if card.steps %}
+<h2 class="part">Steps</h2>
+<ol class="way">
+  {% for step in card.steps %}
+  <li class="{{ step.result }}">{% if step.link %}<a href="{{ step.link }}">{{ step.task }}</a>{% else %}{{ step.task }}{% endif %}
+    {%- if step.round > 1 %} (round {{ step.round }}){% endif %} <span>{{ "later" if step.result == "next" and loop.previtem and loop.previtem.result == "next" else results.get(step.result, step.result) }}</span></li>
+  {% endfor %}
+</ol>
+{% endif %}
+<h2 class="part">{{ "The spec" if card.to_approve else "Description" }}</h2>
+{% if body.strip() %}<div class="said">{{ body|unmarked|markdown(3) }}</div>{% else %}<p class="fact">It has none.</p>{% endif %}
+{% endif %}
+</div>

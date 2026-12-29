@@ -21,7 +21,7 @@
   <link rel="stylesheet" href="/static/page.css">
   {% block head %}{% endblock %}
 </head>
-<body hx-ext="sse" sse-connect="/api/stream">
+<body hx-ext="sse" sse-connect="/api/stream{% if card_id %}?card={{ card_id|urlencode }}{% endif %}">
   <nav class="rail" aria-label="Main">
     {% for key, address, label in [("paper", "/", "Paper"), ("board", "/board", "Board"), ("needs", "/needs", "Needs you"), ("merges", "/merge-requests", "Merge requests"), ("archive", "/archive", "Archive"), ("settings", "/settings", "Settings")] if key != "merges" or merging %}
     <a href="{{ address }}"{% if here == key %} aria-current="page"{% endif %}>

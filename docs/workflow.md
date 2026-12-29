@@ -24,7 +24,7 @@ workflow without a {term}`check` skips In review. Other projects can name the co
 ## 1. A card gets in
 
 A card is an open issue in the tracker. **t3rig can't create one:** no `t3rig` command does it, and
-neither do the pages at `t3rig run`, which only move cards and set their workflow.
+neither do the pages at `t3rig run`, which only show, move and answer cards and set their workflow.
 
 | Who | How | Where it ends up |
 |---|---|---|
@@ -178,7 +178,7 @@ before it asks for the merge. GitHub's checks still have to pass.
 | Needs answer | An agent asks in a conversation or ended with `T3RIG BLOCKED`, a spec waits for approval, the review limit was reached, the merge request is missing or incomplete, a waiting merge request still can't be merged or its pipeline failed again after a fix, going live didn't finish, [a text is too long](tasks.md#long-texts) for T3, or something went wrong: a reply without a valid last line, a failed run other than [at a usage limit](tasks.md#usage-limits), wrong labels or a missing worktree |
 
 Needs answer looks the same in GitLab for all of these. The last comment says which it is. t3rig's
-pages tell questions in a conversation and specs to approve from the rest.
+pages tell questions in a conversation, specs to approve and a failed go-live from the rest.
 
 ## 4. The operator finds out and answers
 
@@ -241,19 +241,24 @@ card moves between its steps, or someone pauses or resumes t3rig.
 - "Merge requests" lists the open ones, also without a card, with [the state each is really
   in](tasks.md#merge-request-states), what happens next and who does it, and whether the last merged ones are
   live.
-- "Needs you" lists cards in Needs answer, cards in Approve with their merge request's state and link,
+- [Each card has a page](tasks.md#card-pages) with its description, steps and comments, where it can be
+  answered. The titles on the other pages lead there.
+- "Needs you" starts with the cards that hold up others, and says how long each has waited. It lists cards in Needs answer, cards in Approve with their merge request's state and link,
   permission prompts, cards t3rig has no record of and cards with two column labels.
 - The board page shows a card with two column labels once, in a "Two columns" section before the
   other columns, with both names. The section is there only while there is such a card.
-- For a conversation, they link to the thread but don't show the questions.
+- For a conversation, "Needs you" and the card's page show the questions, with a box for the answer and a
+  link to the thread.
 - The board page shows failed polls from the first one, and their error. "Needs you" and the paper
   don't.
 - "Settings" shows and changes the settings that vary from day to day: the number of places, models and
   efforts, review rounds and the lead's wake-ups. {doc}`tasks` has [the details](tasks.md#settings).
 - Every page says when t3rig is paused, since when, and which agents are still at work.
 
-**To answer questions in a conversation**, do either:
+**To answer questions in a conversation**, do one of these:
 
+- **On t3rig's pages,** write the answer on the card's page or in "Needs you", or accept all recommended
+  answers with one button. That does the same as answering on the card.
 - **In T3,** reply in the thread. The card goes back to In progress by itself. t3rig doesn't copy
   the answer to the card.
 - **On the card,** comment, then move it to Ready. t3rig sends the comments made since the questions
@@ -265,8 +270,8 @@ no comment.
 - Its thread's work is over, so the answer has to go on the card.
 - Ready starts a new attempt at the workflow's first step, whichever step stopped.
 - A comment alone starts nothing, in a conversation or outside one. The lead is told of it.
-- The pages can move the card, and approve a spec with one button. Comments can only be written in
-  the tracker.
+- The card's page does both in one go: it posts the comment and moves the card. It approves a spec with
+  one button. "Needs you" has the box too, but not for specs.
 - To send a finished spec back, comment, change the label back to `workflow::spec`, then move the card
   to Ready.
 
@@ -307,7 +312,8 @@ its merge requests (pull requests) are on GitHub.
 - **Is it ready?** The page "Merge requests" says so, or what's in the way.
 - **Yes:** merge it, or tell the lead to. At its next poll t3rig goes live, then moves the card to
   Done, closes it and removes its worktree if nothing in it is uncommitted.
-- **No:** comment on the merge request, then move the card to Ready on the board. The builder goes on in
+- **No:** comment on the merge request, then move the card to Ready on the board. Or say what should change
+  on the card's page and press "Send back with changes". The builder goes on in
   its thread with those comments, updates the same merge request, and the checks after it run again. The card still
   has its place, so this never waits.
 - **Meanwhile** t3rig keeps the merge request mergeable: if `main` moved on and that stops the merge, there's a conflict or the
@@ -332,15 +338,15 @@ merged with `Closes #<n>` while the plan still waits for others, the plan card g
 |---|---|---|---|
 | Say what's wanted | Operator | T3 (to the lead) or GitLab | There's no card |
 | Move a card to Ready | Operator; lead for work the operator asked for or approved | GitLab or the board page | It stays where it is |
-| Answer questions in a conversation | Lead; operator for those it can't answer | T3, in the card's thread, or GitLab: comment, then Ready | It stays in Needs answer with its thread open. Other cards go on |
-| Answer any other card in Needs answer | Operator; lead if the answer is already known | GitLab: comment, then Ready | It stays in Needs answer. Other cards go on, unless it was built already: then it keeps its place, and with `max_parallel: 1` they wait, except specs and plans |
-| Approve a spec | Operator; the lead then moves the card | GitLab or the board page | It stays in Needs answer. Nothing is built |
-| Agree to a plan's child cards | Operator | GitLab: comment, then Ready | No child cards are created |
+| Answer questions in a conversation | Lead; operator for those it can't answer | The card's page, T3, in the card's thread, or GitLab: comment, then Ready | It stays in Needs answer with its thread open. Other cards go on |
+| Answer any other card in Needs answer | Operator; lead if the answer is already known | The card's page, or GitLab: comment, then Ready | It stays in Needs answer. Other cards go on, unless it was built already: then it keeps its place, and with `max_parallel: 1` they wait, except specs and plans |
+| Approve a spec | Operator; the lead then moves the card | GitLab, the card's page or the board page | It stays in Needs answer. Nothing is built |
+| Agree to a plan's child cards | Operator | The card's page, or GitLab: comment, then Ready | No child cards are created |
 | Answer a permission prompt | Operator | T3, in the card's thread | The card stands still, and with `max_parallel: 1` so do all others. The lead is told once |
 | Remove a second column label | Operator or lead | GitLab | The card stands still, and keeps its place if it has one. Otherwise other cards go on. The lead is told once |
 | Approve the merge | Operator; the lead merges when told to | GitHub, or T3 (to the lead) | The card waits in Approve, t3rig keeps its merge request mergeable, and with `max_parallel: 1` only specs and plans start |
-| Say no to a merge request | Operator; the lead may move the card | GitHub: comment on the merge request. Then GitLab or the board page: move the card to Ready | It waits in Approve, and keeps its place |
-| Answer a card whose going live didn't finish | Operator; lead if the answer is already known | Terminal, then GitLab: move it to Ready to try again | Nothing else goes live. Merging still works |
+| Say no to a merge request | Operator; the lead may move the card | The card's page. Or GitHub: comment on the merge request, then GitLab or the board page: move the card to Ready | It waits in Approve, and keeps its place |
+| Answer a card whose going live didn't finish | Operator; lead if the answer is already known | Terminal, then the card's page or GitLab: move it to Ready to try again | Nothing else goes live. Merging still works |
 | Renew the T3 sign-in, every 30 days | Operator | Terminal: `t3rig login` | No step can start or finish, though a conversation can go on. The board page and t3rig's own output say so, and after 10 minutes of failed polls the lead is told |
 | Resume after a pause | Operator; the lead when told to | Any of t3rig's pages, or terminal: `t3rig resume` | Nothing new starts. Merges still go live |
 | Change an everyday setting | Operator; the lead when told to | The page Settings | It stays as it is |

@@ -1,5 +1,6 @@
 """The board as plain data, for the pages and the paper."""
 
+import json
 from collections.abc import Callable
 from contextlib import suppress
 from datetime import datetime, timedelta
@@ -7,7 +8,7 @@ from typing import Any
 
 from t3rig.boards import Card, card_ref
 from t3rig.project import APPROVE
-from t3rig.scheduler import Scheduler, by_id
+from t3rig.scheduler import Scheduler, by_id, digest, fingerprint
 from t3rig.threads import TaskError
 
 CONFLICT = "conflict"  # Stands in for the state of a card with several columns' labels.
@@ -111,6 +112,60 @@ def until(scheduler: Scheduler, card_id: str) -> str:
     return f"{ref} is merged"
 
 
+def stop(scheduler: Scheduler, card: Card, records: list[dict]) -> dict[str, Any] | None:
+    """Where a card waits for the person's word, or None. `records` are its steps, the last one
+    last. `key` tells this stop from any other, so that an answer can't reach a later one. `since`
+    is when it began, if t3rig knows. `workflow` is its last step's. `kind` is one of:
+
+    - questions: a conversation's question round
+    - spec: a finished spec, which moving the card to Ready approves
+    - live: going live didn't finish, and moving it to Ready tries again
+    - approve: it waits at its merge request
+    - stopped: anything else in Needs answer"""
+    run, last = scheduler.runs.get(card.id), records[-1] if records else {}
+    about: Any = [last.get(name) for name in ("attempt", "task", "round", "started", "ended")]
+    since = last.get("ended")
+    if card.conflict or run and ("target" in run or run["state"] != card.state):
+        return None  # On its way to another column.
+    if card.state == "blocked":
+        try:
+            scheduler.project.select(card.labels)
+            chosen = True
+        except TaskError:
+            chosen, since = False, None  # It didn't start, so its last step was long ago.
+        if run and "live" in run:
+            kind = "live"
+        elif run:
+            kind, about, since = "questions", run.get("asked"), run.get("asked_at")
+        elif chosen and last.get("result") == "done" and wrote_spec(scheduler, last):
+            kind, about = "spec", [about, digest(card)]  # The yes is to this very text.
+        else:
+            kind = "stopped"
+    elif run and card.state == APPROVE and "live" not in run:
+        kind = "approve"
+    else:
+        return None
+    key = fingerprint(json.dumps([kind, about]))[:16]
+    return {"kind": kind, "key": key, "since": since, "workflow": last.get("workflow")}
+
+
+def wrote_spec(scheduler: Scheduler, last: dict) -> bool:
+    """Whether this finished step ended a workflow that another one follows after a yes. One that's
+    gone from `tasks.yaml` counts too: its card may be labelled for the build already."""
+    kind, _, name = (last.get("workflow") or "").partition("::")
+    flow = scheduler.project.workflows.get(name)
+    return kind == "workflow" and (flow is None or flow.then is not None)
+
+
+def places_wanted(scheduler: Scheduler) -> bool:
+    """Whether a card that builds really waits for a place now."""
+    in_line = any(
+        scheduler.queued(card) and card.id not in scheduler.places and scheduler.builds(card)
+        for card in scheduler.cards.values()
+    )
+    return scheduler.full() and (bool(scheduler.builders()) or in_line)
+
+
 def snapshot(scheduler: Scheduler) -> dict[str, Any]:
     """The board as plain data: every column's cards, each with the steps it has been through."""
     project = scheduler.project
@@ -123,11 +178,12 @@ def snapshot(scheduler: Scheduler) -> dict[str, Any]:
     names = {"": "Not started", **project.tracker.states}
     if any(card.conflict for card in scheduler.cards.values()):
         names = {CONFLICT: "Two columns", **names}
-    notes = starts(scheduler)
+    notes, wanted = starts(scheduler), places_wanted(scheduler)
     columns: dict[str, list[dict]] = {state: [] for state in names}
     for card in scheduler.cards.values():
         run = scheduler.runs.get(card.id)
         records = attempts.get(card.id, [])
+        waits_at = stop(scheduler, card, records)
         if run and (not records or records[-1]["attempt"] != run.get("attempt")):
             records = []
         steps = [
@@ -136,7 +192,7 @@ def snapshot(scheduler: Scheduler) -> dict[str, Any]:
         ]
         # Its agent waits for an answer.
         talking = bool(run) and run["state"] == "blocked" and "live" not in run
-        finished = bool(records) and run is None and records[-1]["result"] == "done"
+        to_approve = bool(waits_at) and waits_at["kind"] == "spec"
         working, upcoming = False, []
         if run:
             working = "thread" in run and "target" not in run
@@ -176,9 +232,16 @@ def snapshot(scheduler: Scheduler) -> dict[str, Any]:
             "starts": notes.get(card.id, ""),
             "after_resume": after_resume(scheduler, card, run, notes.get(card.id, "")),
             "started": (run or {}).get("started"),
-            "to_approve": card.state == "blocked" and finished,
+            "to_approve": to_approve,
+            "stop": waits_at,
+            "questions": run.get("questions") if talking and card.state == "blocked" else None,
+            # It keeps the place that another card waits for.
+            "holds_up": wanted and card.id in scheduler.places,
             "reason": records[-1]["text"]
-            if records and card.state == "blocked" and not finished and not talking
+            if records
+            and card.state == "blocked"
+            and not talking
+            and records[-1]["result"] != "done"  # The card's last comment says why, then.
             else "",
             "unknown": run is None and card.state in {"running", "review"},
             "merge_request": (run or {}).get("mr", {}).get("url")
@@ -208,7 +271,7 @@ def need(card: dict[str, Any], state: str | None) -> str:
     if card["needs_input"]:
         return "Its agent asks something in T3"
     if card["talking"]:
-        return "Its agent asks you something: answer in its thread, or on the card"
+        return "Its agent asks you something"
     if card["to_approve"]:
         return "Its spec is ready: read it, then approve it"
     if card["going_live"]:
@@ -223,6 +286,22 @@ def need(card: dict[str, Any], state: str | None) -> str:
 def needing(board: dict[str, Any]) -> list[dict[str, Any]]:
     """What "Needs you" lists: also cards in Approve whose merge request only has to wait."""
     return [card for column in board["columns"] for card in column["cards"] if card["need"]]
+
+
+def in_order(board: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
+    """`needing`, as "Needs you" shows it: first the cards that hold up others, then the rest, and
+    last those that only have to wait. In each, the longest wait first, and then those whose wait
+    isn't known."""
+
+    def longest(card: dict[str, Any]) -> tuple[bool, str]:
+        since = (card["stop"] or {}).get("since")
+        return not since, since or ""
+
+    groups: dict[str, list[dict[str, Any]]] = {"holding": [], "rest": [], "waiting": []}
+    for card in sorted(needing(board), key=longest):
+        name = "waiting" if card["waits"] else "holding" if card["holds_up"] else "rest"
+        groups[name].append(card)
+    return groups
 
 
 def urgent(board: dict[str, Any]) -> list[dict[str, Any]]:

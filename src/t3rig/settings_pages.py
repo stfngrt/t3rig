@@ -139,7 +139,7 @@ def view(server: "BoardServer", raises: bool) -> dict[str, Any]:
         return asks(kind.removeprefix("tasks."), value) if level(value) > lowest else ""
 
     return found | {
-        "ask": ask,
+        "ask": lambda: ask,  # `page` calls a function that it's given, and the template needs one.
         "raises": raises,
         "uncommitted": sum(len(x) for x in changes.values()) if changes else 0,
         "tracker": TRACKERS[server.scheduler.configured.tracker.kind].name,

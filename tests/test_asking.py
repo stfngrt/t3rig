@@ -615,6 +615,7 @@ def test_waiting_for_a_card_isnt_a_question(talking):  # noqa: F811
     tasks = talking.project.tasks
     waits = replace(tasks["spec"], waits=True)
     talking.project = replace(talking.project, tasks=tasks | {"spec": waits})
+    talking.runs["1"]["role"]["waits"] = True  # As if it could when the step started.
     rows = talking.board.rows
     rows["2"] = replace(rows["1"], id="2", state="review", title="Other")
     turn(talking, "It comes after that one.\nT3RIG WAIT #2")
@@ -644,7 +645,7 @@ def test_a_check_before_the_build_can_wait_and_isnt_the_builder():
         merge_requests=True,
     )
     assert project.builder(flows["both"]) == 1
-    assert [project.place_from(f"workflow::{name}") for name in flows] == [1, None, 1]
+    assert [project.place_from(flow) for flow in flows.values()] == [1, None, 1]
 
 
 def test_questions_go_on_to_the_operator_when_the_lead_stops_leading(five):

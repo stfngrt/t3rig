@@ -40,7 +40,7 @@ uv run playwright install --only-shell chromium   # Into ~/.cache/ms-playwright.
 uv run pytest -m browser
 ```
 
-Without the browser they're skipped, and the result says so: "23 skipped" isn't a pass. On GitHub, `test` installs it,
+Without the browser they're skipped, and the result says how many: that isn't a pass. On GitHub, `test` installs it,
 and fails without it. If the browser itself doesn't start, it may miss system libraries:
 `uv run playwright install-deps chromium` installs them, with `sudo`.
 

@@ -150,6 +150,18 @@ def test_a_merge_that_adds_a_role_with_the_same_name_stops_going_live(ready, nam
     assert f"the merge adds the role {name}, and the page has added another" in stopped(ready)
 
 
+def test_a_name_whose_case_was_changed_on_the_page_doesnt_stop_going_live(ready):
+    settings.create(ready, "workflows", "New", {"steps": ["plan"]}, copy="plan")
+    settings.remove(ready, "workflows", "plan")
+    settings.create(ready, "workflows", "Plan", {}, copy="New")
+    settings.remove(ready, "workflows", "New")
+    merged_with(ready, TASKS.replace("Review it.", "Review it well."))
+    is_live(ready)
+    project = load_project(ready.tasks)
+    assert "Plan" in project.workflows and "plan" not in project.workflows
+    assert "Review it well." in ready.tasks.read_text()
+
+
 def test_after_the_pages_role_is_merged_nothing_is_left_over(ready):
     settings.create(ready, "tasks", "ui", ROLE)
     settings.remove(ready, "workflows", "plan")

@@ -724,10 +724,19 @@ class Scheduler:
         if str(self.project.cwd) != run["cwd"]:
             raise TaskError("the project's folder changed during execution")
         flow = self.flow(run)
-        if "returns" not in run or run["reviews"] != flow.reviews:
-            run.update(self.plan(flow) if "returns" not in run else {"reviews": flow.reviews})
+        if run["reviews"] != flow.reviews:
+            run["reviews"] = flow.reviews
             self.save()
         return flow
+
+    def complete(self) -> None:
+        """Add to the runs from an older t3rig what they keep of their workflow now. From then on,
+        it can be removed."""
+        for run in self.runs.values():
+            if "returns" not in run:
+                with suppress(TaskError):  # It's gone already, which stops the card.
+                    run.update(self.plan(self.flow(run)))
+                    self.save()
 
     def place_from(self, run: dict) -> int | None:
         """`Project.place_from` for a run. None too if its workflow is gone."""
@@ -2404,6 +2413,7 @@ class Scheduler:
 
     def work(self) -> None:
         self.cards = {card.id: card for card in self.board.cards()}
+        self.complete()
         self.polled = True
         known = set(self.runs)
         errors: list[Exception] = []

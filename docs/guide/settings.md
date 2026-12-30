@@ -32,10 +32,11 @@ Each step is an agent that uses your Claude or Codex account. To use less:
 ## Change what an agent does
 
 "Edit" beside a role opens its instructions, in plain words. That's the place for "always answer in German" or "never touch the
-prices". "Edit" beside a workflow lets you add steps, take them out and drag them into another order.
+prices". "Edit" beside a workflow shows it as a diagram, where you add steps, take them out and drag them into
+another order.
 
 ```{picture} workflow
-The page of the workflow "careful" with its three steps, which can be moved, and its review rounds.
+The page of the workflow "careful": a diagram with its three steps, dashed arrows from the checks back to the builder, and the roles that can be dragged in.
 ```
 
 With "+ New role" and "+ New workflow" you make your own, such as a check that only reads your texts.

@@ -864,6 +864,31 @@ def drag(page, start, end):
     touch("touchEnd")
 
 
+def steps_of(page):
+    """The steps in a workflow's diagram, from top to bottom."""
+    return page.locator(".react-flow__node-step")
+
+
+def settled(page):
+    """Wait until the diagram is in the middle again. It moves there just after a step came or went,
+    so a place that was read before that is wrong."""
+    page.wait_for_function("""() => {
+      const box = (x) => document.querySelector(x).getBoundingClientRect();
+      const all = box(".canvas"), first = box(".react-flow__node-start");
+      const last = box(".react-flow__node-yes");
+      const sliding = document.querySelector(".react-flow").getAnimations({ subtree: true }).length;
+      return !sliding && Math.abs(first.top - all.top - (all.bottom - last.bottom)) < 2;
+    }""")
+
+
+def add_step(page, role, place, press=lambda button: button.click()):  # noqa: F811
+    press(page.get_by_role("button", name=f"Add step {place}", exact=True))
+    count = steps_of(page).count()
+    press(page.locator(".menu").get_by_role("button", name=role, exact=True))
+    expect(steps_of(page)).to_have_count(count + 1)
+    settled(page)
+
+
 @pytest.mark.parametrize("way", ["touch", "keyboard"])
 def test_a_role_and_a_workflow_with_it_are_made_ordered_and_undone(  # noqa: PLR0915
     go,  # noqa: F811
@@ -876,7 +901,13 @@ def test_a_role_and_a_workflow_with_it_are_made_ordered_and_undone(  # noqa: PLR
     address, tasks = run(), tmp_path / "one" / "app" / "tasks.yaml"
     before = tasks.read_bytes()
     page = phone if way == "touch" else page
-    page.on("dialog", lambda dialog: dialog.accept())
+    said, answers = [], []  # What was asked, and "no" for the next ones. After that it's yes.
+
+    def answer(dialog):
+        said.append(dialog.message)
+        dialog.dismiss() if answers and answers.pop(0) == "no" else dialog.accept()
+
+    page.on("dialog", answer)
 
     def press(button):
         if way == "touch":
@@ -902,52 +933,61 @@ def test_a_role_and_a_workflow_with_it_are_made_ordered_and_undone(  # noqa: PLR
     press(page.get_by_role("link", name="< Settings"))
     press(page.get_by_role("link", name="+ New workflow"))
     page.get_by_label("Name").fill("shiny")
-    for role in ("polish", "ready-check", "implement"):
-        page.get_by_label("Role for a new step").select_option(role)
-        press(page.get_by_role("button", name="+ Add a step"))
-    steps = page.locator(".steps li")
+    for place, role in enumerate(("polish", "ready-check", "implement"), 1):
+        add_step(page, role, place, press)
+    steps = steps_of(page)
     expect(steps).to_contain_text(["polish", "ready-check", "implement"])
     expect(steps.first).to_contain_text("implement isn't an earlier step")
     press(page.get_by_role("button", name="Create"))
-    expect(page.locator(".wrong")).to_contain_text("polish")  # Beside the steps.
+    expect(page.locator(".wrong")).to_contain_text("polish")  # Beside the diagram.
     expect(steps).to_have_count(3)  # Nothing is lost.
 
     if way == "keyboard":
-        page.get_by_role("button", name="Move step 1, polish, down").press("Enter")
+        steps.first.press("ArrowDown")
         focused = page.locator(":focus")
-        expect(focused).to_have_accessible_name("Move step 2, polish, down")
+        expect(focused).to_have_accessible_name(
+            "Step 2: polish, check, but implement isn't an earlier step"
+        )
         expect(page.locator("[data-moved]")).to_have_text("polish is now step 2 of 3")
-        page.keyboard.press("Enter")
-        expect(focused).to_have_accessible_name("Move step 3, polish, up")
+        page.keyboard.press("ArrowDown")
+        expect(focused).to_have_accessible_name("Step 3: polish, check, back to implement")
     else:
-        drag(page, steps.first.locator(".handle"), steps.nth(2).locator(".handle"))
+        steps.first.tap()
+        for _ in range(2):
+            page.get_by_role("button", name="Later").tap()
     expect(steps).to_contain_text(["ready-check", "implement", "polish"])
-    expect(steps.nth(2)).to_contain_text("check, back to 2")
     expect(page.locator(".wrong")).to_have_count(0)  # It's edited, so that may be right now.
     expect(page.get_by_label("The workflow")).to_contain_text(
         "ready-check → implement → polish* · 1 review round"
     )
     assert fits(page)
     press(page.get_by_role("button", name="Create"))
-    expect(page.get_by_role("heading", name="shiny")).to_be_visible()
+    expect(page.get_by_role("heading", name="shiny", exact=True)).to_be_visible()
+    assert not said
     assert load_project(tasks).workflows["shiny"].steps == ("ready-check", "implement", "polish")
     assert "workflow::shiny" in go("labels", "one")
-
     expect(page.get_by_text("Each check looks once.")).to_be_visible()
 
-    # Changed again, and then both are taken back.
-    press(page.get_by_role("button", name="Take step 1, ready-check, out"))
+    # Changed again. Then the role goes, although the workflow has it, and both are taken back.
+    if way == "keyboard":
+        steps.first.press("Delete")
+    else:
+        steps.first.tap()
+        page.get_by_role("button", name="Take out", exact=True).tap()
     expect(page.get_by_text("Not saved yet")).to_be_visible()
     press(page.get_by_role("button", name="Save"))
     expect(page.get_by_text("Saved", exact=True)).to_be_visible()
     assert load_project(tasks).workflows["shiny"].steps == ("implement", "polish")
     page.goto(f"{address}/settings/role?name=polish")
+    answers += ["yes", "no"]  # It isn't in git, and then what comes with it.
     press(page.get_by_role("button", name="Remove"))
-    expect(page.locator(".actions .error")).to_contain_text("shiny")
+    expect(page.locator(".actions .error")).to_contain_text("shiny loses this step")
+    assert "polish" in load_project(tasks).tasks
+    press(page.get_by_role("button", name="Remove"))
+    expect(page.get_by_role("heading", name="Settings")).to_be_visible()
+    assert load_project(tasks).workflows["shiny"].steps == ("implement",)
     page.goto(f"{address}/settings/changes")
     press(page.get_by_role("button", name="Go back: remove shiny"))
-    expect(page.get_by_text("shiny")).to_have_count(0)
-    press(page.get_by_role("button", name="Go back: remove polish"))
     expect(page.get_by_text("tasks.yaml says the same as the last commit")).to_be_visible()
     assert tasks.read_bytes() == before
 
@@ -972,52 +1012,105 @@ def test_a_press_before_the_scripts_are_there_isnt_lost(go, run, page, tmp_path)
             route.continue_()
 
     opened(
-        "/settings/workflow/new",
+        "/settings/role/new",
         """document.querySelector("[name=name]").value = "shiny";
-        document.querySelector("[data-role]").value = "implement";
-        document.querySelector("[data-add]").click();
+        document.querySelector("[name=instructions]").value = "Shine.";
         document.querySelector(".save button").click();""",
     )
     expect(page.get_by_role("heading", name="shiny")).to_be_visible()
-    expect(page.locator(".steps li")).to_contain_text(["implement"])  # Drawn without a press.
-    assert load_project(tasks).workflows["shiny"].steps == ("implement",)
+    assert load_project(tasks).tasks["shiny"].instructions.strip() == "Shine."
 
     go("sign-in", "one", "48")
     with page.expect_request("**/api/sign-in/renew"):  # This one is in app.js.
         opened("/settings", """document.querySelector("[data-renew]").click();""")
 
 
-def test_a_step_is_dragged_and_a_hidden_number_of_reviews_blocks_nothing(go, run, page):  # noqa: F811
-    address = run()
+def test_a_workflow_is_edited_in_its_diagram_with_the_mouse(go, run, page, tmp_path):  # noqa: F811
+    address, tasks = run(), tmp_path / "one" / "app" / "tasks.yaml"
     page.goto(f"{address}/settings/workflow/new")
     name = "long-" * 30 + "name"
     page.get_by_label("Name").fill(name)
-    for role in ("implement", "review"):
-        page.get_by_label("Role for a new step").select_option(role)
-        page.get_by_role("button", name="+ Add a step").click()
-    steps = page.locator(".steps li")
-    drag(page, steps.first.locator(".handle"), steps.nth(1).locator(".handle"))
+    add_step(page, "implement", 1)
+    add_step(page, "review", 2)
+    steps = steps_of(page)
+    steps.first.click()  # Waits until it's in its place.
+    drag(page, steps.first, steps.nth(1))
     expect(steps).to_contain_text(["review", "implement"])
+    page.get_by_role("button", name="Undo").click()
+    expect(steps).to_contain_text(["implement", "review"])
+    steps.first.click()
+    page.keyboard.press("Delete")
+    expect(steps).to_have_count(1)
+    page.get_by_role("button", name="Undo").click()
+    expect(steps).to_have_count(2)
     rounds = page.get_by_label("Review rounds")
     rounds.fill("")
-    page.get_by_role("button", name="Take step 1, review, out").click()
-    expect(rounds).to_be_hidden()
+    steps.nth(1).hover()
+    page.get_by_role("button", name="Take out review").click()
+    expect(rounds).to_be_hidden()  # So it blocks nothing.
     page.get_by_role("button", name="Create").click()
     expect(page.get_by_role("heading", name=name)).to_be_visible()
 
-    # The same on the page of one that's there. With a check again, the number is needed again.
+    # Undone, there's nothing to save. A changed way back goes with its check: others have it too.
     page.goto(f"{address}/settings/workflow?name=change")
-    rounds.fill("")
-    page.get_by_role("button", name="Take step 3, review, out").click()
-    page.get_by_role("button", name="Save").click()
-    expect(page.get_by_text("Saved", exact=True)).to_be_visible()
-    page.get_by_label("Role for a new step").select_option("review")
-    page.get_by_role("button", name="+ Add a step").click()
-    expect(rounds).to_be_visible()
+    expect(steps).to_contain_text(["ready-check", "implement", "review"])
+    said, undo = page.locator("form output"), page.get_by_role("button", name="Undo")
+    steps.nth(2).click()
+    page.get_by_label("Sends the card back to").select_option("ready-check")
+    expect(page.get_by_text("so it also changes build, careful")).to_be_visible()
+    way_back = page.locator("[data-returns-of=review]")
+    expect(way_back).to_have_value("ready-check")
+    page.keyboard.press("Escape")
+    page.get_by_role("button", name="Take out", exact=True).click()
+    expect(way_back).to_have_value("implement")
+    expect(said).to_have_text("Not saved yet")
+    undo.click()
+    expect(way_back).to_have_value("ready-check")
+    undo.click()
+    expect(way_back).to_have_value("implement")
+    expect(said).to_have_text("")
+
+    # Two checks that send cards back to the same step: each arrow's tip can be dragged by itself.
+    page.goto(f"{address}/settings/workflow?name=careful")
+    tip = page.locator(".way-back .react-flow__edgeupdater-target")
+    expect(tip).to_have_count(2)
+    for check, role in enumerate(("review", "try-it")):
+        settled(page)
+        box, there = tip.nth(check).bounding_box(), steps.nth(0).bounding_box()
+        page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        page.mouse.down()
+        page.mouse.move(there["x"] + there["width"], there["y"] + 40, steps=8)
+        page.mouse.up()
+        expect(page.locator(f"[data-returns-of={role}]")).to_have_value("ready-check")
+        undo.click()
+        expect(said).to_have_text("")
+
+    # A role from the side, another way back, and what follows, all in one save.
+    page.goto(f"{address}/settings/workflow?name=change")
+    expect(steps).to_have_count(3)
+    page.locator(".chip", has_text="spec").drag_to(page.get_by_label("Add step 2", exact=True))
+    expect(steps).to_contain_text(["ready-check", "spec", "implement", "review"])
+    settled(page)
+    box, there = tip.bounding_box(), steps.nth(1).bounding_box()
+    page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    page.mouse.down()
+    page.mouse.move(there["x"] + there["width"], there["y"] + there["height"] * 0.7, steps=8)
+    page.mouse.up()
+    expect(steps.nth(3)).to_contain_text("check, back to spec")
+    page.get_by_label("After your yes").select_option("build")
     rounds.fill("2")
+    asks = []
+    page.once("dialog", lambda dialog: (asks.append(dialog.message), dialog.accept()))
     page.get_by_role("button", name="Save").click()
     expect(page.get_by_text("Saved", exact=True)).to_be_visible()
-    expect(rounds).to_have_value("2")
+    saved = load_project(tasks)
+    flow = saved.workflows["change"]
+    assert flow.steps == ("ready-check", "spec", "implement", "review")
+    assert (flow.reviews, flow.then, saved.tasks["review"].returns_to) == (2, "build", "spec")
+    assert "the check review returns to spec" in asks[0]  # In the other workflows with it.
+    expect(steps.nth(3)).to_contain_text("check, back to spec")  # Drawn anew from what's saved.
+    rounds.fill("0")
+    expect(steps.nth(3)).to_contain_text("doesn't run")
 
     page.goto(f"{address}/settings/tags")
     tag = page.locator("form", has=page.get_by_role("heading", name=f"workflow::{name}"))

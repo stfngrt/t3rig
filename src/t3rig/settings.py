@@ -236,6 +236,15 @@ class ChangedError(SettingError):
         self.now = now
 
 
+class AskError(SettingError):
+    """Works only if the person agrees to what comes with it: `asks`, a sentence for each. `agreed`
+    is what says yes to exactly this change of exactly this file."""
+
+    def __init__(self, asks: list[str], agreed: str, setting: str = ""):
+        super().__init__(". ".join(asks), setting)
+        self.asks, self.agreed = asks, agreed
+
+
 @dataclass
 class Plan:
     """One save: all of it, or nothing."""
@@ -246,6 +255,9 @@ class Plan:
     remove: list[Entry] = field(default_factory=list)
     like: str = ""  # Another version of the file, whose way of writing the same is kept.
     lowest: dict[str, str] = field(default_factory=dict)  # A new role's mode that isn't a raise.
+    agreed: str = ""  # The person's yes: see `AskError`.
+    # Whether a yes also allows a check whose findings nobody could fix. Otherwise it's refused.
+    may_break: bool = False
 
 
 def change(
@@ -253,15 +265,22 @@ def change(
     new: dict[str, Any],
     seen: Mapping[str, Any] | None = None,
     raises: bool = True,
+    agreed: str = "",
+    diagram: bool = False,
 ) -> None:
     """Save these settings in tasks.yaml, all or none, and use them from now on. `seen` has what the
     page showed as the file's values. Without it, they must be the ones in use. `raises` says
-    whether this browser may raise a role's `mode`."""
-    save(scheduler, Plan(dict(new)), seen or {}, raises)
+    whether this browser may raise a role's `mode`. From the `diagram`, a step can be taken out
+    that a check sends cards back to, after a yes."""
+    save(scheduler, Plan(dict(new), agreed=agreed, may_break=diagram), seen or {}, raises)
 
 
 def go_back(
-    scheduler: "Scheduler", name: str, seen: Mapping[str, Any] | None = None, raises: bool = True
+    scheduler: "Scheduler",
+    name: str,
+    seen: Mapping[str, Any] | None = None,
+    raises: bool = True,
+    agreed: str = "",
 ) -> None:
     """Give a setting the value of the last commit."""
     text, raw = committed(scheduler)
@@ -272,7 +291,8 @@ def go_back(
     if key == "steps" and not tasks_file.checks_of(raw, tasks_file.place(name)[1]):
         names.append(f"{where}.reviews")
     lines = {x: tasks_file.written(raw, x) for x in names}
-    save(scheduler, Plan({x: values[x] for x in names}, lines, like=text), seen or {}, raises)
+    plan = Plan({x: values[x] for x in names}, lines, like=text, agreed=agreed, may_break=True)
+    save(scheduler, plan, seen or {}, raises)
 
 
 def committed(scheduler: "Scheduler") -> tuple[str, dict[str, Any]]:
@@ -326,28 +346,45 @@ def create(
             value.pop("then", None)
         order = list(FLOW_FIELDS)
     value = {key: value[key] for key in order if key in value}
-    save(scheduler, Plan(add={(kind, name): value}, lowest={name: lowest}), {}, raises)
+    plan = Plan(add={(kind, name): value}, lowest={name: lowest})
+    save(scheduler, plan, {}, raises)
 
 
 REQUIRED = ("provider", "instructions")  # Of a role.
 
 
-def remove(scheduler: "Scheduler", kind: str, name: str, version: str = "") -> None:
-    """Take a role or workflow out. `version` is the one that the page showed, as `version` gives
-    it."""
-    save(scheduler, Plan(remove=[(kind, name)]), {(kind, name): version}, True)
+def remove(
+    scheduler: "Scheduler", kind: str, name: str, version: str = "", agreed: str = ""
+) -> None:
+    """Take a role or workflow out, and out of everything that names it. `version` is the one that
+    the page showed, as `version` gives it."""
+    save(scheduler, Plan(remove=[(kind, name)], agreed=agreed), {(kind, name): version}, True)
 
 
-def bring_back(scheduler: "Scheduler", kind: str, name: str, raises: bool = True) -> None:
-    """Add a removed role or workflow again, as the last commit has it."""
+def bring_back(
+    scheduler: "Scheduler",
+    kind: str,
+    name: str,
+    raises: bool = True,
+    agreed: str = "",
+) -> None:
+    """Add a removed role or workflow again, as the last commit has it. A removed workflow that
+    follows it comes too, since neither may name one that's missing."""
     text, raw = committed(scheduler)
-    if (entry := entries(raw).get((kind, name))) is None:
+    old, add = entries(raw), {}
+    if (kind, name) not in old:
         raise TaskError(f"git's last commit has no {KINDS.get(kind, kind)} {name} in tasks.yaml")
-    save(scheduler, Plan(add={(kind, name): entry}, like=text), {}, raises)
+    entry = kind, name
+    while entry in old and entry not in add:
+        add[entry] = old[entry]
+        entry = "workflows", old[entry].get("then")
+        if entry in ours(scheduler.configured):
+            break
+    save(scheduler, Plan(add=add, like=text, agreed=agreed, may_break=True), {}, raises)
 
 
 def version(entry: Any) -> str:
-    """Tells one state of a role or workflow in the file from another."""
+    """Tells one state of a role or workflow in the file, or of anything else, from another."""
     return hashlib.sha256(json.dumps(entry, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
@@ -424,9 +461,9 @@ def save(
         if not plan.add and not plan.remove:
             grafted(project, new, plan, project)  # Its own rules first, before the file's.
 
-        text = tasks_file.read(path)
+        text = before = tasks_file.read(path)
         there, raw = parse_project(text, path), tasks_file.data(text)
-        used = scheduler.project
+        used, asks = scheduler.project, []
         for name in new:
             try:
                 now = setting(there, name)
@@ -434,15 +471,29 @@ def save(
                 raise TaskError(f"{name} isn't in tasks.yaml any more") from None
             if now != seen.get(name, setting(used, name)):
                 raise ChangedError(name, now)
-        for entry in plan.remove:
+        for entry in list(plan.remove):
+            if not scheduler.polled:
+                raise TaskError(
+                    "t3rig hasn't read the board yet, so it can't tell which cards have "
+                    f"{entry[1]}. Try again once it has"
+                )
             if entry not in entries(raw):
                 raise TaskError(f"{entry[1]} isn't in tasks.yaml any more")
             if (was := seen.get(entry)) and was != version(entries(raw)[entry]):
                 raise TaskError(
                     f"{entry[1]} was changed meanwhile. Load this page again, and remove it then"
                 )
-            if why := needed(scheduler, *entry, (project, there)):
-                raise TaskError(f"{entry[1]} can't be removed: {'; '.join(why)}")
+            if entry[0] == "tasks" and any(x.tasks.keys() <= {entry[1]} for x in (project, there)):
+                raise TaskError(f"{entry[1]} is the only role, and t3rig needs one")
+            more = without(there, *entry)
+            if more.unordered() != without(project, *entry).unordered():
+                raise TaskError(
+                    f"What names {entry[1]} was changed in tasks.yaml by hand, which counts from "
+                    "t3rig's next start. Remove it then"
+                )
+            asks += [*more.asks, *cards_with(scheduler, [entry, *more.remove])]
+            new |= more.new
+            plan.remove += more.remove
         for kind, name in plan.add:
             check_new(kind, name, (project, there))
         # How often its checks may look goes with the steps, since that can be left out, or be in
@@ -470,10 +521,18 @@ def save(
             raise TaskError(f"{', '.join(what)} can't be changed here. Change it in tasks.yaml")
         project = grafted(project, new, plan, after)
 
+        field_of = ""
         for old, now in ((scheduler.configured, project), (there, after)):
-            check_faults(old, now, new, plan)
+            for why, setting_name in new_faults(old, now, plan):
+                if not plan.may_break:
+                    raise SettingError(why, setting_name)
+                asks.append(why)
+                field_of = field_of or setting_name
         check_modes(scheduler, new, plan, (there, after), raises)
-        if text != tasks_file.read(path):
+        asks = list(dict.fromkeys(asks))
+        if asks and plan.agreed != (agreed := version([before, text, asks])):
+            raise AskError(asks, agreed, field_of)
+        if text != before:
             tasks_file.replace(path, text)
         scheduler.configured = project
 
@@ -498,15 +557,17 @@ def check_new(kind: str, name: str, projects: Iterable[Project]) -> None:
                 raise SettingError(f"there's a {KINDS[kind]} {old} already", "name")
 
 
-def check_faults(old: Project, now: Project, new: Mapping[str, Any], plan: Plan) -> None:
-    """Refuses a check whose findings nobody could fix, if this save makes it so."""
-    before = old.faults()
-    touched = {tasks_file.place(name)[1] for name in new if name.endswith(".steps")}
+def new_faults(old: Project, now: Project, plan: Plan) -> list[tuple[str, str]]:
+    """The checks whose findings nobody could fix, if this save makes it so: why, and the setting
+    it's about."""
+    before, found = old.faults(), []
+    touched = {tasks_file.place(name)[1] for name in plan.new if name.endswith(".steps")}
     touched |= {name for kind, name in plan.add if kind == "workflows"}
     for (flow, check), why in now.faults().items():
         if (flow, check) not in before or flow in touched:
             role = f"tasks.{check}.returns_to"
-            raise SettingError(why, role if role in new else f"workflows.{flow}.steps")
+            found.append((why, role if role in plan.new else f"workflows.{flow}.steps"))
+    return found
 
 
 def lower_mode(scheduler: "Scheduler", name: str, raw: dict[str, Any]) -> str:
@@ -559,56 +620,93 @@ def check_modes(
             )
 
 
-def needed(
-    scheduler: "Scheduler", kind: str, name: str, projects: Iterable[Project] = ()
-) -> list[str]:
-    """What still needs a role or workflow, so that it can't be removed. `projects` are the one in
-    use and the file."""
-    why: list[str] = []
-    for project in projects:
-        if kind == "tasks":
-            flows = [x for x, flow in project.workflows.items() if name in flow.steps]
-            roles = [x for x, task in project.tasks.items() if task.returns_to == name]
-            why += [f"the workflow {x} has it as a step" for x in flows]
-            why += [f"the role {x} sends work back to it" for x in roles]
-        else:
-            why += ["it's for cards without a tag"] * (project.default == name)
-            flows = [x for x, flow in project.workflows.items() if flow.then == name]
-            why += [f"the workflow {x} is followed by it" for x in flows]
-    if kind == "tasks" and name == "paper":
-        why.append("it writes `t3rig paper`")
-    if not scheduler.polled:
-        why.append("t3rig hasn't read the board yet, so it can't tell which cards need it")
-    tag, at_work = tag_of(kind, name), []
+@dataclass
+class Without:
+    """What else changes in tasks.yaml when a role or workflow is removed."""
+
+    new: dict[str, Any] = field(default_factory=dict)
+    remove: list[Entry] = field(default_factory=list)
+    asks: list[str] = field(default_factory=list)
+
+    def unordered(self) -> tuple[Any, ...]:
+        """To compare two. One that was brought back is last in use, but not in the file."""
+        return self.new, set(self.remove), set(self.asks)
+
+
+def without(project: Project, kind: str, name: str) -> Without:
+    """What names this role or workflow, and how it goes on without it."""
+    found, gone = Without(), {name} if kind == "workflows" else set()
+    if kind == "tasks":
+        for role, task in project.tasks.items():
+            if task.returns_to == name:
+                found.new[f"tasks.{role}.returns_to"] = None
+                found.asks.append(f"The role {role} sends work back to it, and won't be a check")
+        for flow, x in project.workflows.items():
+            if name not in x.steps:
+                continue
+            steps = [step for step in x.steps if step != name]
+            if not steps:
+                gone.add(flow)
+                found.remove.append(("workflows", flow))
+                found.asks.append(f"The workflow {flow} has no other step, so it's removed too")
+                continue
+            found.new[f"workflows.{flow}.steps"] = steps
+            found.asks.append(f"The workflow {flow} loses this step")
+            if not x.reviews and all(
+                project.tasks[s].returns_to not in (None, name) for s in steps
+            ):
+                found.new[f"workflows.{flow}.reviews"] = USUAL_REVIEWS  # Or no step would run.
+                found.asks.append(
+                    f"Only checks are left in the workflow {flow}, so they run again, with "
+                    f"{USUAL_REVIEWS} as its review rounds"
+                )
+        if name == "paper":
+            found.asks.append("Nobody writes the daily paper any more")
+    for flow, x in project.workflows.items():
+        if x.then in gone and flow not in gone:
+            found.new[f"workflows.{flow}.then"] = None
+            found.asks.append(f"Nothing follows the workflow {flow} any more, instead of {x.then}")
+    if project.default in gone:
+        found.new["default_workflow"] = None
+        found.asks.append(
+            "Cards without a tag have no workflow any more, and stop until they get one"
+        )
+    return found
+
+
+def cards_with(scheduler: "Scheduler", gone: list[Entry]) -> list[str]:
+    """What removing these roles and workflows means for the open cards that have them."""
+    asks: list[str] = []
+    roles = {name for kind, name in gone if kind == "tasks"}
+    tags, at_work, later = {tag_of(*entry) for entry in gone}, [], []
     for card_id, run in list(scheduler.runs.items()):
         if "live" in run:
             continue
-        flow = f"workflow::{run.get('follows')}" if "returns" in run else follows(scheduler, run)
-        if (kind == "tasks" and name in run["steps"]) or tag in (run["choice"], flow):
+        if roles & set(run["steps"]) or f"workflow::{run.get('follows')}" in tags:
+            later.append(card_id)
+        elif run["choice"] in tags:
             at_work.append(card_id)
-    cards = [
-        card.id
+    cards = {
+        card.id: tags & card.labels
         for card in list(scheduler.cards.values())
-        if tag in card.labels and (card.state != "done" or card.conflict) and card.id not in at_work
-    ]
+        if tags & card.labels
+        and (card.state != "done" or card.conflict)
+        and card.id not in (*at_work, *later)
+    }
     if at_work:
-        why.append(f"{refs(at_work)} at work with it")
+        asks.append(f"At work, and go on with the steps they started with: {refs(at_work)}")
+    if later:
+        asks.append(f"At work, and will stop in Needs answer if they still need it: {refs(later)}")
     if cards:
-        why.append(f"{refs(cards)} open and {'has' if len(cards) == 1 else 'have'} its tag")
-    return list(dict.fromkeys(why))
-
-
-def follows(scheduler: "Scheduler", run: dict[str, Any]) -> str:
-    """The tag of what follows the workflow of a run from a t3rig that didn't keep it."""
-    flow = scheduler.project.workflows.get(run["choice"].partition("::")[2])
-    return f"workflow::{flow.then}" if flow else ""
+        had = " or ".join(sorted(set().union(*cards.values())))
+        asks.append(
+            f"Open with the tag {had}, and will stop until they get another: {refs(list(cards))}"
+        )
+    return asks
 
 
 def refs(cards: list[str]) -> str:
-    named = [card_ref(card) for card in cards]
-    if len(named) == 1:
-        return f"card {named[0]} is"
-    return f"cards {', '.join(named[:-1])} and {named[-1]} are"
+    return ", ".join(card_ref(card) for card in sorted(cards, key=lambda x: (len(x), x)))
 
 
 def tag_of(kind: str, name: str) -> str:

@@ -244,6 +244,12 @@ def with_key(
             return f"{text[:begin]}{key}: {render(value)}{text[end:]}"
         if isinstance(old, yaml.SequenceNode) and not old.flow_style and not source.pair:
             return with_items(text, old, value)
+        if (
+            isinstance(old, yaml.SequenceNode)
+            and not source.pair
+            and "#" in "".join(between(text, old))
+        ):
+            return with_commented(text, old, value)
         begin = old.start_mark.index
         new = source.value(column)
         if new is None:
@@ -361,6 +367,44 @@ def with_items(text: str, node: yaml.SequenceNode, value: list[str]) -> str:
         line = found[1] if found else f"{indent}- {render(step)}{ending(text)}"
         new += line if line.endswith("\n") else line + ending(text)
     return text[:begin] + new + text[at:]
+
+
+def between(text: str, node: yaml.SequenceNode) -> list[str]:
+    """What's before, between and behind the items of a list in brackets."""
+    marks = [node.start_mark.index + 1]
+    for item in node.value:
+        marks += [item.start_mark.index, item.end_mark.index]
+    marks.append(node.end_mark.index - 1)
+    return [text[a:b] for a, b in zip(marks[::2], marks[1::2], strict=True)]
+
+
+def with_commented(text: str, node: yaml.SequenceNode, value: list[str]) -> str:
+    """The text with these steps in a list in brackets that has comments. Each step gets a line, and
+    one that was there keeps the comments above it and behind it."""
+    begin = text.rfind("\n", 0, node.start_mark.index) + 1
+    indent = " " * (len(text[begin:]) - len(text[begin:].lstrip(" ")) + 2)
+    behind, above = [], []  # Around the item before each gap, and the one after it.
+    for gap in between(text, node):
+        first, *rest = [re.search("#.*", line) for line in gap.splitlines() or [""]]
+        behind.append(f" {first[0].rstrip()}" if first else "")
+        above.append([f"{indent}{x[0].rstrip()}" for x in rest if x])
+    items = [
+        (item.value, [*above[i], indent + text_of(text, item) + "," + behind[i + 1]])
+        for i, item in enumerate(node.value)
+    ]
+    lines = ["[" + behind[0]]
+    for step in value:
+        found = next((item for item in items if item[0] == step), None)
+        if found:
+            items.remove(found)
+        lines += found[1] if found else [f"{indent}{render(step)},"]
+    last = gap.splitlines()[-1] if "\n" in gap and not gap.endswith("\n") else indent
+    lines += [*above[-1], (last if last.isspace() else indent) + "]"]
+    return text[: node.start_mark.index] + ending(text).join(lines) + text[node.end_mark.index :]
+
+
+def text_of(text: str, node: yaml.Node) -> str:
+    return text[node.start_mark.index : node.end_mark.index]
 
 
 def ending(text: str) -> str:
@@ -517,7 +561,7 @@ def beside(path: Path) -> Path:
 
 def write(path: Path, content: bytes, mode: int = 0o600) -> None:
     """Replace a file in one step, so that a crash or a power cut leaves the old one or the new
-    one. A symbolic link stays one."""
+    one. A symbolic link stays one. An error means that it's the old one."""
     path = path.resolve()
     path.parent.mkdir(parents=True, exist_ok=True)
     new = beside(path)
@@ -532,11 +576,12 @@ def write(path: Path, content: bytes, mode: int = 0o600) -> None:
     except BaseException:
         new.unlink(missing_ok=True)
         raise
-    folder = os.open(path.parent, os.O_RDONLY)
-    try:
-        os.fsync(folder)
-    finally:
-        os.close(folder)
+    with suppress(OSError):  # It's the new one already. This only makes a power cut keep that.
+        folder = os.open(path.parent, os.O_RDONLY)
+        try:
+            os.fsync(folder)
+        finally:
+            os.close(folder)
 
 
 def replace(path: Path, text: str) -> None:

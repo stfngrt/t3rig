@@ -150,6 +150,20 @@ If something is missing, add it there rather than writing other stand-ins. An un
 which one it is. `tests/test_tryout.py` takes a card through it, so a change to t3rig that needs more from the
 stand-ins fails that test.
 
+## The diagram of a workflow
+
+It's the only part of the pages with a build step, since it uses [React Flow](https://reactflow.dev). Its source is in `diagram/`, and what's
+built from it is in git too, in `src/t3rig/static`: `diagram.js`, `diagram.css` and `LICENSE-diagram`. So only a change to the
+diagram needs [Node](https://nodejs.org). After one, build it and commit both:
+
+```sh
+cd diagram
+npm ci --ignore-scripts
+npm run build
+```
+
+To update a package, change its version in `diagram/package.json`, run `npm install --ignore-scripts`, and build.
+
 ## The pictures in the docs
 
 The pictures of the pages in `docs/_static/pictures` come from a try-out with made-up cards. One command makes

@@ -695,15 +695,31 @@ renew it at that level, and the [paired devices](#paired-devices), if t3rig has 
 
 - **A name** has letters, digits, `.`, `_` and `-`. It can't differ from another one's only by upper and lower case, and
   it can't be changed: make a copy with the new name, then remove the old one.
-- **Order the steps** of a workflow by dragging them, or with the arrows. A role can be a step more than once.
-- **A {term}`check` needs the role it sends work back to** as an earlier step. Saving a workflow without that is refused, and so is
-  changing a role if it would break a workflow that way. A workflow that's written like that in
-  `tasks.yaml` still works, but its page and `t3rig check` warn about it.
+- **A workflow is edited as a diagram,** from top to bottom. Drag a step to move it, drag a role in from the left, or add one with
+  "+" on a line. Click a step for "Earlier", "Later" and "Take out". With the keyboard, go to a step with Tab, move it with the up
+  and down arrows and take it out with Delete. A role can be a step more than once. "Undo" takes back what isn't saved yet.
+- **A dashed arrow** leads from a {term}`check` to the step it sends the card back to. Drag its tip to an earlier step to change that. It belongs
+  to the role, so it counts in every workflow that has it, and the page names those. If you take the check out before saving, that
+  change goes too.
+- **A {term}`check` needs the role it sends work back to** as an earlier step. Creating a workflow
+  without that is refused, and so is a change on a role's page that leads to one. The diagram of an existing workflow asks before it saves
+  one. Such a workflow works, but if the check finds something, the card stops in Needs
+  answer, since nobody could fix it. Its page and `t3rig check` warn about it.
 - **What a role may do** can only be raised up to the access level of the T3 sign-in, and only on the computer t3rig runs on. The page
   asks first. A new role starts at `approval-required`. See {doc}`permissions`.
-- **Removing one is refused while something needs it,** and the page says what: a workflow, another role, a card at work, or
-  an open card with its tag that isn't in Done. The role `paper` always stays, since it writes the [daily paper](#the-daily-paper), and
-  so does the workflow of cards without a tag. Until t3rig has read the board, nothing can be removed.
+- **You can remove one that's still used.** The page first lists what changes with it, and does all of that at once after your yes:
+  - A role is taken out of the steps of every workflow. One without any other step is removed too. One with 0 review rounds
+    that has only checks left gets 1, or no step would run.
+  - A check that sent cards back to that role isn't a check any more.
+  - Nothing follows a workflow any more that was followed by a removed one. If it was the one for cards without a tag, those
+    stop until they get a tag.
+  - An open card with its tag stops until it gets another. A card at work goes on, and stops in Needs answer only when it gets
+    to a role that's gone.
+  - Without the role `paper`, nobody writes the [daily paper](#the-daily-paper).
+
+  Only the last role can't be removed, and nothing before t3rig has read the board. If `tasks.yaml` or the list changes before your
+  yes arrives, the page asks again. To undo it, see [Not in git yet](#not-in-git): bring the role or workflow back first, and then
+  take each of the other changes back. A workflow comes back together with a removed one that follows it.
 
 **Cards at work keep the steps they started with,** and what follows them, whether the change came from the page or from the file.
 The next card, or a new {term}`attempt`, gets the new ones. Within those steps, a changed role counts from the next step

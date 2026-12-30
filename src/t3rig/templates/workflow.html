@@ -1,12 +1,16 @@
 {% extends "base.html" %}
 {% block title %}{{ flow or "New workflow" }}{% endblock %}
 {% import "_settings.html" as ui with context %}
-{% block head %}<script src="/static/settings.js"></script>{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="/static/diagram.css">
+<script src="/static/diagram.js" defer></script>
+<script src="/static/settings.js"></script>
+{% endblock %}
 
 {% macro at(key) %}{{ "workflows." ~ flow ~ "." if flow }}{{ key }}{% endmacro %}
 
 {% block main %}
-<div class="settings entry-page">
+<div class="settings entry-page wide">
 {{ ui.entry_top("workflows", "workflow", flow, copy) }}
 {{ ui.problems() }}
 {% if flow %}
@@ -17,40 +21,26 @@
 </div>
 {% endif %}
 <form {% if flow %}data-settings data-fresh="workflow"{% else %}data-new="workflow" data-copy="{{ copy }}"{% endif %} data-returns="{{ returns|tojson|forceescape }}" autocomplete="off">
-  <p class="line" data-line aria-label="The workflow"></p>
+  <p class="unseen" data-line aria-label="The workflow"></p>
   {% if not flow %}{{ ui.name_field("workflow") }}{% endif %}
+  <div class="over">
+    <div data-reviews>
+      {{ ui.number(at("reviews"), "Review rounds", least=0, value=reviews, hint="How often each check may look at a card. With 0 none runs, with 1 its findings are fixed and not looked at again, and from 2 up it looks again after a fix.") }}
+    </div>
+    <p class="setting fact" data-no-checks hidden>No checks</p>
+    {{ ui.save("Save" if flow else "Create") }}
+  </div>
   <div class="{{ ui.marked(at('steps')) }}" role="group" aria-label="Steps">
-    <h2>Steps</h2>
     <input hidden {{ ui.named(at("steps")) }} data-type="json" value="{{ steps|tojson|forceescape }}">
-    <ol class="steps"></ol>
+    <input hidden {{ ui.named(at("then")) }} value="{{ then or '' }}">
+    {% if flow %}{% for name, back in returns.items() if back %}
+    <input hidden {{ ui.named("tasks." ~ name ~ ".returns_to") }} data-returns-of="{{ name }}" value="{{ back }}">
+    {% endfor %}{% endif %}
+    <div class="diagram" data-diagram="{{ diagram|tojson|forceescape }}"></div>
     <p class="unseen" aria-live="polite" data-moved></p>
-    <div class="add">
-      <select aria-label="Role for a new step" data-role>
-        {% for name in tasks %}<option>{{ name }}</option>{% endfor %}
-      </select>
-      <button type="button" data-add>+ Add a step</button>
-    </div>
-    <p class="hint">Drag <span aria-hidden="true">::</span> or use the arrows to put them in order. A role can be there more than once. A check sends the card back to an earlier step if it finds something.</p>
     {{ ui.notes(at("steps")) }}
+    {{ ui.notes(at("then"), "nothing") }}
   </div>
-  <div data-reviews>
-    {{ ui.number(at("reviews"), "Review rounds", least=0, value=reviews, hint="How often each check may look at a card. With 0 none runs, with 1 its findings are fixed and not looked at again, and from 2 up it looks again after a fix.") }}
-  </div>
-  <p class="setting fact" data-no-checks hidden>No checks</p>
-  <details class="rare">
-    <summary>More: what follows after your yes: <span data-summary data-nothing="nothing"></span></summary>
-    <div class="{{ ui.marked(at('then')) }}">
-      <label>{{ labels.then }}
-        <select {{ ui.named(at("then")) }}>
-          <option value="" data-hint="The card is done, or waits at its merge request.">nothing</option>
-          {% for name in workflows if name != flow %}<option value="{{ name }}" data-hint="When its steps are done, the card waits for your yes. Then {{ name }} starts." data-more="{{ name }}"{% if name == then %} selected{% endif %}>{{ name }}</option>{% endfor %}
-        </select>
-      </label>
-      <p class="hint" data-says></p>
-      {{ ui.notes(at("then"), "nothing") }}
-    </div>
-  </details>
-  {{ ui.save("Save" if flow else "Create") }}
 </form>
 </div>
 {% endblock %}

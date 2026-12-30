@@ -1,0 +1,13 @@
+{
+  "name": "t3rig-diagram",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": { "build": "node build.js" },
+  "dependencies": {
+    "@xyflow/react": "13.1.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": { "esbuild": "0.28.2" }
+}

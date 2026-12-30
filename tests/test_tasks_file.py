@@ -1,6 +1,7 @@
 """Changing settings in the text of a tasks.yaml: only the lines concerned differ."""
 
 import os
+import stat
 import threading
 from difflib import unified_diff
 from pathlib import Path
@@ -240,6 +241,38 @@ def test_any_text_is_written_so_that_it_loads_the_same(which):
         assert yaml.safe_load(text)["tasks"]["implement"]["model"] == value
 
 
+def test_steps_in_brackets_keep_their_comments():
+    text = """tasks: {a: {provider: codex}}
+workflows:
+  x:
+    steps: [ # All of it.
+      a, # First.
+      # Above b.
+      'b',
+      c # Last.
+      # The end.
+    ]
+    then: y
+"""
+    changed = tasks_file.edit(text, {"workflows.x.steps": ["c", "d", "a", "b"]})
+    assert (
+        changed
+        == """tasks: {a: {provider: codex}}
+workflows:
+  x:
+    steps: [ # All of it.
+      c, # Last.
+      d,
+      a, # First.
+      # Above b.
+      'b',
+      # The end.
+    ]
+    then: y
+"""
+    )
+
+
 def test_the_quotes_and_line_ends_of_a_file_stay():
     text = TASKS.replace("{provider: codex, i", '{provider: "codex", model: "gpt-5", i')
     assert 'model: "gpt-6", i' in edit(text, {"tasks.implement.model": "gpt-6"})
@@ -322,6 +355,20 @@ def test_a_file_that_cant_be_written(tmp_path, which):
         assert path.read_text() == "a: 1\n" and len(list(path.parent.iterdir())) == 1
     finally:
         closed.chmod(0o755)
+
+
+def test_a_file_that_was_replaced_counts_as_written(tmp_path, monkeypatch):
+    """Or the page would say it isn't saved, and t3rig would go on with the old one."""
+    path, sync = tmp_path / "tasks.yaml", os.fsync
+
+    def broken(handle):
+        if stat.S_ISDIR(os.fstat(handle).st_mode):
+            raise OSError("no room")
+        sync(handle)
+
+    monkeypatch.setattr(os, "fsync", broken)
+    tasks_file.write(path, b"new")
+    assert path.read_bytes() == b"new"
 
 
 def test_the_lock_is_for_one_at_a_time(tmp_path):

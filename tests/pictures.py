@@ -283,7 +283,7 @@ def day(camera: Camera) -> None:
     # Settings, then the end of the day.
     forms = ["form[data-fresh=cards]", "form[data-fresh=workflows]"]
     camera.take("settings", "/settings", ".settings form", parts=forms)
-    camera.take("workflow", "/settings/workflow?name=careful", ".steps li")
+    camera.take("workflow", "/settings/workflow?name=careful", ".react-flow__node-step", 1280)
     camera.take("role", "/settings/role?name=review", "form textarea")
     do("merge", "12")
     do("wait", "12", "closed")

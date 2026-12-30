@@ -26,10 +26,12 @@ from test_scheduler import runner  # noqa: F401
 from test_settings import both, edit, page, restart, text_of
 from test_tasks_file import LONG, differing
 
+from t3rig import settings
 from t3rig.boards import Card
 from t3rig.cli import main
 from t3rig.page import BoardServer, create_app
 from t3rig.project import load_project
+from t3rig.threads import TaskError
 
 ROLE = {"provider": "codex", "instructions": "Look twice."}
 NEW = "/api/settings/create"
@@ -48,13 +50,22 @@ def ok(answer):
     return answer.json()
 
 
-def no(r, address, body, client=None):
+def no(r, address, body, client=None, status=400):
     """It's refused, and nothing is saved. Returns the reason."""
     before, used = text_of(r), r.project
     answer = (client or page(r)).post(address, json=body)
-    assert answer.status_code == 400, answer.text
+    assert answer.status_code == status, answer.text
     assert (text_of(r), r.project) == (before, used)
     return answer.json()["detail"]
+
+
+def agree(r, address, body):
+    """It asks first and saves nothing, and does it after a yes. Returns what it asked."""
+    asked = no(r, address, body, status=409)
+    agreed = page(r).post(address, json=body).json()["agreed"]
+    assert no(r, address, body | {"agreed": "Something else"}, status=409) == asked
+    ok(page(r).post(address, json=body | {"agreed": agreed}))
+    return asked
 
 
 def create(r, kind, name, fields, like=None):
@@ -170,18 +181,11 @@ def test_a_new_one_that_breaks_a_rule_is_refused(board):
 
 CHANGES = [
     ({"workflows.change.steps": []}, "workflows.change.steps", "at least one"),
-    ({"workflows.change.steps": ["review", "implement"]}, "workflows.change.steps", "earlier"),
     (
         {"workflows.change.steps": ["review"], "workflows.change.reviews": 0},
         "workflows.change.reviews",
         "all of its steps are checks",
     ),
-    (
-        {"tasks.review.returns_to": "plan"},
-        "tasks.review.returns_to",
-        "change: the check review",
-    ),
-    ({"tasks.plan.returns_to": "implement"}, "tasks.plan.returns_to", "plan: the check plan"),
     ({"tasks.plan.effort": "high"}, "tasks.plan.effort", "effort needs a model"),
     ({"tasks.plan.instructions": ""}, "tasks.plan.instructions", "non-empty"),
     ({"max_parallel": 0}, None, "positive integer"),
@@ -195,6 +199,23 @@ def test_a_change_that_breaks_a_rule_names_its_field(board):
         assert answer.json().get("field") == field, changes
 
 
+UNFIXABLE = [
+    ({"workflows.change.steps": ["review", "implement"]}, "workflows.change.steps", "earlier"),
+    ({"tasks.review.returns_to": "plan"}, "tasks.review.returns_to", "change: the check review"),
+    ({"tasks.plan.returns_to": "implement"}, "tasks.plan.returns_to", "plan: the check plan"),
+]
+
+
+def test_a_check_whose_findings_nobody_could_fix_needs_a_yes_in_the_diagram(board):
+    """Anywhere else it's refused."""
+    for changes, field, why in UNFIXABLE:
+        answer = page(board).post("/api/settings", json={"changes": changes})
+        assert (answer.status_code, answer.json()["field"]) == (400, field), changes
+        assert why in no(board, "/api/settings", {"changes": changes})
+        assert why in agree(board, "/api/settings", {"changes": changes, "diagram": True})
+        ok(page(board).post("/api/settings/back", json={"setting": field}))
+
+
 def test_an_old_fault_in_the_file_doesnt_stop_other_changes(board, capsys):
     """A check that returns to no earlier step was never refused in the file, and isn't now."""
     path = board.configured.source
@@ -205,7 +226,8 @@ def test_an_old_fault_in_the_file_doesnt_stop_other_changes(board, capsys):
     why = "odd: the check review returns to implement, which isn't an earlier step"
     for address in ("/settings", "/settings/workflow?name=odd"):
         assert why in unescape(page(board).get(address).text)
-    assert why in no(board, "/api/settings", {"changes": {"workflows.odd.steps": ["review"]}})
+    body = {"changes": {"workflows.odd.steps": ["review"]}}
+    assert why in no(board, "/api/settings", body)
     main(["check", str(path)])
     assert why in capsys.readouterr().err
     change(board, {"workflows.odd.steps": ["implement", "review"]})
@@ -227,51 +249,178 @@ def test_what_someone_else_changed_meanwhile_is_never_overwritten(board):
     assert "changed meanwhile" in no(board, "/api/settings/remove", body)
 
 
-# Removing what's still needed.
+# Removing what's still used: it asks once, and then takes it out everywhere.
 
 
-def why_kept(r, kind, name):
-    return no(r, "/api/settings/remove", {"kind": kind, "name": name})
+def removed(r, kind, name):
+    return agree(r, "/api/settings/remove", {"kind": kind, "name": name})
 
 
-def test_what_the_file_needs_isnt_removed(board):
+def test_a_role_goes_from_everything_that_names_it(board):
     create(board, "role", "paper", ROLE)
-    create(board, "workflow", "spec", {"steps": ["ready-check"], "then": "plan"})
-    assert "the workflow change has it as a step" in why_kept(board, "role", "ready-check")
-    assert "the role review sends work back to it" in why_kept(board, "role", "implement")
-    assert "t3rig paper" in why_kept(board, "role", "paper")
-    assert "for cards without a tag" in why_kept(board, "workflow", "change")
-    assert "the workflow spec is followed by it" in why_kept(board, "workflow", "plan")
-    assert "isn't in tasks.yaml any more" in why_kept(board, "role", "gone")
+    create(board, "workflow", "small", {"steps": ["implement"]})
+    create(board, "workflow", "spec", {"steps": ["plan"], "then": "small"})
+    said = removed(board, "role", "implement")
+    assert "The role review sends work back to it, and won't be a check" in said
+    assert "The workflow change loses this step" in said
+    assert "The workflow small has no other step, so it's removed too" in said
+    assert "Nothing follows the workflow spec any more, instead of small" in said
+    for project in (board.project, load_project(board.configured.source)):
+        assert "implement" not in project.tasks and "small" not in project.workflows
+        assert project.tasks["review"].returns_to is None
+        assert project.workflows["change"].steps == ("ready-check", "review")
+        assert project.workflows["spec"].then is None and not project.faults()
+    assert "daily paper" in removed(board, "role", "paper")
+    assert "isn't in tasks.yaml any more" in no(
+        board, "/api/settings/remove", {"kind": "role", "name": "gone"}
+    )
+
+
+def test_a_removed_role_and_all_that_went_with_it_come_back(board):
+    before = settings.settings(load_project(board.configured.source))
+    removed(board, "role", "implement")
+    client = page(board)
+    for kind, name in settings.view(board)["changes"]["removed"]:
+        kind = settings.KINDS[kind]
+        ok(client.post("/api/settings/restore", json={"kind": kind, "name": name}))
+    for field in settings.view(board)["changes"]["fields"]:
+        body = {"setting": field["name"]}
+        if (answer := client.post("/api/settings/back", json=body)).status_code == 409:
+            body["agreed"] = answer.json()["agreed"]  # The check is back before its step is.
+            answer = client.post("/api/settings/back", json=body)
+        ok(answer)
+    now = load_project(board.configured.source)
+    assert settings.settings(now) == before == settings.settings(board.project)
+
+
+def test_one_that_was_brought_back_can_be_removed_again(board):
+    """What's in use has it last then, and the file where it was. That isn't a change by hand."""
+    change(board, {"workflows.plan.steps": ["plan", "implement"]})
+    removed(board, "workflow", "change")
+    ok(page(board).post("/api/settings/restore", json={"kind": "workflow", "name": "change"}))
+    said = removed(board, "role", "implement")
+    assert "workflow change loses" in said and "workflow plan loses" in said
+
+
+def test_the_workflow_of_cards_without_a_tag_can_go(board):
+    create(board, "workflow", "spec", {"steps": ["plan"], "then": "change"})
+    said = removed(board, "workflow", "change")
+    assert "Cards without a tag have no workflow" in said and "workflow spec" in said
+    again = restart(board).project
+    assert again.default is None and again.workflows["spec"].then is None
+
+
+def test_a_workflow_left_with_only_checks_lets_them_run(board):
+    """With 0 reviews nothing would run at all, so it wouldn't load."""
+    create(board, "workflow", "ui", {"steps": ["plan", "implement", "review"], "reviews": 0})
+    create(board, "role", "look", ROLE | {"returns_to": "plan"})
+    body = {"changes": {"workflows.ui.steps": ["implement", "look"]}, "diagram": True}
+    agree(board, "/api/settings", body)
+    said = removed(board, "role", "implement")
+    assert "Only checks are left in the workflow ui, so they run again" in said
+    flow = restart(board).project.workflows["ui"]
+    assert (flow.steps, flow.reviews) == (("look",), 1)
+
+
+def test_everything_that_goes_with_a_role_is_listed(board):
+    """Also the cards of a workflow that goes with it."""
+    create(board, "role", "ui", ROLE)
+    create(board, "workflow", "ui", {"steps": ["ui"]})
+    board.board.rows["8"] = Card("8", "T", "", "url", frozenset({"workflow::ui"}), None)
+    board.board.rows["9"] = Card("9", "T", "", "url", frozenset({"task::ui"}), "blocked")
+    board.cards = {card.id: card for card in board.board.cards()}
+    said = removed(board, "role", "ui")
+    assert "The workflow ui has no other step" in said
+    assert "Open with the tag task::ui or workflow::ui, and will stop until they get" in said
+    assert "another: #8, #9" in said
+
+
+def test_nothing_is_removed_if_saving_fails(board, monkeypatch):
+    def broken(*_):
+        raise TaskError("tasks.yaml can't be written: the disk is full")
+
+    body = {"kind": "role", "name": "implement"}
+    agreed = page(board).post("/api/settings/remove", json=body).json()["agreed"]
+    with monkeypatch.context() as patch:
+        patch.setattr(settings.tasks_file, "replace", broken)
+        assert "disk is full" in no(board, "/api/settings/remove", body | {"agreed": agreed})
+    # The file has changed since the page asked, so it asks again, though in the same words.
+    asked = no(board, "/api/settings/remove", body, status=409)
+    change(board, {"workflows.change.steps": ["implement", "review", "plan"]})
+    assert no(board, "/api/settings/remove", body | {"agreed": agreed}, status=409) == asked
+
+
+def test_the_only_role_stays(board):
+    for name in ("review", "ready-check", "plan"):
+        removed(board, "role", name)
+    body = {"kind": "role", "name": "implement"}
+    assert "the only role" in no(board, "/api/settings/remove", body)
+
+
+def test_what_names_it_was_changed_by_hand(board):
+    edit(board, "plan: {steps: [plan]}", "plan: {steps: [plan, implement]}")
+    body = {"kind": "role", "name": "implement"}
+    assert "by hand" in no(board, "/api/settings/remove", body)
 
 
 def test_nothing_is_removed_before_the_board_is_read(rig):  # noqa: F811
-    assert "hasn't read the board yet" in why_kept(rig, "workflow", "plan")
+    body = {"kind": "workflow", "name": "plan"}
+    assert "hasn't read the board yet" in no(rig, "/api/settings/remove", body)
+
+
+def test_a_card_from_an_older_t3rig_goes_on_without_its_workflow(rig):  # noqa: F811
+    rig.tick()
+    (run,) = rig.runs.values()
+    for key in ("returns", "waits", "follows", "reviews"):
+        del run[key]
+    rig.complete()  # As the first poll does before anything can be removed.
+    removed(rig, "workflow", "change")
+    assert rig.flow(run).steps == ("ready-check", "implement", "review")
+
+
+def test_two_workflows_that_follow_each_other_come_back_together(board):
+    edit(
+        board,
+        "  plan: {steps: [plan]}",
+        "  plan: {steps: [plan], then: next}\n  next: {steps: [plan], then: plan}",
+    )
+    git(board.main, "commit", "-qam", "Two that follow each other")
+    board.configured = load_project(board.configured.source)
+    before = text_of(board)
+    removed(board, "role", "plan")
+    ok(page(board).post("/api/settings/restore", json={"kind": "role", "name": "plan"}))
+    ok(page(board).post("/api/settings/restore", json={"kind": "workflow", "name": "next"}))
+    assert text_of(board) == before and "plan" in board.project.workflows
 
 
 @pytest.mark.parametrize("state", [None, "blocked"])
-def test_an_open_card_with_its_tag_keeps_it(board, state):
+def test_removing_names_the_open_cards_with_its_tag(board, state):
     board.board.rows["7"] = Card("7", "T", "", "url", frozenset({"workflow::plan"}), "done")
     board.board.rows["8"] = Card("8", "T", "", "url", frozenset({"task::ui"}), state)
     create(board, "role", "ui", ROLE)
     board.cards = {card.id: card for card in board.board.cards()}
-    assert "card #8 is open and has its tag" in why_kept(board, "role", "ui")
+    said = removed(board, "role", "ui")
+    assert "Open with the tag task::ui, and will stop until they get another: #8" in said
     remove(board, "workflow", "plan")  # Its only card is in Done.
 
 
-def test_a_card_at_work_keeps_its_role_and_workflow_and_what_follows(rig):  # noqa: F811
+def test_a_card_at_work_goes_on_until_it_needs_what_was_removed(rig):  # noqa: F811
     rig.tick()
-    create(rig, "workflow", "next", {"steps": ["implement"]})
-    create(rig, "role", "ui", ROLE)
-    create(rig, "workflow", "ui", {"steps": ["ui", "implement"], "then": "next"})
+    create(rig, "workflow", "ui", {"steps": ["implement", "review"]})
     rig.board.rows["2"] = Card("2", "T", "", "url", frozenset({"workflow::ui"}), "ready")
     worktree(rig, "2")
     change(rig, {"max_parallel": 3})
     rig.tick()
     assert states(rig)["2"] == "running"
-    change(rig, {"workflows.ui.steps": ["implement"], "workflows.ui.then": None})
-    for kind, name in (("role", "ui"), ("workflow", "ui"), ("workflow", "next")):
-        assert "card #2 is at work with it" in why_kept(rig, kind, name)
+    assert "At work, and go on with the steps they started with: #2" in removed(
+        rig, "workflow", "ui"
+    )
+    assert "will stop in Needs answer if they still need it" in removed(rig, "role", "review")
+    reply(rig, "Built.\nT3RIG DONE", "2")
+    assert [x["result"] for x in rig.history.read(cards=["2"])] == ["done"]  # Its builder's work.
+    rig.tick()
+    assert states(rig)["2"] == "blocked"
+    assert "the role review is gone from tasks.yaml" in rig.board.notes["2"][-1]
 
 
 def test_the_last_workflow_can_go_and_a_new_one_come(board):

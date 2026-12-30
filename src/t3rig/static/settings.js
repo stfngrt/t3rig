@@ -7,7 +7,8 @@
 const fieldsOf = (form) => [...form.querySelectorAll("[name]:enabled")];
 const original = (field) =>
   field.matches("select") ? ([...field.options].find((x) => x.defaultSelected) ?? field.options[0])?.value : field.defaultValue;
-const isEdited = (field) => field.value !== original(field);
+const same = (field, text) => (field.dataset.type === "json" ? JSON.stringify(JSON.parse(text)) : text); // However it's spaced.
+const isEdited = (field) => same(field, field.value) !== same(field, original(field));
 const edited = (form) => fieldsOf(form).filter(isEdited);
 const valueOf = (field) => {
   if (field.dataset.type === "json" || field.dataset.type === "flag") return JSON.parse(field.value);
@@ -73,7 +74,7 @@ const showError = (form, { detail, field, now }) => {
   }
   const more = found.closest("details");
   if (more) more.open = true;
-  const target = found.hidden ? place.querySelector("select, button") : found;
+  const target = found.hidden ? place.querySelector("[tabindex='0'], select, button") : found;
   target.setAttribute("aria-invalid", "true");
   target.setAttribute("aria-describedby", "wrong");
   target.focus();
@@ -90,6 +91,8 @@ const send = async (path, body, form) => {
   delete form.dataset.sending;
   if (response?.ok) return response.json();
   const answer = (await response?.clone().json().catch(() => null)) ?? {};
+  // What comes with it is asked once. If that has changed by the time it's sent again, it asks again.
+  if (response?.status === 409 && answer.asks && confirm(`This also changes:\n\n${answer.asks.map((x) => `• ${x}.`).join("\n")}\n\nDo it?`)) return send(path, { ...body, agreed: answer.agreed }, form);
   const detail = await refusal(response);
   showError(form, { ...answer, detail });
   return null;
@@ -149,7 +152,7 @@ const save = async (form) => {
   const sent = Object.fromEntries(fields.map((x) => [x.name, x.value]));
   const changes = Object.fromEntries(fields.map((x) => [x.name, valueOf(x)]));
   const seen = Object.fromEntries(fields.filter((x) => seenIn(x) !== undefined).map((x) => [x.name, seenIn(x)]));
-  if (!(await send("/api/settings", { changes, seen }, form))) return;
+  if (!(await send("/api/settings", { changes, seen, diagram: !!form.querySelector("[data-diagram]") }, form))) return;
   await done(form, sent);
 };
 const done = async (form, sent) => {
@@ -253,43 +256,17 @@ press("[data-remove]", async (button, form) => {
   button.disabled = false;
 });
 
-// A workflow's steps. The hidden field has them, and everything here is drawn from it.
-const stepsOf = (form) => fieldsOf(form).find((x) => x.name.split(".").at(-1) === "steps");
-const make = (tag, properties = {}, ...inside) => {
-  const element = Object.assign(document.createElement(tag), properties);
-  element.append(...inside);
-  return element;
-};
+// A workflow's steps, what follows them, and where its checks send a card back. Hidden fields have them, and
+// diagram.js draws them and says what was changed.
+const named = (form, key) => fieldsOf(form).find((x) => x.name.split(".").at(-1) === key);
+const stepsOf = (form) => named(form, "steps");
 const drawSteps = (form) => {
-  const field = stepsOf(form);
-  const steps = JSON.parse(field.value);
+  const element = form.querySelector("[data-diagram]");
+  const steps = JSON.parse(stepsOf(form).value);
+  const then = named(form, "then");
   const returns = JSON.parse(form.dataset.returns);
-  const list = form.querySelector(".steps");
-  list.replaceChildren(
-    ...steps.map((name, i) => {
-      const back = steps.lastIndexOf(returns[name], i - 1);
-      const early = i > 0 && back >= 0;
-      const about = !returns[name] ? "" : early ? `check, back to ${back + 1}` : `check, but ${returns[name]} isn't an earlier step`;
-      const button = (act, sign, label, disabled) => {
-        const made = make("button", { type: "button", textContent: sign, disabled });
-        made.dataset.act = act;
-        made.setAttribute("aria-label", label);
-        return made;
-      };
-      const handle = make("span", { className: "handle", textContent: "::", title: "Drag" });
-      handle.setAttribute("aria-hidden", "true");
-      const what = make("span", { className: "what" }, make("b", { textContent: name }), " ", make("small", { textContent: about, className: returns[name] && !early ? "error" : "" }));
-      return make(
-        "li",
-        {},
-        handle,
-        make("span", { className: "place", textContent: `${i + 1}` }),
-        what,
-        make("span", { className: "acts" }, button("up", "↑", `Move step ${i + 1}, ${name}, up`, i === 0), button("down", "↓", `Move step ${i + 1}, ${name}, down`, i === steps.length - 1), button("out", "×", `Take step ${i + 1}, ${name}, out`, false)),
-      );
-    }),
-  );
-  if (!steps.length) list.append(make("li", { className: "fact", textContent: "No steps yet." }));
+  const backs = [...form.querySelectorAll("[data-returns-of]")];
+  for (const field of backs) returns[field.dataset.returnsOf] = field.value;
   const checks = steps.some((x) => returns[x]);
   form.querySelector("[data-reviews]").hidden = !checks;
   form.querySelector("[data-no-checks]").hidden = checks;
@@ -302,89 +279,16 @@ const drawSteps = (form) => {
       : rounds === "1"
         ? "Each check looks once. Its findings are fixed and not looked at again."
         : "Each check looks again after a fix, up to that many times in all. The findings of its last look aren't looked at again.";
-  const then = fieldsOf(form).find((x) => x.name.split(".").at(-1) === "then").value;
-  form.querySelector("[data-line]").textContent = `${steps.map((x) => (returns[x] ? `${x}*` : x)).join(" → ") || "No steps yet"}${checks ? ` · ${rounds || "?"} review round${rounds === "1" ? "" : "s"}` : ""}${then ? ` => your yes, then ${then}` : ""}`;
+  form.querySelector("[data-line]").textContent = `${steps.map((x) => (returns[x] ? `${x}*` : x)).join(" → ") || "No steps yet"}${checks ? ` · ${rounds || "?"} review round${rounds === "1" ? "" : "s"}` : ""}${then.value ? ` => your yes, then ${then.value}` : ""}`;
+  const was = Object.fromEntries(backs.map((x) => [x.dataset.returnsOf, original(x)]));
+  window.t3rigDiagram?.(element, { ...JSON.parse(element.dataset.diagram), was }, { steps, then: then.value, returns, reviews: rounds }, (now) => {
+    stepsOf(form).value = JSON.stringify(now.steps);
+    then.value = now.then;
+    for (const field of backs) field.value = now.returns[field.dataset.returnsOf];
+    form.querySelector("[data-moved]").textContent = now.said;
+    stepsOf(form).dispatchEvent(new Event("input", { bubbles: true }));
+  });
 };
-const setSteps = (form, steps, said) => {
-  const field = stepsOf(form);
-  field.value = JSON.stringify(steps);
-  field.dispatchEvent(new Event("input", { bubbles: true }));
-  form.querySelector("[data-moved]").textContent = said;
-};
-const moveStep = (form, from, to) => {
-  const steps = JSON.parse(stepsOf(form).value);
-  const [name] = steps.splice(from, 1);
-  steps.splice(to, 0, name);
-  setSteps(form, steps, `${name} is now step ${to + 1} of ${steps.length}`);
-};
-
-document.addEventListener("click", (event) => {
-  const button = event.target.closest(".steps [data-act]");
-  if (!button) return;
-  const form = button.closest("form");
-  const list = button.closest(".steps");
-  const at = [...list.children].indexOf(button.closest("li"));
-  const act = button.dataset.act;
-  if (act === "out") {
-    const steps = JSON.parse(stepsOf(form).value);
-    const [name] = steps.splice(at, 1);
-    setSteps(form, steps, `${name} is out. ${steps.length} steps are left`);
-    (list.children[Math.min(at, steps.length - 1)]?.querySelector("[data-act=out]") ?? form.querySelector("[data-role]")).focus();
-    return;
-  }
-  const to = act === "up" ? at - 1 : at + 1;
-  moveStep(form, at, to);
-  const now = list.children[to]; // The focus stays on the step that moved.
-  (now.querySelector(`[data-act=${act}]:enabled`) ?? now.querySelector("[data-act]:enabled")).focus();
-});
-
-document.addEventListener("click", (event) => {
-  const button = event.target.closest("[data-add]");
-  if (!button) return;
-  const form = button.closest("form");
-  const name = form.querySelector("[data-role]").value;
-  const steps = [...JSON.parse(stepsOf(form).value), name];
-  setSteps(form, steps, `${name} is step ${steps.length} of ${steps.length}`);
-});
-
-// Dragging, with a mouse or a finger. The others move out of the way, and the dragged one never leaves the
-// page, or a finger would lose it.
-document.addEventListener("pointerdown", (event) => {
-  const handle = event.target.closest(".steps .handle");
-  if (!handle || event.button) return;
-  event.preventDefault();
-  const form = handle.closest("form");
-  const step = handle.closest("li");
-  const list = step.parentElement;
-  const from = [...list.children].indexOf(step);
-  step.classList.add("dragged");
-  const place = () => [...list.children].indexOf(step);
-  const move = (now) => {
-    if (now.pointerId !== event.pointerId) return;
-    for (let before = step.previousElementSibling; before && now.clientY < middle(before); before = step.previousElementSibling) step.after(before);
-    for (let after = step.nextElementSibling; after && now.clientY > middle(after); after = step.nextElementSibling) step.before(after);
-  };
-  const middle = (element) => {
-    const box = element.getBoundingClientRect();
-    return box.top + box.height / 2;
-  };
-  const end = (now) => {
-    if (now.pointerId !== event.pointerId) return;
-    document.removeEventListener("pointermove", move);
-    document.removeEventListener("pointerup", end);
-    document.removeEventListener("pointercancel", end);
-    step.classList.remove("dragged");
-    const to = place();
-    if (now.type === "pointerup" && to !== from) moveStep(form, from, to);
-    else drawSteps(form);
-  };
-  document.addEventListener("pointermove", move);
-  document.addEventListener("pointerup", end);
-  document.addEventListener("pointercancel", end);
-});
-
-// Or the browser takes a step that's flicked into place for a scroll, and swallows the next tap.
-document.addEventListener("touchstart", (event) => event.target.closest(".steps .handle") && event.preventDefault(), { passive: false });
 
 document.addEventListener("DOMContentLoaded", () => forms().forEach(redraw));
 document.addEventListener("htmx:afterSwap", () => forms().filter((x) => x.matches("[data-tag]")).forEach(redraw));

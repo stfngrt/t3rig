@@ -130,37 +130,15 @@ tasks:
       You have no network here, so post nothing: t3rig puts your reply on the card and sends it to the
       builder. The card's text above is all of it. Run tests with `uv run --no-sync`. Name each problem
       with its path:line, what's wrong and why it matters, in a few lines.
-  try-it:                       # In no workflow any more. It goes once cards 64 and 70, which have it, are live.
+  try-it:                       # Skipped. Cards 64 and 70 started with this step: remove it once they're live.
     provider: claude-code
     model: claude-opus-5-6
-    effort: medium
+    effort: low
     mode: auto
     returns_to: implement
     instructions: |
-      Use what this card built as the operator would, instead of reading the code: run its commands,
-      open its pages, follow its docs. Try what the card promises, then what could go wrong: wrong
-      input, a stop halfway, doing it twice. Report everything now: the fixes may not be tried again. If
-      the card was tried before, try what changed since and what that could have broken.
-
-      Use the stand-ins in tests/tryout.py, as "Trying t3rig out" in docs/development.md shows: one
-      command starts a throwaway project, others play the operator and the agents. Start its name
-      with the card's number. Don't write stand-ins of your own. If something is missing there,
-      name it in your report, so that it's added there, and list what you couldn't try without it.
-      Never touch the running board, its service or its state, or real
-      cards, and never start t3rig with this repository's tasks.yaml: that would work the real
-      cards, even with its own state. Create nothing on GitLab, GitHub or in T3, apart from your
-      comment below. What needs the real services goes under what you couldn't try.
-
-      Do not edit the project's files, commit or push. When you're done, `stop` each throwaway
-      project, which removes it, and leave `git status` in this worktree as you found it.
-
-      Report what you did, what you saw, with real output, and what you couldn't try. Report as
-      problems only what the operator would mind, each with how to make it happen again; if there
-      are any, send the card back. Add the same report to the pull request as a comment
-      (`gh pr list -R stfngrt/t3rig --head issue-<n>` shows its number, then
-      `gh pr comment <number> -R stfngrt/t3rig --body-file <file>`), starting with a line such as
-      "🤖 Claude, the tester of card <n>": you post from the operator's account, and t3rig takes a
-      comment without that line for theirs. Use no bare `#<n>` there: it means something else on GitHub.
+      The operator decided to skip the try-out, whatever the card says about one. Read, run, change and
+      post nothing. Reply only "Try-out skipped, as the operator decided." and the line for done.
   paper:                        # Writes `t3rig paper`.
     provider: claude-code
     model: claude-opus-5-6

@@ -42,7 +42,7 @@ def quick_pages():
 @pytest.fixture(scope="session", autouse=True)
 def quick_yaml():
     """Nearly every test reads the same few files, some at each poll. Each text is read once."""
-    load, compose = lru_cache(None)(yaml.safe_load), lru_cache(None)(yaml.compose)
+    load, compose = lru_cache(32)(yaml.safe_load), lru_cache(32)(yaml.compose)
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(yaml, "safe_load", lambda text: deepcopy(load(text)))
         patch.setattr(yaml, "compose", compose)  # Nobody changes what it returns.

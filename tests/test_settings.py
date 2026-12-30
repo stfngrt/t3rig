@@ -364,23 +364,27 @@ def test_the_command_moves_them_at_its_start(rig, monkeypatch, capsys):  # noqa:
 WRONG = [
     ({"max_parallel": 0}, "positive integer"),
     ({"max_parallel": "2"}, "positive integer"),
+    ({"max_parallel": True}, "positive integer"),
     ({"max_parallel": None}, "positive integer"),
     ({"wake_lead_minutes": 1.5}, "positive integer"),
-    *(({"workflows.change.reviews": n}, "0 or more") for n in (-1, True, None)),
+    *(({"workflows.change.reviews": n}, "0 or more") for n in (-1, 1.5, True, "1", None)),
     ({"tasks.implement.model": " "}, "non-empty string"),
     ({"tasks.implement.effort": "high"}, "effort needs a model"),
     ({"tasks.implement.model": "gpt-6", "max_parallel": 0}, "positive integer"),
     ({"tasks.implement.provider": "x"}, "unsupported provider"),
+    ({"tasks.implement.instructions": " "}, "non-empty string"),
     ({"tasks.implement.talks": "x"}, "true or false"),
     ({"tasks.implement.returns_to": "gone"}, "returns_to must name another task"),
     ({"workflows.plan.reviews": "x"}, "0 or more"),
     ({"workflows.change.steps": "x"}, "steps must list known tasks"),
     ({"tasks.gone.model": "x"}, "gone isn't in tasks.yaml any more"),
+    ({"workflows.gone.reviews": 1}, "gone isn't in tasks.yaml any more"),
     ({"default_workflow": "gone"}, "unknown default_workflow"),
     *(
         ({name: "x"}, "only in tasks.yaml")
         for name in (
             "tasks.implement.skills",
+            "workflows.change.check_once",
             "workflows.change.max_review_rounds",
             "go_live",
             "go_live.run",

@@ -182,6 +182,15 @@ def test_a_failed_or_empty_turn_blocks(talking, text, status):
     assert talking.board.rows["1"].state == "blocked" and not talking.runs
 
 
+def test_a_turn_that_ends_while_its_own_work_still_runs_isnt_a_question(talking):
+    """T3 calls the thread `waiting` instead of `completed` until that work ends."""
+    turn(talking, "The tests are running. I'll report when they end.", "waiting")
+    assert talking.board.rows["1"].state == "running" and not rounds(talking, "question round")
+    turn(talking, "1. Blue?")
+    assert talking.board.rows["1"].state == "blocked"
+    assert len(rounds(talking, "question round")) == 1
+
+
 def test_other_tasks_still_need_an_ending_line(runner):  # noqa: F811
     runner.tick()
     turn(runner, "1. Blue?")

@@ -30,7 +30,7 @@ A card in Needs answer can't go on by itself. "Needs you" and the card's page sa
 
 ## A card seems to hang
 
-- **It's in Ready and doesn't start.** The card says what it waits for: usually for you to merge another one.
+- **It's in Ready and doesn't start.** The card says what it waits for: usually for you to merge another one, or to answer its questions.
 - **It says when it goes on.** Claude's usage limit is reached. t3rig carries on by itself after that.
 - **It's been in progress for long.** Open its thread, which is linked on the card, and see what the agent is doing. You can write to it there.
 - **An agent waits for a permission.** "Needs you" says "Its agent asks something in T3". Only you can give it, there.

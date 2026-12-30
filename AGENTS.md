@@ -11,6 +11,8 @@ applies to all of them.
   with `t3_thread_launch`, in its own worktree (`workspaceStrategy`), so the operator can see and join
   it. Commit what it starts from first, and say which files each of you owns. Follow it with
   `t3_thread_wait`, then merge and check its work yourself. Most work is too small for this.
+- **Don't write in other steps' threads.** What another agent has to know goes in your report, or as a
+  question to the lead if your step may ask.
 - **Finish before you report.** The end of your turn is your result, so end it only once everything
   is in your worktree and checked, with no thread of yours still running. A step that may ask
   questions (`talks`) ends a turn with them instead, and carries on when they're answered.

@@ -123,7 +123,7 @@ def tasks() -> str:
     """The guide's example, with more places so that there's more to see, and with the code host
     that the stand-ins have."""
     text = (REPOSITORY / "examples" / "start.yaml").read_text()
-    more = "max_parallel: 3\ncode: {kind: github, repo: example/app}\ngo_live: {run: 'true'}\n"
+    more = "max_parallel: 4\ncode: {kind: github, repo: example/app}\ngo_live: {run: 'true'}\n"
     return f"{more}{text}"
 
 
@@ -228,8 +228,6 @@ def day(camera: Camera) -> None:
     for card, title in (("8", None), ("9", "Send a reminder the day before")):
         if title:
             do("add", card, "--title", title)
-        do("wait", card, "ready-check")
-        do("end", card, "Nothing left to ask.")
         do("wait", card, "implement")
     do("wait", "7", "Approve")
     do("merge", "7")
@@ -242,17 +240,15 @@ def day(camera: Camera) -> None:
     # A busy board. Card 12 is the one that the guide follows.
     build("9", "review")
     do("add", "10", "--title", "Make the price list readable on phones")
-    do("wait", "10", "ready-check")
-    do("end", "10", "Nothing left to ask.")
     build("10")
     do("add", "12", "--title", "Let customers cancel an appointment", "--body", CANCEL)
-    do("wait", "12", "ready-check")
+    do("wait", "12", "implement")
     settle()
     camera.take("card", "/cards/12", "main .said")
     do("end", "12", ROUND, "--line", "")
     do("wait", "12", "Needs answer")
     do("add", "11", "--title", "Let customers send a photo of the damage")
-    do("wait", "11", "ready-check")
+    do("wait", "11", "implement")
     do("add", "13", "--title", "Speed up the start page", "--label", "workflow::careful")
     do("add", "14", "--title", "Sell used bikes")
     do("t3rig", "answer", "12", "3", "--because", "docs/voice.md: use the shortest usual word",
@@ -271,8 +267,6 @@ def day(camera: Camera) -> None:
 
     # Its answers, its build, and a review that finds something.
     answer(camera)
-    do("wait", "12", "ready-check")
-    do("end", "12", "All three questions are answered. The answers are above.")
     do("merge", "9")
     do("wait", "9", "closed")
     build("12")

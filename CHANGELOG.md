@@ -42,7 +42,7 @@ the version is 0.x, a minor version can change behaviour.
   pages at that address could be read by anyone and now need pairing, `127.0.0.1` is served as well, and an
   address that isn't there no longer stops the start.
 - **`talks`:** a step can ask the operator questions in rounds, in one thread, answered on t3rig's pages, in T3 or on
-  the card. This repository's `spec` and `ready-check` steps use it.
+  the card. This repository's `spec` and `implement` steps use it.
 - **"Needs you" asks one question at a time, and only what the lead can't answer.** Each has choices to pick from, the
   recommended one first, and "Something else". You can send some answers now and the rest later. Every question goes to the
   lead first, and to you if it passes it on, or after 15 minutes. What it answered for you is listed with its reason, and you can
@@ -130,9 +130,9 @@ the version is 0.x, a minor version can change behaviour.
   the poll fails and is tried again. This also changes projects without `code`.
 - **Merge requests from forks are ignored,** also on GitLab and without `code`. Until now, one from a
   branch with the same name was taken for the card's own.
-- **This repository's workflows:** `change` starts with `ready-check`, which asks what a builder would
-  otherwise guess, and `build` is for approved specs and
-  cards whose questions the lead has settled. Specs start with `## Summary`. The builder runs
+- **This repository's workflows:** a card starts with its build, and the builder asks when it has a real question.
+  There's no separate step `ready-check` any more, and no workflow `build`: an approved spec goes on with
+  `change`. The same goes for `examples/start.yaml`. Specs start with `## Summary`. The builder runs
   every check in `docs/development.md` itself; t3rig runs none. `review` also looks for docs the change
   makes untrue, loosened checks, and the operator's own words.
 - **This repository's cards get a level** that fits how unclear and how risky they are. Two new

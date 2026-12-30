@@ -66,7 +66,7 @@ workflows:
 tasks:
   ready-check: {provider: claude-code, mode: auto, talks: true, waits: true,
                 instructions: Ask first.}
-  implement: {provider: claude-code, mode: auto, instructions: Build it.}
+  implement: {provider: claude-code, mode: auto, talks: true, instructions: Build it.}
   review: {provider: claude-code, mode: auto, returns_to: implement, instructions: Review it.}
   try-it: {provider: claude-code, mode: auto, returns_to: implement, instructions: Use it.}
   spec: {provider: claude-code, mode: auto, talks: true, writes_spec: true,

@@ -6,12 +6,12 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from t3rig.boards import MERGED, MergeRequest, TrackerError, card_ref
-from t3rig.finished import named
-from t3rig.project import APPROVE
-from t3rig.scheduler import Scheduler, now, tried
+from t3rig.config.project import APPROVE
+from t3rig.pages.snapshot import CONFLICT
 from t3rig.services import CODE_HOSTS
-from t3rig.snapshot import CONFLICT
+from t3rig.services.boards import MERGED, MergeRequest, TrackerError, card_ref
+from t3rig.store.finished import named
+from t3rig.work.scheduler import Scheduler, now, tried
 
 LABELS = {
     "conflict": "In conflict",

@@ -9,19 +9,20 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from test_cards import Pages, refused
-from test_markdown import HOSTILE, Seen
-from test_scheduler import EXAMPLE, runner, speccing, to_lead  # noqa: F401
-from test_talks import rounds, talking, thread, to, turn  # noqa: F401
 
-from t3rig import questions
-from t3rig.boards import by_person
 from t3rig.cli import main
-from t3rig.page import BoardServer, create_app
-from t3rig.pause import pause, resume
-from t3rig.project import load_project
-from t3rig.prompts import ANSWERED, OBJECTED, OBJECTION
-from t3rig.scheduler import Scheduler, lead_file, state_file
+from t3rig.config.project import load_project
+from t3rig.pages.app import create_app
+from t3rig.pages.page import BoardServer
+from t3rig.services.boards import by_person
+from t3rig.work import questions
+from t3rig.work.pause import pause, resume
+from t3rig.work.prompts import ANSWERED, OBJECTED, OBJECTION
+from t3rig.work.scheduler import Scheduler, lead_file, state_file
+from tests.pages.test_cards import Pages, refused
+from tests.pages.test_markdown import HOSTILE, Seen
+from tests.work.test_scheduler import EXAMPLE, runner, speccing, to_lead  # noqa: F401
+from tests.work.test_talks import rounds, talking, thread, to, turn  # noqa: F401
 
 FIVE = """I looked at the spec.
 
@@ -370,7 +371,7 @@ def test_a_stop_between_any_two_steps_loses_and_doubles_nothing(real, monkeypatc
     stopping(real.t3, "send")
     for name in ("ask", "settle", "deliver"):
         stopping(questions, name)
-    stopping(__import__("t3rig.scheduler").scheduler, "save_state")
+    stopping(__import__("t3rig.work.scheduler").work.scheduler, "save_state")
 
     def goes_on(rig, after):
         nonlocal left

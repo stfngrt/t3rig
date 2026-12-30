@@ -19,9 +19,10 @@ from contextlib import contextmanager, nullcontext, suppress
 from pathlib import Path
 
 import pytest
-import tryout
 
-REPOSITORY = Path(__file__).parents[1]
+from tests.helpers import tryout
+
+REPOSITORY = Path(__file__).parents[2]
 
 
 @pytest.fixture
@@ -505,7 +506,7 @@ def test_the_version_before_comes_back_with_its_settings(go, itself, fails):
     assert b"max_parallel: 2" in before and (app / "tasks.yaml").read_bytes() == before
     assert status(app) == " M tasks.yaml\n"
     assert "so the previous one runs again" in go("show", "one", "--full")
-    assert not (app / "src" / "t3rig" / "prompts.py").exists()
+    assert not (app / "src" / "t3rig" / "work" / "prompts.py").exists()
 
 
 def test_the_lead_asks_to_merge_and_the_operator_says_yes_on_the_page(go):

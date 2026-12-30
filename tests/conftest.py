@@ -11,7 +11,9 @@ from anyio.from_thread import start_blocking_portal
 from fastapi.testclient import TestClient
 from jinja2 import BytecodeCache
 
-from t3rig import folder, page, tasks_file
+from t3rig.checkout import folder
+from t3rig.config import tasks_file
+from t3rig.pages import page
 
 REPOSITORY = Path(__file__).parents[1]
 
@@ -65,7 +67,7 @@ def own_files(monkeypatch):
 def short_waits(monkeypatch):
     """How long a failed command waits for a stop signal that also reaches t3rig. A test that sends
     one waits as long as t3rig does."""
-    monkeypatch.setattr("t3rig.scheduler.STOP_SECONDS", 0.01)
+    monkeypatch.setattr("t3rig.work.scheduler.STOP_SECONDS", 0.01)
 
 
 @pytest.fixture(autouse=True)

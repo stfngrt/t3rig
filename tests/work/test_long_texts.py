@@ -3,15 +3,15 @@
 from dataclasses import replace
 
 import pytest
-from test_merge_requests import build, reply, rig, worktree  # noqa: F401
-from test_scheduler import runner, speccing  # noqa: F401
-from test_talks import rounds, talking, thread, to, turn  # noqa: F401
 
-from t3rig.boards import BoardConfig, Card
-from t3rig.scheduler import lead_file
 from t3rig.services import TRACKERS
-from t3rig.state import save_state
-from t3rig.threads import MAX_MESSAGE, cut, length
+from t3rig.services.boards import BoardConfig, Card
+from t3rig.store.state import save_state
+from t3rig.t3.threads import MAX_MESSAGE, cut, length
+from t3rig.work.scheduler import lead_file
+from tests.work.test_merge_requests import build, reply, rig, worktree  # noqa: F401
+from tests.work.test_scheduler import runner, speccing  # noqa: F401
+from tests.work.test_talks import rounds, talking, thread, to, turn  # noqa: F401
 
 WHY = "t3rig: card #1 is now in Needs answer: a text for its agent is too long for T3. url"
 

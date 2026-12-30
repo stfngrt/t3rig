@@ -12,10 +12,11 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
-from t3rig import tasks_file
-from t3rig.project import parse_project
-from t3rig.settings import KINDS, listed, shown
-from t3rig.tasks_file import (
+from t3rig.checkout.worktrees import _git
+from t3rig.config import tasks_file
+from t3rig.config.project import parse_project
+from t3rig.config.settings import KINDS, listed, shown
+from t3rig.config.tasks_file import (
     Entry,
     by_hand,
     checks_of,
@@ -31,8 +32,7 @@ from t3rig.tasks_file import (
     values,
     write,
 )
-from t3rig.threads import TaskError
-from t3rig.worktrees import _git
+from t3rig.t3.threads import TaskError
 
 
 def record_file(state: Path) -> Path:

@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from t3rig.project import load_project
+from t3rig.config.project import load_project
 
 START = Path("examples/start.yaml")
 

@@ -12,24 +12,25 @@ from shutil import which
 from threading import Thread
 from typing import Any
 
-from t3rig import __version__, questions
-from t3rig.boards import Board, Missing, TrackerError, card_ref
-from t3rig.devices import new_code
-from t3rig.finished import fill, keep_filling, look
-from t3rig.folder import finish_all
-from t3rig.guard import HOST
-from t3rig.mcp import ACCESS_LEVELS, login
-from t3rig.merges import look_up
-from t3rig.paper import gather, publish
-from t3rig.pause import pause, read_pause, resume, when
-from t3rig.project import Project, load_project
-from t3rig.prompts import unmarked
-from t3rig.scheduler import Scheduler, code_host, lead_file, poll, preview, state_file
-from t3rig.services import CODE_HOSTS, TRACKERS
-from t3rig.state import load_state, running, save_state, single_runner, state_folder
-from t3rig.t3 import T3Error
-from t3rig.threads import T3Code, TaskError
-from t3rig.worktrees import origin
+from t3rig import __version__
+from t3rig.checkout.folder import finish_all
+from t3rig.checkout.worktrees import origin
+from t3rig.config.project import Project, load_project
+from t3rig.pages.devices import new_code
+from t3rig.pages.guard import HOST
+from t3rig.pages.merges import look_up
+from t3rig.pages.paper import gather, publish
+from t3rig.services import CODE_HOSTS, TRACKERS, repo_address
+from t3rig.services.boards import Board, Missing, TrackerError, card_ref
+from t3rig.store.finished import fill, keep_filling, look
+from t3rig.store.state import load_state, running, save_state, single_runner, state_folder
+from t3rig.t3.mcp import ACCESS_LEVELS, login
+from t3rig.t3.t3 import T3Error
+from t3rig.t3.threads import T3Code, TaskError
+from t3rig.work import questions
+from t3rig.work.pause import pause, read_pause, resume, when
+from t3rig.work.prompts import unmarked
+from t3rig.work.scheduler import Scheduler, code_host, lead_file, poll, preview, state_file
 
 BESIDE_SECONDS = 0.5  # For a text on stdin that a command doesn't take.
 
@@ -140,7 +141,7 @@ def wrong_origin(project: Project) -> str | None:
     repository in `code`. Reads only the local git settings."""
     if not project.code:
         return None
-    wanted, found = project.code.address, origin(project.cwd)
+    wanted, found = repo_address(project.code), origin(project.cwd)
     host, _, repo = wanted.partition("/")
     if found and found.casefold() == f"{host.partition(':')[0]}/{repo}".casefold():
         return None
@@ -186,9 +187,8 @@ def _pause(project: Project) -> None:
 
 def _pair(project: Project) -> None:
     path = state_file(project)
-    from t3rig.page import (
-        page_file,
-    )  # Not at the top: only two commands need it, and it loads slowly.
+    # Not at the top: only two commands need it, and it loads slowly.
+    from t3rig.pages.serving import page_file
 
     process, about = running(path), load_state(page_file(path))
     if process is None:
@@ -365,7 +365,8 @@ def _run(args: argparse.Namespace) -> None:
         facts = gather(scheduler, datetime.now().astimezone(), listing)
         print(publish(scheduler.project, t3, path, facts))
     else:
-        from t3rig.page import serve  # Before anything is changed, in case it doesn't load.
+        # Before anything is changed, in case it doesn't load.
+        from t3rig.pages.serving import serve
 
         if args.interval < 1:
             raise TaskError("interval must be positive")

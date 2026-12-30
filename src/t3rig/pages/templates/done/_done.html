@@ -1,6 +1,6 @@
 {# A part of the finished cards. `alone`: the page asked for just this, so it gets the count too. #}
-{% from "_rows.html" import marked, more, ending %}
-{% if alone %}<p id="count" hx-swap-oob="innerHTML">{% include "_count.html" %}</p>{% endif %}
+{% from "shared/_rows.html" import marked, more, ending %}
+{% if alone %}<p id="count" hx-swap-oob="innerHTML">{% include "done/_count.html" %}</p>{% endif %}
 {% set asked = {"q": found.q, "workflow": found.workflow, "how": found.how} %}
 {% for group in found.groups %}
 {% if group.day %}<h2 class="day">{{ group.day }}</h2>{% endif %}

@@ -1,4 +1,4 @@
-{% from "_answer.html" import unreviewed %}
+{% from "shared/_answer.html" import unreviewed %}
 {% if board.merge_requests %}
 {% set found = board.merge_requests %}
 {% macro about(row) %}{% if row.ref %}{% if row.card %}<a href="{{ row.card }}">Card {{ row.ref }}</a>{% else %}Card {{ row.ref }}{% endif %}{% else %}No card{% endif %}{% endmacro %}

@@ -14,8 +14,8 @@ from hmac import compare_digest
 from pathlib import Path
 from typing import Any
 
-from t3rig.state import database
-from t3rig.threads import TaskError
+from t3rig.store.state import database
+from t3rig.t3.threads import TaskError
 
 LETTERS = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"  # 5 bits each, without those that look alike.
 LENGTH = 10

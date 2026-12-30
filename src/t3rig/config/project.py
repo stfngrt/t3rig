@@ -8,10 +8,10 @@ from typing import Any
 
 import yaml
 
-from t3rig.boards import BoardConfig, Service
-from t3rig.mcp import ACCESS_LEVELS
-from t3rig.services import CODE_HOSTS, TRACKERS
-from t3rig.threads import PROVIDERS, TaskError
+from t3rig.services import CODE_HOSTS, TRACKERS, repo_address
+from t3rig.services.boards import BoardConfig, Service
+from t3rig.t3.mcp import ACCESS_LEVELS
+from t3rig.t3.threads import PROVIDERS, TaskError
 
 STATES = {
     "ready": "rig-queue",
@@ -109,7 +109,7 @@ class Project:
     def apart(self) -> bool:
         """Whether the code lives in another repository than the board, or on another host."""
         code = self.code_host
-        return bool(code) and code.address.casefold() != self.tracker.address.casefold()
+        return bool(code) and repo_address(code).casefold() != repo_address(self.tracker).casefold()
 
     def returns_to(self, flow: Workflow, name: str) -> str | None:
         """What this step of the workflow returns to: None if it isn't a check. For a task that's

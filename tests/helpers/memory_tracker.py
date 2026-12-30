@@ -3,8 +3,8 @@ website, no program, no code and no numbers as ids: its cards are `APP-12` and t
 
 from dataclasses import replace
 
-from t3rig.boards import BoardConfig, Card, Comment, Label, Missing, Service, TrackerError
 from t3rig.services import TRACKERS
+from t3rig.services.boards import BoardConfig, Card, Comment, Label, Missing, Service, TrackerError
 
 ME, FRIEND, STRANGER = 1, 2, 3
 

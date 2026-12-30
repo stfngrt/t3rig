@@ -1,4 +1,4 @@
-"""Make the pictures in the docs, from nothing: `uv run python tests/pictures.py`.
+"""Make the pictures in the docs, from nothing: `uv run python tests/helpers/pictures.py`.
 
 They show t3rig's own pages, in light and dark, on a throwaway project of `tryout.py` with made-up
 cards. The project uses `examples/start.yaml`, so they show what the guide leads to. Look at each
@@ -17,7 +17,7 @@ from typing import Any
 import tryout
 from playwright.sync_api import Browser, Page, sync_playwright
 
-REPOSITORY = Path(__file__).resolve().parents[1]
+REPOSITORY = Path(__file__).resolve().parents[2]
 PICTURES = REPOSITORY / "docs" / "_static" / "pictures"
 NAME = "guide-pictures"
 MARGIN = 10

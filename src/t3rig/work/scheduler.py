@@ -15,8 +15,23 @@ from pathlib import Path
 from typing import Any, TypedDict
 from uuid import uuid4
 
-from t3rig import finished, folder, live, questions
-from t3rig.boards import (
+from t3rig.checkout import folder, live
+from t3rig.checkout.worktrees import (
+    ahead,
+    card_branch,
+    changed_only,
+    committed,
+    contains,
+    find_worktree,
+    new_worktree,
+    remove_worktree,
+    restore_worktree,
+    task_folder,
+    uncommitted,
+)
+from t3rig.config.project import APPROVE, LOWEST, LabelError, Project, Template, Workflow
+from t3rig.services import CODE_HOSTS, TRACKERS, repo_address
+from t3rig.services.boards import (
     Board,
     Card,
     Comment,
@@ -27,10 +42,25 @@ from t3rig.boards import (
     by_person,
     card_ref,
 )
-from t3rig.limits import goes_on_at
-from t3rig.pause import read_pause
-from t3rig.project import APPROVE, LOWEST, LabelError, Project, Template, Workflow
-from t3rig.prompts import (
+from t3rig.store import finished
+from t3rig.store.state import History, load_state, save_state, state_folder
+from t3rig.t3.t3 import T3Error
+from t3rig.t3.threads import (
+    MAX_MESSAGE,
+    PROVIDERS,
+    T3,
+    TaskError,
+    archive_quietly,
+    cut,
+    is_busy,
+    launch_checked,
+    length,
+    wait_for_worktree,
+)
+from t3rig.work import questions
+from t3rig.work.limits import goes_on_at
+from t3rig.work.pause import read_pause
+from t3rig.work.prompts import (
     ANSWERED,
     HANDOVER,
     LEFT_OUT,
@@ -55,34 +85,6 @@ from t3rig.prompts import (
     unmarked,
     unneeded,
     with_spec,
-)
-from t3rig.services import CODE_HOSTS, TRACKERS
-from t3rig.state import History, load_state, save_state, state_folder
-from t3rig.t3 import T3Error
-from t3rig.threads import (
-    MAX_MESSAGE,
-    PROVIDERS,
-    T3,
-    TaskError,
-    archive_quietly,
-    cut,
-    is_busy,
-    launch_checked,
-    length,
-    wait_for_worktree,
-)
-from t3rig.worktrees import (
-    ahead,
-    card_branch,
-    changed_only,
-    committed,
-    contains,
-    find_worktree,
-    new_worktree,
-    remove_worktree,
-    restore_worktree,
-    task_folder,
-    uncommitted,
 )
 
 MAX_REPLY = 12000  # Characters of an agent's reply that go on the card.
@@ -503,7 +505,7 @@ class Scheduler:
     def named(self, key: int | str) -> int | str:
         """The id of a merge request, or of a comment on one, as it's kept: with its repository if
         that isn't the board's, so equal numbers from two hosts are told apart."""
-        return f"{self.project.code_host.address}:{key}" if self.project.apart else key
+        return f"{repo_address(self.project.code_host)}:{key}" if self.project.apart else key
 
     def merge_request(self, card: Card) -> MergeRequest | None:
         """The newest one from the card's branch. None too if `code` was taken out of `tasks.yaml`
@@ -513,7 +515,7 @@ class Scheduler:
     @property
     def where(self) -> str:
         """Which host the merge requests are on, for a text, if it isn't the board's."""
-        return f" on {self.project.code_host.address}" if self.project.apart else ""
+        return f" on {repo_address(self.project.code_host)}" if self.project.apart else ""
 
     def flow(self, run: Run) -> Workflow:
         """The run's workflow as it was when the card started, with how often its checks may look
@@ -784,7 +786,7 @@ class Scheduler:
             self.save()
         if both or not self.project.merge_requests:
             return
-        address = self.project.code_host.address
+        address = repo_address(self.project.code_host)
         before = self.heard_code.get(address)
         heard, comments = self.code.own_remarks(before)
         self.pass_on([replace(c, id=self.named(c.id)) for c in comments])

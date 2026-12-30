@@ -1,6 +1,6 @@
-{% extends "base.html" %}
-{% from "_rows.html" import ending %}
-{% from "_round.html" import earlier as rounds %}
+{% extends "shared/base.html" %}
+{% from "shared/_rows.html" import ending %}
+{% from "shared/_round.html" import earlier as rounds %}
 {% block head %}<script src="/static/questions.js" defer></script>{% endblock %}
 {% block title %}{{ copy.ref }} {{ copy.title }}{% endblock %}
 {% macro said(text) %}

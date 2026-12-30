@@ -7,16 +7,17 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
-from test_merge_requests import build, merge, replace_scheduler, reply, rig, worktree  # noqa: F401
 
-from t3rig.boards import BoardConfig, MergeRequest, TrackerError
-from t3rig.merges import look_up, view
-from t3rig.page import BoardServer, create_app
-from t3rig.paper import gather
-from t3rig.pause import pause, resume
-from t3rig.project import GoLive
+from t3rig.config.project import GoLive
+from t3rig.pages.app import create_app
+from t3rig.pages.merges import look_up, view
+from t3rig.pages.page import BoardServer
+from t3rig.pages.paper import gather
+from t3rig.pages.snapshot import snapshot, summary
 from t3rig.services import CODE_HOSTS
-from t3rig.snapshot import snapshot, summary
+from t3rig.services.boards import BoardConfig, MergeRequest, TrackerError
+from t3rig.work.pause import pause, resume
+from tests.work.test_merge_requests import build, merge, replace_scheduler, reply, rig, worktree  # noqa: F401
 
 URL = "https://gitlab.example/mr/1"  # Of card 1's merge request, as `build` opens it.
 GITLAB = {

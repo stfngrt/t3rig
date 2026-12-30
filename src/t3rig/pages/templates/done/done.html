@@ -1,4 +1,4 @@
-{% extends "base.html" %}
+{% extends "shared/base.html" %}
 {% block title %}Done{% endblock %}
 {% block head %}<script src="/static/lists.js" defer></script>{% endblock %}
 {% block main %}
@@ -16,8 +16,8 @@
   </select>
   <noscript><button>Search</button></noscript>
 </form>
-<p id="count" class="fact" role="status">{% include "_count.html" %}</p>
+<p id="count" class="fact" role="status">{% include "done/_count.html" %}</p>
 <div sse-swap="filling_cards">{{ filling_cards|safe }}</div>
-<div data-list>{% include "_done.html" %}</div>
+<div data-list>{% include "done/_done.html" %}</div>
 </div>
 {% endblock %}

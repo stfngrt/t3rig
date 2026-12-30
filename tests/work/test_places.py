@@ -4,7 +4,10 @@ so Ready is the queue. One place, unless a test says otherwise."""
 from dataclasses import replace
 
 import pytest
-from test_merge_requests import (  # noqa: F401
+
+from t3rig.pages.page import BoardServer
+from t3rig.work.pause import pause, resume
+from tests.work.test_merge_requests import (  # noqa: F401
     build,
     git,
     merge,
@@ -14,9 +17,6 @@ from test_merge_requests import (  # noqa: F401
     to_lead,
     worktree,
 )
-
-from t3rig.page import BoardServer
-from t3rig.pause import pause, resume
 
 
 def ready(rig, *cards, labels=()):  # noqa: F811

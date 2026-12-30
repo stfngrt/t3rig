@@ -1,6 +1,6 @@
-{% extends "base.html" %}
+{% extends "shared/base.html" %}
 {% block title %}Archive{% endblock %}
-{% block side %}{% include "_side.html" %}{% endblock %}
+{% block side %}{% include "paper/_side.html" %}{% endblock %}
 {% block main %}
 <header class="top"><h1>{% if q %}Papers that mention “{{ q }}”{% else %}Archive{% endif %}</h1></header>
 {% for month, papers in months %}

@@ -958,7 +958,7 @@ A service is GitLab, GitHub or a later one. It can be a {term}`tracker`, a {term
 only its own file knows how it works. Services are part of t3rig: it doesn't load plug-ins from other
 packages.
 
-**The two contracts** are in `src/t3rig/boards.py`. Their docstrings say what each method must do.
+**The two contracts** are in `src/t3rig/services/boards.py`. Their docstrings say what each method must do.
 
 | | `Board`, for a tracker | `Merging`, for a code host |
 |---|---|---|
@@ -985,6 +985,6 @@ packages.
    pictures, if the pages should show them.
 3. Register it under its `kind` in `src/t3rig/services/__init__.py`: in `TRACKERS`, in `CODE_HOSTS`, or in
    both.
-4. Add a stand-in for it to `TRACKER_SET` or `CODE_HOST_SET` in `tests/test_services.py`. Every service has
-   to pass the same tests. `tests/memory_tracker.py` is the smallest example of a tracker.
+4. Add a stand-in for it to `TRACKER_SET` or `CODE_HOST_SET` in `tests/services/test_services.py`. Every service has
+   to pass the same tests. `tests/helpers/memory_tracker.py` is the smallest example of a tracker.
 5. Add it to these pages, and to [who has access](permissions.md#who-reaches-agents).

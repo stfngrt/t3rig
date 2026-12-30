@@ -10,16 +10,16 @@ from fastapi import APIRouter, Body, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel
 
-from t3rig import questions
-from t3rig.boards import Card, TrackerError, by_person, card_ref
-from t3rig.project import APPROVE
-from t3rig.prompts import is_there, unmarked
+from t3rig.config.project import APPROVE
+from t3rig.pages.snapshot import many, stop
 from t3rig.services import CODE_HOSTS, TRACKERS
-from t3rig.snapshot import many, stop
-from t3rig.threads import TaskError
+from t3rig.services.boards import Card, TrackerError, by_person, card_ref
+from t3rig.t3.threads import TaskError
+from t3rig.work import questions
+from t3rig.work.prompts import is_there, unmarked
 
 if TYPE_CHECKING:
-    from t3rig.page import BoardServer
+    from t3rig.pages.page import BoardServer
 
 TARGETS = ("", "ready", "blocked", "done")  # "" is no column. Only t3rig uses the others.
 MAX_ANSWER = 30_000  # Characters. The trackers' programs take the text as one argument.

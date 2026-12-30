@@ -6,15 +6,23 @@ import shutil
 from dataclasses import replace
 
 import pytest
-from test_merge_requests import git, push_fix, replace_scheduler, reply, rig, to_lead, worktree  # noqa: F401
-from test_places import states, to
-from test_reviews import FULL, NOBODY, current, places, shown, through
-from test_rounds import looking, tasks_run
 
-from t3rig.boards import MergeRequest
-from t3rig.pause import pause, resume
-from t3rig.prompts import MAX_REASON, unneeded
-from t3rig.worktrees import changed_only
+from t3rig.checkout.worktrees import changed_only
+from t3rig.services.boards import MergeRequest
+from t3rig.work.pause import pause, resume
+from t3rig.work.prompts import MAX_REASON, unneeded
+from tests.work.test_merge_requests import (  # noqa: F401
+    git,
+    push_fix,
+    replace_scheduler,
+    reply,
+    rig,
+    to_lead,
+    worktree,
+)
+from tests.work.test_places import states, to
+from tests.work.test_reviews import FULL, NOBODY, current, places, shown, through
+from tests.work.test_rounds import looking, tasks_run
 
 LINE = "T3RIG SKIP try-it [tests, docs/tasks.md] Only a test: see `tests/test_a.py`."
 WHY = "The reason that review gave: Only a test: see `tests/test_a.py`."

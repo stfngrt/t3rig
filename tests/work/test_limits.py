@@ -4,19 +4,19 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from test_lead import WAKE
-from test_pause import at_work, go_on, hold, to_agents
-from test_places import note, to
-from test_scheduler import again, runner, speccing, to_lead  # noqa: F401
-from test_talks import rounds, talking, thread, turn  # noqa: F401
 
-from t3rig.limits import goes_on_at
-from t3rig.page import BoardServer
-from t3rig.pause import pause, resume
-from t3rig.scheduler import lead_file
-from t3rig.snapshot import snapshot
-from t3rig.state import save_state
-from t3rig.t3 import T3Error
+from t3rig.pages.page import BoardServer
+from t3rig.pages.snapshot import snapshot
+from t3rig.store.state import save_state
+from t3rig.t3.t3 import T3Error
+from t3rig.work.limits import goes_on_at
+from t3rig.work.pause import pause, resume
+from t3rig.work.scheduler import lead_file
+from tests.work.test_lead import WAKE
+from tests.work.test_pause import at_work, go_on, hold, to_agents
+from tests.work.test_places import note, to
+from tests.work.test_scheduler import again, runner, speccing, to_lead  # noqa: F401
+from tests.work.test_talks import rounds, talking, thread, turn  # noqa: F401
 
 LIMIT = "You've hit your 5-hour limit · resets 1:20am (Europe/Berlin) · out of usage credits"
 ENDED = datetime(2026, 12, 27, 22, 48, 1, tzinfo=UTC)  # 23:48 in Berlin.

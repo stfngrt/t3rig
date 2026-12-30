@@ -1,7 +1,7 @@
 import pytest
 
-from t3rig.t3 import T3Error
-from t3rig.threads import T3Code
+from t3rig.t3.t3 import T3Error
+from t3rig.t3.threads import T3Code
 
 
 class Tools:

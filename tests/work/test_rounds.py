@@ -6,17 +6,25 @@ import shutil
 from dataclasses import replace
 
 import pytest
-from test_merge_requests import build, push_fix, replace_scheduler, reply, reviewing, rig, to_lead  # noqa: F401
-from test_page import steps
-from test_places import states, to
-from test_scheduler import again as restarted
-from test_scheduler import led, runner  # noqa: F401
-from test_scheduler import reply as say
 
-from t3rig.boards import TrackerError
-from t3rig.pause import pause, resume
-from t3rig.t3 import T3Error
-from t3rig.threads import MAX_MESSAGE
+from t3rig.services.boards import TrackerError
+from t3rig.t3.t3 import T3Error
+from t3rig.t3.threads import MAX_MESSAGE
+from t3rig.work.pause import pause, resume
+from tests.pages.test_page import steps
+from tests.work.test_merge_requests import (  # noqa: F401
+    build,
+    push_fix,
+    replace_scheduler,
+    reply,
+    reviewing,
+    rig,
+    to_lead,
+)
+from tests.work.test_places import states, to
+from tests.work.test_scheduler import again as restarted
+from tests.work.test_scheduler import led, runner  # noqa: F401
+from tests.work.test_scheduler import reply as say
 
 NOT_AGAIN = "**Not checked again:**"
 

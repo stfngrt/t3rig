@@ -6,7 +6,18 @@ from dataclasses import replace
 
 import pytest
 from fastapi.testclient import TestClient
-from test_merge_requests import (  # noqa: F401
+
+from t3rig import update
+from t3rig.checkout import folder
+from t3rig.checkout.folder import finish_all, load, replaced_file, restore
+from t3rig.config import settings, tasks_file
+from t3rig.config.project import load_project
+from t3rig.pages.app import create_app
+from t3rig.pages.page import BoardServer
+from t3rig.store.state import load_state, save_state
+from t3rig.t3.threads import TaskError
+from t3rig.work.scheduler import state_file
+from tests.work.test_merge_requests import (  # noqa: F401
     TASKS,
     build,
     git,
@@ -17,15 +28,7 @@ from test_merge_requests import (  # noqa: F401
     to_lead,
     worktree,
 )
-from test_pause import CHANGE
-
-from t3rig import folder, settings, tasks_file, update
-from t3rig.folder import finish_all, load, replaced_file, restore
-from t3rig.page import BoardServer, create_app
-from t3rig.project import load_project
-from t3rig.scheduler import state_file
-from t3rig.state import load_state, save_state
-from t3rig.threads import TaskError
+from tests.work.test_pause import CHANGE
 
 
 @pytest.fixture

@@ -15,14 +15,16 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from test_paper import desk  # noqa: F401
-from test_scheduler import runner  # noqa: F401
 
-from t3rig import cli, mcp
-from t3rig.page import FRAGMENTS, BoardServer, create_app
-from t3rig.paper import gather
-from t3rig.t3 import T3Error
-from t3rig.threads import T3Code
+from t3rig import cli
+from t3rig.pages.app import create_app
+from t3rig.pages.page import FRAGMENTS, BoardServer
+from t3rig.pages.paper import gather
+from t3rig.t3 import mcp
+from t3rig.t3.t3 import T3Error
+from t3rig.t3.threads import T3Code
+from tests.pages.test_paper import desk  # noqa: F401
+from tests.work.test_scheduler import runner  # noqa: F401
 
 DAY = 86400
 SECRETS = ("pairing-secret", "oauth-secret", "old-token", "new-token")

@@ -251,13 +251,6 @@ class BoardConfig:
     project_id: str | None = None
     host: str | None = None  # Only if it's named. The service knows its default.
 
-    @property
-    def address(self) -> str:
-        """The repository with its host, such as `github.com/owner/app`."""
-        from t3rig.services import default_host  # The services are written against this file.
-
-        return f"{self.host or default_host(self.kind)}/{self.repo}"
-
 
 @dataclass(frozen=True)
 class Service[Adapter]:

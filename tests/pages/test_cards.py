@@ -5,21 +5,30 @@ from dataclasses import replace
 
 import pytest
 from fastapi.testclient import TestClient
-from test_markdown import HOSTILE, TAGS, Seen
-from test_merge_requests import build, git, merge, replace_scheduler, reply, rig, worktree  # noqa: F401
-from test_paper import TODAY, desk, finished, story, words, write  # noqa: F401
-from test_places import ready
-from test_scheduler import runner, speccing  # noqa: F401
-from test_talks import talking, thread, to, turn  # noqa: F401
 
-from t3rig.boards import BoardConfig, TrackerError
-from t3rig.moves import MAX_ANSWER, written
-from t3rig.page import BoardServer, create_app, waited
-from t3rig.project import GoLive
-from t3rig.prompts import HANDOVER, ORIGINAL, QUESTIONS, unmarked
+from t3rig.config.project import GoLive
+from t3rig.pages.app import create_app
+from t3rig.pages.moves import MAX_ANSWER, written
+from t3rig.pages.page import BoardServer, waited
+from t3rig.pages.snapshot import in_order
+from t3rig.services.boards import BoardConfig, TrackerError
 from t3rig.services.gitlab import without_quick_actions
-from t3rig.snapshot import in_order
-from t3rig.threads import TaskError
+from t3rig.t3.threads import TaskError
+from t3rig.work.prompts import HANDOVER, ORIGINAL, QUESTIONS, unmarked
+from tests.pages.test_markdown import HOSTILE, TAGS, Seen
+from tests.pages.test_paper import TODAY, desk, finished, story, words, write  # noqa: F401
+from tests.work.test_merge_requests import (  # noqa: F401
+    build,
+    git,
+    merge,
+    replace_scheduler,
+    reply,
+    rig,
+    worktree,
+)
+from tests.work.test_places import ready
+from tests.work.test_scheduler import runner, speccing  # noqa: F401
+from tests.work.test_talks import talking, thread, to, turn  # noqa: F401
 
 HEADERS = {"X-T3rig": "1"}
 

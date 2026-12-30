@@ -1,7 +1,7 @@
-{% extends "base.html" %}
+{% extends "shared/base.html" %}
 {% block title %}{{ story.headline if story else when ~ " at " ~ name }}{% endblock %}
 
-{% block side %}{% include "_side.html" %}{% endblock %}
+{% block side %}{% include "paper/_side.html" %}{% endblock %}
 
 {% macro teaser(item, place, level) %}
 <p class="kicker tone-{{ topics.index(item.kicker) % 4 }}">{{ item.kicker }}</p>

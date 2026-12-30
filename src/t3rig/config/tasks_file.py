@@ -12,9 +12,9 @@ from typing import Any
 
 import yaml
 
-from t3rig.project import FLAGS, FLOW_FIELDS, LOWEST, REVIEWS, ROLE_FIELDS
-from t3rig.threads import TaskError
-from t3rig.worktrees import _git
+from t3rig.checkout.worktrees import _git
+from t3rig.config.project import FLAGS, FLOW_FIELDS, LOWEST, REVIEWS, ROLE_FIELDS
+from t3rig.t3.threads import TaskError
 
 # Where a setting that's missing goes: behind the first of these that its mapping has.
 BEHIND = {

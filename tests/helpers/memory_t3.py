@@ -4,8 +4,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from t3rig.t3 import T3Error
-from t3rig.threads import MAX_MESSAGE, length
+from t3rig.t3.t3 import T3Error
+from t3rig.t3.threads import MAX_MESSAGE, length
 
 
 @dataclass

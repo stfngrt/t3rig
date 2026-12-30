@@ -8,20 +8,21 @@ from datetime import datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
-from test_merge_requests import build, live_rig, merge, replace_scheduler, rig, worktree  # noqa: F401
-from test_merge_requests import reply as mr_reply
-from test_paper import desk  # noqa: F401
-from test_places import note, ready, states, to
-from test_scheduler import EXAMPLE, again, led, reply, runner, speccing, to_lead  # noqa: F401
-from test_talks import rounds, talking, thread, turn  # noqa: F401
 
-from t3rig.boards import MergeRequest
 from t3rig.cli import main
-from t3rig.page import BoardServer, create_app
-from t3rig.pause import pause, pause_file, read_pause, resume
-from t3rig.project import load_project
-from t3rig.scheduler import Scheduler, lead_file, state_file
-from t3rig.state import save_state
+from t3rig.config.project import load_project
+from t3rig.pages.app import create_app
+from t3rig.pages.page import BoardServer
+from t3rig.services.boards import MergeRequest
+from t3rig.store.state import save_state
+from t3rig.work.pause import pause, pause_file, read_pause, resume
+from t3rig.work.scheduler import Scheduler, lead_file, state_file
+from tests.pages.test_paper import desk  # noqa: F401
+from tests.work.test_merge_requests import build, live_rig, merge, replace_scheduler, rig, worktree  # noqa: F401
+from tests.work.test_merge_requests import reply as mr_reply
+from tests.work.test_places import note, ready, states, to
+from tests.work.test_scheduler import EXAMPLE, again, led, reply, runner, speccing, to_lead  # noqa: F401
+from tests.work.test_talks import rounds, talking, thread, turn  # noqa: F401
 
 CHANGE = {"X-T3rig": "1"}
 

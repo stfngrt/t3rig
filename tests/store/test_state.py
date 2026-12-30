@@ -8,9 +8,9 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from t3rig.paper import editions, read_edition
-from t3rig.state import SCHEMA, STEP, History, database
-from t3rig.threads import TaskError
+from t3rig.pages.paper import editions, read_edition
+from t3rig.store.state import SCHEMA, STEP, History, database
+from t3rig.t3.threads import TaskError
 
 
 @pytest.fixture
@@ -55,8 +55,8 @@ def test_two_processes_write_at_once(state):
     script = """
 import sys
 from pathlib import Path
-from t3rig.paper import save_edition
-from t3rig.state import History
+from t3rig.pages.paper import save_edition
+from t3rig.store.state import History
 state, me = Path(sys.argv[1]), sys.argv[2]
 print("ready", flush=True)
 sys.stdin.readline()

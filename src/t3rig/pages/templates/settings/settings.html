@@ -1,7 +1,7 @@
-{% extends "base.html" %}
+{% extends "shared/base.html" %}
 {% block title %}Settings{% endblock %}
-{% from "_sign_in.html" import renewal %}
-{% import "_settings.html" as ui with context %}
+{% from "shared/_sign_in.html" import renewal %}
+{% import "settings/_settings.html" as ui with context %}
 {% block head %}<script src="/static/settings.js"></script>{% endblock %}
 
 {% block main %}

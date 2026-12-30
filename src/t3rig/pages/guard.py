@@ -13,7 +13,7 @@ from starlette.requests import ClientDisconnect, Request
 from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from t3rig.devices import UNUSED_SECONDS, Devices, describe
+from t3rig.pages.devices import UNUSED_SECONDS, Devices, describe
 
 HOST = "127.0.0.1"
 LOCAL = (HOST, "::1")  # Only this computer reaches these.

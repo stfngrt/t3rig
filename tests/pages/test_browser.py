@@ -6,10 +6,10 @@ import re
 
 import pytest
 from playwright.sync_api import Error, expect, sync_playwright
-from test_finished import many
-from test_tryout import MERGE, go, press  # noqa: F401
 
-from t3rig.project import load_project
+from t3rig.config.project import load_project
+from tests.helpers.test_tryout import MERGE, go, press  # noqa: F401
+from tests.store.test_finished import many
 
 pytestmark = pytest.mark.browser  # Left out of a plain `pytest`: they take a minute or two.
 ROUND = """It's about the fence.

@@ -9,7 +9,14 @@ from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
-from test_merge_requests import (  # noqa: F401
+
+from t3rig.config.project import load_project
+from t3rig.pages.app import create_app
+from t3rig.pages.page import BoardServer
+from t3rig.pages.snapshot import snapshot
+from t3rig.t3.t3 import T3Error
+from t3rig.t3.threads import TaskError
+from tests.work.test_merge_requests import (  # noqa: F401
     TASKS,
     build,
     merge,
@@ -18,16 +25,10 @@ from test_merge_requests import (  # noqa: F401
     reply,
     rig,
 )
-from test_pause import CHANGE
-from test_places import SPEC, at_work, note, ready, specs, states, to, worktree  # noqa: F401
-from test_rounds import reviewed
-from test_scheduler import led, runner, to_lead  # noqa: F401
-
-from t3rig.page import BoardServer, create_app
-from t3rig.project import load_project
-from t3rig.snapshot import snapshot
-from t3rig.t3 import T3Error
-from t3rig.threads import TaskError
+from tests.work.test_pause import CHANGE
+from tests.work.test_places import SPEC, at_work, note, ready, specs, states, to, worktree  # noqa: F401
+from tests.work.test_rounds import reviewed
+from tests.work.test_scheduler import led, runner, to_lead  # noqa: F401
 
 
 def page(r, headers=CHANGE):

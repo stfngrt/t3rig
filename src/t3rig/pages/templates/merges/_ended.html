@@ -1,5 +1,5 @@
 {# A part of the merge requests that have ended. #}
-{% from "_rows.html" import more %}
+{% from "shared/_rows.html" import more %}
 {% for group in found.groups %}
 {% if group.day %}<h3 class="day">{{ group.day }}</h3>{% endif %}
 <ul class="rows">

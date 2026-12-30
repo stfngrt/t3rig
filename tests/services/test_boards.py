@@ -2,7 +2,9 @@ from unittest.mock import Mock
 
 import pytest
 
-from t3rig.boards import (
+from t3rig.config.project import STATES
+from t3rig.services import TRACKERS
+from t3rig.services.boards import (
     BoardConfig,
     Card,
     Comment,
@@ -10,8 +12,6 @@ from t3rig.boards import (
     TrackerError,
     by_person,
 )
-from t3rig.project import STATES
-from t3rig.services import TRACKERS
 from t3rig.services.forge import run_json
 from t3rig.services.github import GitHubProject
 from t3rig.services.gitlab import without_quick_actions

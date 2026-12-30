@@ -5,8 +5,8 @@ from functools import partial
 from typing import Any
 from urllib.parse import quote
 
-from t3rig.boards import BoardConfig, Card, Comment, MergeRequest, Service
 from t3rig.services import forge
+from t3rig.services.boards import BoardConfig, Card, Comment, MergeRequest, Service
 
 BOARD_NAME = "t3rig"
 PLANNER = 15  # GitLab's access level from which a member's comments reach agents.
@@ -62,7 +62,7 @@ class GitLab(forge.Forge):
         return Card(str(row["iid"]), row["title"], body, row["web_url"], labels, None)
 
     def commit_url(self, sha: str) -> str:
-        return f"https://{self.config.address}/-/commit/{sha}"
+        return f"https://{self.config.host or SERVICE.host}/{self.config.repo}/-/commit/{sha}"
 
     def merge_request(self, branch: str) -> MergeRequest | None:
         path = f"/merge_requests?source_branch={quote(branch, safe='')}&state=all"

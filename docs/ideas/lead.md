@@ -34,7 +34,7 @@ Without it, you'd be asked things that your own project already answers. And the
 them.
 
 The risk is that it answers something you'd have decided differently. That's why its answers always carry its name and its reason, never yours, why
-you find them all in one list, and why you can object, even afterwards.
+"Needs you" lists those of the last 7 days, and why you can object to any of them on its card's page, even afterwards.
 
 ## What needs your yes
 

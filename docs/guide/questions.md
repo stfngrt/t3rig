@@ -30,14 +30,15 @@ Both count for all the questions that are still open.
 ## What the lead answered for you
 
 If you have [a lead](lead.md), it gets each question first. It answers what the code, the docs or your own words already
-settle, and passes the rest on to you. Every answer of its is listed at the bottom of "Needs you", under "Answered for you".
+settle, and passes the rest on to you. Its answers of the last 7 days are at the bottom of
+"Needs you", under "Answered for you". Older ones are only on each card's own page.
 
 ```{picture} lead-answered
 The list "Answered for you", with one question, the lead's answer and its reason. "I see it differently" is open, with a box for what you'd say instead.
 ```
 
 If you don't agree, press "I see it differently" and write what you'd say instead. The lead always gets it, and so does the
-agent, if it's still at it. You can do this later too, even when the card is finished.
+agent, if it's still at it. You can do this later too, on the card's page, even when the card is finished.
 
 ## Look up an old answer
 

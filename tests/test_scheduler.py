@@ -364,11 +364,24 @@ def test_wrong_settings_block_the_card(runner):
     assert runner.t3.archived and not runner.t3.settled
 
 
+def checked():
+    own = load_project(Path("tasks.yaml"))
+    review, flows = own.tasks["review"], own.workflows
+    tasks = own.tasks | {
+        "challenge": replace(review, name="challenge", returns_to="spec", comments=False),
+        "try-it": replace(review, name="try-it"),
+        "research": replace(own.tasks["paper"], name="research"),
+    }
+    careful = replace(flows["change"], steps=("implement", "review", "try-it"))
+    spec = replace(flows["spec"], steps=("spec", "challenge"), reviews=1)
+    return replace(own, tasks=tasks, workflows=flows | {"careful": careful, "spec": spec})
+
+
 @pytest.fixture
 def speccing(runner):
-    """This repository's own workflows, with a rough idea on the board."""
-    own = load_project(Path("tasks.yaml"))
-    runner.project = replace(own, cwd=runner.project.cwd, worktrees=False)
+    """This repository's own workflows with more checks and one more role, and a rough idea on the
+    board."""
+    runner.project = replace(checked(), cwd=runner.project.cwd, worktrees=False)
     runner.t3.provider = "claudeAgent"
     row = runner.board.rows["1"]
     runner.board.rows["1"] = replace(row, body="my idea", labels=frozenset({"workflow::spec"}))
@@ -768,26 +781,25 @@ def test_a_careful_spec_is_tried_after_the_review(speccing):
     assert "after review and try-it ran" in board.notes["1"][-1]
 
 
-def test_this_repositorys_cards_start_with_a_builder_that_may_ask(monkeypatch, capsys):
+def test_this_repositorys_cards_are_built_and_reviewed_once(monkeypatch, capsys):
     own = load_project(Path("tasks.yaml"))
-    assert own.workflows["change"].steps == ("implement", "review")
-    assert own.workflows["careful"].steps == ("implement", "review", "try-it")
-    assert own.workflows["spec"].then == "change" and own.tasks["implement"].talks
-    assert "ready-check" not in own.tasks and "build" not in own.workflows
-    assert own.default == "change" and own.tasks["review"].returns_to == "implement"
-    assert own.tasks["try-it"].returns_to == "implement"
-    looks = {name: flow.reviews for name, flow in own.workflows.items() if own.has_checks(flow)}
-    assert looks == {"change": 1, "careful": 1, "spec": 1}
+    steps = {name: flow.steps for name, flow in own.workflows.items()}
+    assert steps == {
+        "small": ("implement",),
+        "change": ("implement", "review"),
+        "spec": ("spec",),
+    }
+    assert own.default == own.workflows["spec"].then == "change"
+    assert own.workflows["change"].reviews == 1 and own.tasks["review"].returns_to == "implement"
+    assert own.tasks["implement"].talks and own.tasks["spec"].talks
     # Where a card's place, and a no at its merge request, begin.
-    assert {own.place_from(own.workflows[name]) for name in ("small", "change", "careful")} == {0}
+    assert {own.place_from(own.workflows[name]) for name in ("small", "change")} == {0}
     board = FakeBoard()
-    for card, name in [("2", "small"), ("3", "careful")]:
-        labels = frozenset({f"workflow::{name}"})
-        board.rows[card] = replace(board.rows["1"], id=card, labels=labels)
+    labels = frozenset({"workflow::small"})
+    board.rows["2"] = replace(board.rows["1"], id="2", labels=labels)
     gitlab = replace(TRACKERS["gitlab"], connect=lambda config: board)
     monkeypatch.setitem(TRACKERS, "gitlab", gitlab)
     assert main(["preview"]) == 0
     out = capsys.readouterr().out
     assert "#1 [Ready] Title: workflow::change (implement → review)" in out
     assert "#2 [Ready] Title: workflow::small (implement)" in out
-    assert "#3 [Ready] Title: workflow::careful (implement → review → try-it)" in out

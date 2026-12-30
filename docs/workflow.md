@@ -50,18 +50,13 @@ labels send the card to Needs answer.
 :::{admonition} In this repository
 | Label | Steps | For |
 |---|---|---|
-| `workflow::small` | implement | An exact change in one area that's easy to undo, and that a test or the pipeline covers |
-| none, or `workflow::change` | implement → review | Anything else that's clear, such as an approved spec, or in doubt |
-| `workflow::careful` | implement → review → try-it | Work where a mistake could lose work or data, stop all cards, merge or go live wrongly, or widen what agents may do |
-| `workflow::spec` | spec → challenge, approval, then `workflow::change` or `workflow::careful` | A rough idea, or an unknown to research |
-| `workflow::plan` | plan | A goal too big for one card |
-| `task::...` | That task alone, such as `task::research` | One-off work |
+| `workflow::small` | implement | Texts, looks, docs, settings, and small changes that a test covers |
+| none, or `workflow::change` | implement → review | Everything else that's clear, such as an approved spec |
+| `workflow::spec` | spec, approval, then `workflow::change` | A rough idea that nobody could build yet |
+| `task::...` | That task alone | One-off work |
 
-The label is the card's {term}`level`, chosen by [how unclear and how risky the work is](ideas/checking.md#how-to-choose-a-workflow), an idea from OpenRig's
-`planning-dial.md` and `sdlc-conventions.md`. The
-lead picks it by a written rule and says why on the card. The operator can always change it. The
-steps never do: a builder that finds the work bigger or riskier than its level stops and says which
-one fits.
+The label is the card's {term}`level`. The lead picks it, and the operator can always change it. There is no try-out
+here: `careful` in the [example](guide/ask.md) has one, for projects where a mistake costs more.
 
 The lead may move work the operator asked for to Ready by itself. A finished {term}`spec` needs the
 operator's yes first. These are [the lead's
@@ -111,7 +106,7 @@ For each step, t3rig:
    on in the same thread. An agent that Claude's usage limit stopped [goes on by
    itself](tasks.md#usage-limits) after the reset.
 
-### `small`, `change` and `careful`
+### `small` and `change`
 
 1. **implement** first compares the card with the code and the docs. It asks only when a wrong guess would
    mean rebuilding or change something the operator would notice, in one {term}`question round`, as early as
@@ -123,39 +118,26 @@ For each step, t3rig:
    corrects docs the change makes untrue. A `small` card has only this step.
 2. **review** (not in `small`) reads the branch against `main` and the merge request's text and
    proof, and compares them with the operator's own words and the docs. It also reports tests or check settings that were removed or loosened
-   without the card asking for it. It posts its review on the
-   merge request, each problem on the line it's about. If they pass, the card moves on. If not, it goes
-   back to implement, in the same thread, which fixes each problem, answers it and resolves its comment.
+   without the card asking for it. Its reply goes on the
+   card, with each problem's place. Here it runs in Codex, which has no network in the mode `auto`, so it posts nothing on the
+   merge request. If it finds nothing, the card moves on. If not, it goes back to implement, in the same thread, which fixes each problem.
    The review doesn't look again after that, with `reviews: 1` as here.
-3. **try-it** (only in `careful`) uses the result as the operator would, instead of reading the code.
-   It works with a throwaway project, state, board and T3 on this machine, never the real ones, and
-   reports what it did, what it saw and what it couldn't try, also on the merge request. Problems go
-   back to implement, and then the card goes on to Approve. After a no in Approve, it's
-   [skipped](tasks.md#skipped-checks) if review says that only tests, docs or the git history differ from what it tried,
-   and t3rig finds that no other file does.
-
-Each looks [as often as the workflow's `reviews` allows](tasks.md#reviews): here once, unless the operator
+The review looks [as often as the workflow's `reviews` allows](tasks.md#reviews): here once, unless the operator
 changes that on the page Settings. If the builder changed something after a check's last look, or nobody reviewed the
 work, as in `small`, the card's comment, the message to the lead and t3rig's pages say so in Approve. The lead compares
-the fixes with the findings, or reads work that nobody reviewed itself, before it asks for the merge. GitHub's checks still have to pass.
+the fixes with the findings, or reads work that nobody reviewed itself, before it merges. GitHub's checks still have to pass.
 
 ### `spec`
 
 1. **spec** reads the card and the code, and asks for the decisions they don't settle, in
    {term}`question rounds <question round>`. It researches unknowns outside the project first. t3rig
    posts each round on the card with the thread's link, and the card waits in Needs answer until every
-   question is answered. The thread stays open, and the answers go to it. Its instructions have it agree in a round how the
-   result will be tested, so expect at least one. Then its reply becomes the card's description,
+   question is answered. The thread stays open, and the answers go to it. Then its reply becomes the card's description,
    above the original text. It starts with `## Summary`: at most five sentences on what the operator gets, what they don't, and what was decided
    for them. The spec says who decided what.
-2. **challenge** reads only that description, and sends it back if a builder would have to guess, or if the summary doesn't match the rest. That
-   goes back to spec's own thread, which knows its answers and may ask again. Then the spec goes on to the
-   operator with "Not checked again", since challenge looks only once here too.
-3. The card goes to **Needs answer** with its label changed to `workflow::change`. Moving it to Ready
-   approves the spec and starts implement, in the same worktree. The spec's summary names the level
-   for the build. If that's careful, the lead changes the label to `workflow::careful` before it asks
-   the operator, and try-it then runs too. t3rig doesn't know whether the card has to wait for
-   another one, so the lead says so when it brings the spec.
+2. The card goes to **Needs answer** with its label changed to `workflow::change`. Moving it to Ready
+   approves the spec and starts implement, in the same worktree. t3rig doesn't know whether the card has to
+   wait for another one, so the lead says so when it brings the spec.
 
 ### How a card stops
 
@@ -203,7 +185,9 @@ The `spec` and `implement` tasks have `talks`. Section 6 says who answers what. 
   instructions. The operator can object on t3rig's pages at once, or at the merge request, which lists the lead's answers.
 - **A comment from the operator,** without a 🤖 line, can answer a question or ask for changes on a merge
   request. It's never a yes to new work, a spec, a plan, a merge, publishing or what agents may do.
-- **The lead asks for a yes on the pages.** An answer there is a yes to exactly what the question says. Only publishing
+- **The lead merges finished cards itself.** It asks first about one that could lose data, changes what agents may do, or that
+  the operator wanted to see.
+- **If it asks for a yes, it's on the pages.** An answer there is a yes to exactly what the question says. Only publishing
   and what agents may do are asked in T3.
 :::
 
@@ -222,9 +206,7 @@ A project's code and merge requests can be on another host than its board: `code
 where. The way of a card is the same. Here, the board is on GitLab, and the code and
 its merge requests (pull requests) are on GitHub.
 
-[How do I check and approve a result?](guide/approve.md) says how the operator says yes or no. After a no, the card still has its place, so it never waits. Then review
-always looks again, and try-it only if [the program itself changed](tasks.md#skipped-checks). If it was skipped, the card's comment, its merge
-request, the pages and the message to the lead say so.
+[How do I check and approve a result?](guide/approve.md) says how the operator says yes or no. After a no, the card still has its place, so it never waits. Then the review looks again.
 
 Meanwhile t3rig keeps the merge request mergeable: if `main` moved on and that stops the merge, there's a conflict or the
 pipeline failed, the card goes back to the builder once for that reason. That fix is reviewed only if the workflow's `reviews` is 2 or more, which
@@ -259,7 +241,7 @@ counts as the operator's. Without a lead, all of it is the operator's.
 | Agree to a plan's child cards | Operator | The card's page, or GitLab: comment, then Ready | No child cards are created |
 | Answer a permission prompt | Operator | T3, in the card's thread | The card stands still, and with `max_parallel: 1` so do all others. The lead is told once |
 | Remove a second column label | Operator or lead | GitLab | The card stands still, and keeps its place if it has one. Otherwise other cards go on. The lead is told once |
-| Approve the merge | Operator; the lead merges when told to | GitHub, or to the lead: its question on the pages, or T3 | The card waits in Approve, t3rig keeps its merge request mergeable, and with `max_parallel: 1` only specs and plans start |
+| Approve the merge | Lead; operator for those the lead asks about | GitHub, or to the lead: its question on the pages, or T3 | The card waits in Approve, t3rig keeps its merge request mergeable, and with `max_parallel: 1` only specs and plans start |
 | Say no to a merge request | Operator; the lead may move the card | GitHub: comment on the merge request. Then GitLab or the board page: move the card to Ready. The operator also on the card's page, in one go | It waits in Approve, and keeps its place |
 | Answer a card whose going live didn't finish | Operator; lead if the answer is already known | Terminal, then GitLab: move it to Ready to try again. The operator also on the card's page | Nothing else goes live. Merging still works |
 | Renew the T3 sign-in, every 30 days | Operator | The pages Needs you, from three days before it ends, and Settings: "Renew". Or terminal: `t3rig login --access <level>` | No step can start or finish, though a conversation can go on. The pages and t3rig's own output say so, and after 10 minutes of failed polls the lead is told |

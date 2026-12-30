@@ -4,7 +4,6 @@ compares the files itself. Here, `try-it` looked at the card before, and `review
 import json
 import shutil
 from dataclasses import replace
-from pathlib import Path
 
 import pytest
 from test_merge_requests import git, push_fix, replace_scheduler, reply, rig, to_lead, worktree  # noqa: F401
@@ -14,7 +13,6 @@ from test_rounds import looking, tasks_run
 
 from t3rig.boards import MergeRequest
 from t3rig.pause import pause, resume
-from t3rig.project import load_project
 from t3rig.scheduler import MAX_REASON, unneeded
 from t3rig.worktrees import changed_only
 
@@ -384,10 +382,3 @@ def test_unusual_file_names_and_git_settings(rig):  # noqa: F811
     for wrong in ("", ".", "/tests", "tests/..", "./tests", "tests//a.py", "\0", "\ud800", "*"):
         assert not changed_only(path, sha, ["tests", wrong]), wrong
     assert not changed_only(path, "", ["tests"])
-
-
-def test_this_repositorys_review_says_when():
-    """The line is only for tests, docs and the git history. What counts as the program is named."""
-    text = load_project(Path("tasks.yaml")).tasks["review"].instructions
-    for name in ("src/", "tasks.yaml", "pyproject.toml", "AGENTS.md", "docs/agents/", "uv.lock"):
-        assert name in text

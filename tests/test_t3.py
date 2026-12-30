@@ -10,11 +10,8 @@ LOG = """[17:50:14.247] WARN (#20): Database migration history diverges. {
 """
 
 
-def test_plain_json() -> None:
-    assert _parse_json('[{"a": 1}]') == [{"a": 1}]
-
-
 def test_skips_log_lines_ahead_of_the_json() -> None:
+    assert _parse_json('[{"a": 1}]') == [{"a": 1}]
     assert _parse_json(LOG + '[{"a": 1}]\n') == [{"a": 1}]
     assert _parse_json(LOG + '{\n  "a": 1\n}\n') == {"a": 1}
 

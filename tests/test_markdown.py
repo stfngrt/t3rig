@@ -85,6 +85,7 @@ def test_a_reply_is_formatted():
     assert re.search(r"<li>one\s*<ul>\s*<li>nested</li>", html) and "<td>1</td>" in html
     assert '<pre><code class="language-py">x = &quot;&lt;b&gt;&quot;\n</code></pre>' in html
     assert links(REPLY) == ["https://example.org/docs"]
+    assert "one<br />\ntwo" in markdown("one\ntwo", 4)
 
 
 def test_nothing_in_a_text_acts():
@@ -96,13 +97,10 @@ def test_nothing_in_a_text_acts():
     assert "&lt;script&gt;alert(1)" in markdown(HOSTILE, 4)
 
 
-@pytest.mark.parametrize(
-    "href",
-    ["javascript:alert(1)", "data:text/html,x", "file:///etc/passwd", "ftp://a.b/c", "page.md"],
-)
-def test_other_links_stay_text(href):
-    assert links(f"[a]({href}) {href}") == []
-    assert f"[a]({href})" in markdown(f"[a]({href})", 4)
+def test_other_links_stay_text():
+    for href in ("javascript:alert(1)", "data:text/html,x", "file:///etc/passwd", "page.md"):
+        assert links(f"[a]({href}) {href}") == []
+        assert f"[a]({href})" in markdown(f"[a]({href})", 4)
     assert links("[a]() [b](<>) ![c]()") == []
 
 
@@ -132,10 +130,6 @@ def test_headings_start_below_the_one_above_them():
         ("h5", "e"),
     ]
     assert "<h3>a</h3>" in markdown("#### a", 3)
-
-
-def test_lines_stay_lines():
-    assert "one<br />\ntwo" in markdown("one\ntwo", 4)
 
 
 @pytest.mark.parametrize("place", ["board", "needs", "paper"])

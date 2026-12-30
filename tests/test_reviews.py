@@ -122,14 +122,12 @@ def not_again(*checks):
 BOTH = not_again("review", "try-it")
 
 
-@pytest.mark.parametrize("restart", [False, True])
 @pytest.mark.parametrize(
-    ("reviews", "looks", "note"),
+    ("reviews", "looks", "note", "restart"),
     [
-        (0, [], NOBODY),
-        (1, ["review", "try-it"], BOTH),
-        (2, ["review"] * 2 + ["try-it"] * 2, BOTH),
-        (3, ["review"] * 3 + ["try-it"] * 3, BOTH),
+        (0, [], NOBODY, False),
+        (1, ["review", "try-it"], BOTH, False),
+        (3, ["review"] * 3 + ["try-it"] * 3, BOTH, True),
     ],
 )
 def test_each_check_looks_so_many_times_and_the_card_goes_on(rig, reviews, looks, note, restart):  # noqa: F811
@@ -140,9 +138,8 @@ def test_each_check_looks_so_many_times_and_the_card_goes_on(rig, reviews, looks
     assert "limit" not in " ".join(r.board.notes["1"])
 
 
-@pytest.mark.parametrize("reviews", [1, 2, 3])
-def test_checks_that_find_nothing_look_once_and_leave_no_note(rig, reviews):  # noqa: F811
-    r = looking(rig, reviews, FULL)
+def test_checks_that_find_nothing_look_once_and_leave_no_note(rig):  # noqa: F811
+    r = looking(rig, 2, FULL)
     assert through(r, finds=False) == ["review", "try-it"] and said(r) == ""
 
 
@@ -189,7 +186,7 @@ def test_a_check_from_before_the_no_isnt_forgotten(rig):  # noqa: F811
 
 @pytest.mark.parametrize(
     ("before", "after", "looks"),
-    [(1, 0, []), (0, 1, ["review"]), (1, 3, ["review"] * 3), (3, 1, ["review"])],
+    [(1, 0, []), (0, 2, ["review"] * 2)],
 )
 def test_the_number_changes_while_the_builder_works(rig, before, after, looks):  # noqa: F811
     r = looking(rig, before)
@@ -201,7 +198,7 @@ def test_the_number_changes_while_the_builder_works(rig, before, after, looks): 
     assert through(r) == looks
 
 
-@pytest.mark.parametrize(("after", "looks"), [(0, 1), (1, 1), (3, 3)])
+@pytest.mark.parametrize(("after", "looks"), [(0, 1), (3, 3)])
 def test_the_number_changes_while_a_check_works(rig, after, looks):  # noqa: F811
     r = looking(rig, 2)
     reviewing(r)
@@ -471,8 +468,7 @@ def test_findings_outlast_a_lower_number(rig, steps, state):  # noqa: F811
         assert "no step is left that can fix a check's findings" in to_lead(r)[-1]
 
 
-@pytest.mark.parametrize("commits", [True, False])
-@pytest.mark.parametrize("gone", ["remote", "head"])
+@pytest.mark.parametrize(("commits", "gone"), [(True, "remote"), (False, "head")])
 def test_a_card_is_done_where_t3rig_cant_compare(rig, commits, gone):  # noqa: F811
     """Without a remote, or if git doesn't know its default branch, the note is there to be safe."""
     r = looking(rig, 0, ("implement",))

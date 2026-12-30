@@ -5,10 +5,10 @@
 <ul class="rows">
   {% for row in group.rows %}
   <li{% if row.label == "Going live failed" %} class="failed"{% endif %}>
-    <a class="title" href="{{ row.url }}"><span class="cut">{{ row.title }}</span> <small>on {{ host }} ↗</small></a>
+    <a class="title" id="{{ row.url }}" href="{{ row.url }}"><span class="cut">{{ row.title }}</span> <small>on {{ host }} ↗</small></a>
     <p class="fact"><span>{{ row.label }}{% if row.next %}. {{ row.next }}{% endif %}</span>
       {% if row.ended %}<time datetime="{{ row.ended }}">{{ (row.ended|clock)[:5] }}</time>{% endif %}
-      {% if row.page %}<a href="{{ row.page }}">Card {{ row.ref }}</a>{% else %}<span>{{ "Card " ~ row.ref if row.ref else "No card" }}</span>{% endif %}</p>
+      {% if row.page %}<a id="card-of-{{ row.url }}" href="{{ row.page }}">Card {{ row.ref }}</a>{% else %}<span>{{ "Card " ~ row.ref if row.ref else "No card" }}</span>{% endif %}</p>
   </li>
   {% endfor %}
 </ul>

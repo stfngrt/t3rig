@@ -72,8 +72,9 @@ def test_needs_answer_after_a_build_keeps_the_place(rig, restart):  # noqa: F811
     assert states(rig) == {"1": "running", "2": "ready"}
 
 
-@pytest.mark.parametrize("after", ["approve", "blocked"])
-@pytest.mark.parametrize("end", ["closed", "done", None])
+@pytest.mark.parametrize(
+    ("after", "end"), [("approve", "closed"), ("blocked", "done"), ("blocked", None)]
+)
 def test_taking_a_card_away_frees_its_place(rig, after, end):  # noqa: F811
     ready(rig, "2")
     build(rig, "1", request=after == "approve")

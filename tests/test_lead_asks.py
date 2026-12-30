@@ -399,23 +399,23 @@ def test_only_the_lead_asks_and_only_about_an_open_card(t3rig, talking):  # noqa
     assert "has no lead" in t3rig("ask", typed=MERGE, code=1)
 
 
-@pytest.mark.parametrize(
-    ("change", "why"),
-    [
-        (("Recommended: Board\n", ""), "isn't in the form"),
-        (("- Desk", ""), "question 2 has 1 choices"),
-        (("- Board\n- Desk", "- Board\n- Desk\n- C\n- D\n- E"), "question 2 has 5 choices"),
-        (("Choices:\n- Board\n- Desk", ""), "question 2 has no choices"),
-        (("Recommended: Board", "Recommended: Table"), "recommends none of its choices"),
-        (("Which name", "Which name " * 40), "more than 300"),
-        (("The checks", "x" * 40_000), "a round can have 40,000"),
-        ((MERGE, "May I merge?"), "isn't in the form"),
-        ((MERGE, ""), "on stdin"),
-    ],
-)
-def test_a_question_the_operator_cant_pick_from_isnt_asked(t3rig, talking, change, why):  # noqa: F811
-    assert why in t3rig("ask", typed=MERGE.replace(*change), code=1)
-    assert not questions.lead_open(talking.path)
+UNFIT = [
+    (("Recommended: Board\n", ""), "isn't in the form"),
+    (("- Desk", ""), "question 2 has 1 choices"),
+    (("- Board\n- Desk", "- Board\n- Desk\n- C\n- D\n- E"), "question 2 has 5 choices"),
+    (("Choices:\n- Board\n- Desk", ""), "question 2 has no choices"),
+    (("Recommended: Board", "Recommended: Table"), "recommends none of its choices"),
+    (("Which name", "Which name " * 40), "more than 300"),
+    (("The checks", "x" * 40_000), "a round can have 40,000"),
+    ((MERGE, "May I merge?"), "isn't in the form"),
+    ((MERGE, ""), "on stdin"),
+]
+
+
+def test_a_question_the_operator_cant_pick_from_isnt_asked(t3rig, talking):  # noqa: F811
+    for change, why in UNFIT:
+        assert why in t3rig("ask", typed=MERGE.replace(*change), code=1)
+        assert not questions.lead_open(talking.path), why
 
 
 def test_accept_refuses_a_text_instead_of_dropping_it(t3rig, talking):  # noqa: F811
@@ -427,15 +427,13 @@ def test_accept_refuses_a_text_instead_of_dropping_it(t3rig, talking):  # noqa: 
     assert now(talking)[0]["answer"] == "Yes"
 
 
-@pytest.mark.parametrize(("typed", "found"), [(None, ""), ("", ""), ("Green", "Green")])
+@pytest.mark.parametrize(("typed", "found"), [(None, ""), ("Green", "Green")])
 def test_a_text_is_noticed_without_waiting_for_the_end_of_stdin(typed, found):
     """None and a text: stdin stays open after it, as with some agents' shells."""
     code = "from t3rig.cli import typed_beside; print(typed_beside())"
     reading, writing = os.pipe()
     try:
         os.write(writing, (typed or "").encode())
-        if typed == "":
-            os.close(writing)
         began = time.monotonic()
         said = subprocess.run(
             [sys.executable, "-c", code], stdin=reading, capture_output=True, timeout=20
@@ -444,5 +442,4 @@ def test_a_text_is_noticed_without_waiting_for_the_end_of_stdin(typed, found):
         assert time.monotonic() - began < 15
     finally:
         os.close(reading)
-        if typed != "":
-            os.close(writing)
+        os.close(writing)

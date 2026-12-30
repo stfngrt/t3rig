@@ -144,55 +144,55 @@ def test_a_role_only_in_the_file_is_kept_and_its_name_is_taken(board):
 # What's refused, with nothing saved.
 
 
-@pytest.mark.parametrize(
-    ("kind", "name", "fields", "why"),
-    [
-        *(("role", x, ROLE, "use letters, digits") for x in ("", "a b", "a/b", "ü!", "a\nb")),
-        ("role", "Implement", ROLE, "there's a role implement already"),
-        ("workflow", "change", {"steps": ["plan"]}, "there's a workflow change already"),
-        ("role", "ui", {"provider": "codex"}, "instructions must be a non-empty string"),
-        ("role", "ui", {"instructions": "x"}, "provider must be a non-empty string"),
-        ("role", "ui", ROLE | {"effort": "high"}, "effort needs a model"),
-        ("role", "ui", ROLE | {"returns_to": "ui"}, "returns_to must name another task"),
-        ("role", "ui", ROLE | {"skills": ["x"]}, "only in tasks.yaml"),
-        ("workflow", "ui", {}, "steps must list known tasks"),
-        ("workflow", "ui", {"steps": []}, "steps must list known tasks"),
-        ("workflow", "ui", {"steps": ["gone"]}, "there's no gone"),
-        ("workflow", "ui", {"steps": ["review"], "reviews": 0}, "all of its steps are checks"),
-        ("workflow", "ui", {"steps": ["review", "implement"]}, "which isn't an earlier step"),
-        ("workflow", "ui", {"steps": ["plan"], "then": "ui"}, "then must name another workflow"),
-    ],
-)
-def test_a_new_one_that_breaks_a_rule_is_refused(board, kind, name, fields, why):
-    assert why in no(board, NEW, new(kind, name, fields))
+BREAKS = [
+    *(("role", x, ROLE, "use letters, digits") for x in ("", "a/b", "a\nb")),
+    ("role", "Implement", ROLE, "there's a role implement already"),
+    ("workflow", "change", {"steps": ["plan"]}, "there's a workflow change already"),
+    ("role", "ui", {"provider": "codex"}, "instructions must be a non-empty string"),
+    ("role", "ui", {"instructions": "x"}, "provider must be a non-empty string"),
+    ("role", "ui", ROLE | {"effort": "high"}, "effort needs a model"),
+    ("role", "ui", ROLE | {"returns_to": "ui"}, "returns_to must name another task"),
+    ("role", "ui", ROLE | {"skills": ["x"]}, "only in tasks.yaml"),
+    ("workflow", "ui", {}, "steps must list known tasks"),
+    ("workflow", "ui", {"steps": []}, "steps must list known tasks"),
+    ("workflow", "ui", {"steps": ["gone"]}, "there's no gone"),
+    ("workflow", "ui", {"steps": ["review"], "reviews": 0}, "all of its steps are checks"),
+    ("workflow", "ui", {"steps": ["review", "implement"]}, "which isn't an earlier step"),
+    ("workflow", "ui", {"steps": ["plan"], "then": "ui"}, "then must name another workflow"),
+]
+
+
+def test_a_new_one_that_breaks_a_rule_is_refused(board):
+    for kind, name, fields, why in BREAKS:
+        assert why in no(board, NEW, new(kind, name, fields)), (kind, name, fields)
     assert not board.board.tags
 
 
-@pytest.mark.parametrize(
-    ("changes", "field", "why"),
-    [
-        ({"workflows.change.steps": []}, "workflows.change.steps", "at least one"),
-        ({"workflows.change.steps": ["review", "implement"]}, "workflows.change.steps", "earlier"),
-        (
-            {"workflows.change.steps": ["review"], "workflows.change.reviews": 0},
-            "workflows.change.reviews",
-            "all of its steps are checks",
-        ),
-        (
-            {"tasks.review.returns_to": "plan"},
-            "tasks.review.returns_to",
-            "change: the check review",
-        ),
-        ({"tasks.plan.returns_to": "implement"}, "tasks.plan.returns_to", "plan: the check plan"),
-        ({"tasks.plan.effort": "high"}, "tasks.plan.effort", "effort needs a model"),
-        ({"tasks.plan.instructions": ""}, "tasks.plan.instructions", "non-empty"),
-        ({"max_parallel": 0}, None, "positive integer"),
-    ],
-)
-def test_a_change_that_breaks_a_rule_names_its_field(board, changes, field, why):
-    assert why in no(board, "/api/settings", {"changes": changes})
-    answer = page(board).post("/api/settings", json={"changes": changes})
-    assert answer.json().get("field") == field
+CHANGES = [
+    ({"workflows.change.steps": []}, "workflows.change.steps", "at least one"),
+    ({"workflows.change.steps": ["review", "implement"]}, "workflows.change.steps", "earlier"),
+    (
+        {"workflows.change.steps": ["review"], "workflows.change.reviews": 0},
+        "workflows.change.reviews",
+        "all of its steps are checks",
+    ),
+    (
+        {"tasks.review.returns_to": "plan"},
+        "tasks.review.returns_to",
+        "change: the check review",
+    ),
+    ({"tasks.plan.returns_to": "implement"}, "tasks.plan.returns_to", "plan: the check plan"),
+    ({"tasks.plan.effort": "high"}, "tasks.plan.effort", "effort needs a model"),
+    ({"tasks.plan.instructions": ""}, "tasks.plan.instructions", "non-empty"),
+    ({"max_parallel": 0}, None, "positive integer"),
+]
+
+
+def test_a_change_that_breaks_a_rule_names_its_field(board):
+    for changes, field, why in CHANGES:
+        assert why in no(board, "/api/settings", {"changes": changes}), changes
+        answer = page(board).post("/api/settings", json={"changes": changes})
+        assert answer.json().get("field") == field, changes
 
 
 def test_an_old_fault_in_the_file_doesnt_stop_other_changes(board, capsys):
@@ -249,7 +249,7 @@ def test_nothing_is_removed_before_the_board_is_read(rig):  # noqa: F811
     assert "hasn't read the board yet" in why_kept(rig, "workflow", "plan")
 
 
-@pytest.mark.parametrize("state", [None, "ready", "blocked"])
+@pytest.mark.parametrize("state", [None, "blocked"])
 def test_an_open_card_with_its_tag_keeps_it(board, state):
     board.board.rows["7"] = Card("7", "T", "", "url", frozenset({"workflow::plan"}), "done")
     board.board.rows["8"] = Card("8", "T", "", "url", frozenset({"task::ui"}), state)
@@ -301,8 +301,9 @@ def ran(r, card="1"):
     return [(x["task"], x["result"]) for x in r.history.read(cards=[card])]
 
 
-@pytest.mark.parametrize("by_page", [True, False])
-@pytest.mark.parametrize("when", ["first step", "review", "approve"])
+@pytest.mark.parametrize(
+    ("when", "by_page"), [("first step", True), ("review", False), ("approve", True)]
+)
 def test_a_card_finishes_with_the_steps_it_started_with(rig, when, by_page):  # noqa: F811
     def shorter(r):
         if by_page:

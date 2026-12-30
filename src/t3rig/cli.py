@@ -20,7 +20,6 @@ from t3rig.folder import finish_all
 from t3rig.guard import HOST
 from t3rig.mcp import ACCESS_LEVELS, login
 from t3rig.merges import look_up
-from t3rig.page import page_file, serve
 from t3rig.paper import gather, publish
 from t3rig.pause import pause, read_pause, resume, when
 from t3rig.project import Project, load_project
@@ -186,6 +185,10 @@ def _pause(project: Project) -> None:
 
 def _pair(project: Project) -> None:
     path = state_file(project)
+    from t3rig.page import (
+        page_file,
+    )  # Not at the top: only two commands need it, and it loads slowly.
+
     process, about = running(path), load_state(page_file(path))
     if process is None:
         raise TaskError("t3rig isn't running for this project; start it with `t3rig run --host`")
@@ -363,6 +366,8 @@ def _run(args: argparse.Namespace) -> None:
         facts = gather(scheduler, datetime.now().astimezone(), listing)
         print(publish(scheduler.project, t3, path, facts))
     else:
+        from t3rig.page import serve  # Before anything is changed, in case it doesn't load.
+
         if args.interval < 1:
             raise TaskError("interval must be positive")
         path = state_file(project)

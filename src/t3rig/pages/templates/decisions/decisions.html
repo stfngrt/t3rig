@@ -1,0 +1,18 @@
+{% extends "shared/base.html" %}
+{% block title %}Decisions{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/decisions.css"><script src="/static/lists.js" defer></script>{% endblock %}
+{% block main %}
+<div class="list-page decisions-page">
+<header class="top"><h1>Decisions</h1></header>
+<form action="/decisions" class="filter" role="search" autocomplete="off" data-find hx-get="/decisions/list" hx-target="[data-list]" hx-swap="innerHTML settle:0ms" hx-trigger="input delay:150ms, change, submit, refresh" hx-sync="this:replace">
+  <div class="find"><input type="search" name="q" value="{{ found.q }}" maxlength="200" placeholder="Search, or a number such as D12 or #64" aria-label="Search decisions"><kbd>/</kbd></div>
+  <fieldset class="whose"><legend class="unseen">Whose</legend>
+    {% for key, text in [("", "All"), ("me", "Decided by me"), ("lead", "Answered for me")] %}
+    <label><input type="radio" name="by" value="{{ key }}"{% if key == found.by %} checked{% endif %}><span>{{ text }} <small>{{ found.counts[key] }}</small></span></label>
+    {% endfor %}
+  </fieldset>
+  <noscript><button>Search</button></noscript>
+</form>
+<div data-list>{% include "decisions/_decisions.html" %}</div>
+</div>
+{% endblock %}

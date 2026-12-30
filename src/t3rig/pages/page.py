@@ -2,6 +2,7 @@
 and serving.py runs it all."""
 
 import asyncio
+import re
 import threading
 from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
@@ -101,6 +102,13 @@ def waited(timestamp: str) -> str:
     return f"It has waited {lasted(timestamp) or 'less than a minute'}"
 
 
+def short(text: str) -> str:
+    """A text for a row in a list: plain, and with only the end of a card's or merge request's
+    address, such as pull/72."""
+    address = r"https?://[^\s/]+/\S+?/((?:pull|merge_requests|issues|work_items)/\d+)"
+    return re.sub(address, r"\1", done.one_line(text))
+
+
 def sse_message(event: str, data: str) -> str:
     lines = "".join(f"data: {line}\n" for line in data.splitlines() or [""])
     return f"event: {event}\n{lines}\n"
@@ -148,6 +156,7 @@ class BoardServer:
             markdown, uploads=uploads(scheduler.project.tracker, scheduler.project.code_host)
         )
         self.templates.filters["in_line"] = in_line
+        self.templates.filters["short"] = short
         self.templates.filters["unmarked"] = unmarked
         self.templates.filters["many"] = many
         self.templates.filters["brief"] = brief

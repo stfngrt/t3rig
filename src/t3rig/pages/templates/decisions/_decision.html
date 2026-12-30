@@ -1,0 +1,67 @@
+{# One decision. `short` leaves only the end of an address of the project, such as pull/72. `d.what` is what was decided, and `d.asked` the question it answers, if any. #}
+{% macro row(d, open=False) %}
+<li id="D{{ d.id }}" class="decision by-{{ d.by }}{% if d.replaced_by %} replaced{% endif %}">
+<details{% if open %} open{% endif %} data-fold="decision-{{ d.id }}">
+  <summary>
+    <span class="number">D{{ d.id }}</span>
+    <span class="what">
+      {% if d.asked %}<span class="asked">{{ d.asked|short }}</span>{% endif %}
+      {% if d.what %}<b>{{ d.what|short }}</b>{% else %}<b class="missing">Answered in T3. The lead hasn’t written it down yet</b>{% endif %}
+    </span>
+    <span class="about">
+      {% if d.by == "lead" %}<span class="whose-tag">The lead, for you</span>{% endif %}
+      {% if d.replaced_by %}<span>Replaced by D{{ d.replaced_by }}</span>{% endif %}
+      {% if d.card %}<span>#{{ d.card }}</span>{% endif %}
+      <time datetime="{{ d.ended }}">{{ (d.ended|clock)[:5] }}</time>
+    </span>
+  </summary>
+  <div class="opened">{{ body(d) }}</div>
+</details>
+</li>
+{% endmacro %}
+
+{% macro body(d) %}
+{% if d.replaced_by %}<p class="turned">Replaced by <a href="/decisions/{{ d.replaced_by }}">D{{ d.replaced_by }}</a></p>{% endif %}
+{% if d.replaces %}<p class="turned">Replaces <a href="/decisions/{{ d.replaces }}">D{{ d.replaces }}</a></p>{% endif %}
+{% if d.said %}<blockquote class="words">{{ d.said }}</blockquote>{% endif %}
+{% if d.long %}<div class="said">{{ d.long|markdown(4) }}</div>{% endif %}
+{% if d.because %}<p><span class="label">Because</span> {{ d.because|in_line }}</p>{% endif %}
+{% if d.options %}
+<ul class="choices">{% for option in d.options %}
+  <li{% if option.taken %} class="taken"{% endif %}><b>{{ option.text|in_line }}</b>{% if option.taken %} <small>chosen</small>{% endif %}{% if option.recommended %} <small class="fact">recommended</small>{% endif %}
+  {% if option.meaning or option.why %}<span class="meaning">{{ (option.meaning or option.why)|in_line }}</span>{% endif %}</li>
+{% endfor %}</ul>
+{% endif %}
+<p class="fact links">
+  <span>{{ d.how }}, {{ d.ended|on }}</span>
+  {% if d.card %}<a href="/cards/{{ d.card }}">#{{ d.card }} {{ d.card_title }}</a>{% endif %}
+  {% if d.link %}<a href="{{ d.link }}">Open the thread</a>{% endif %}
+  <a href="/decisions/{{ d.id }}">Link to D{{ d.id }}</a>
+</p>
+{% if d.by == "lead" %}
+<details class="change"><summary>I see it differently</summary>
+  <form class="answer" data-object="{{ d.question }}" autocomplete="off">
+    <label>What you’d say instead<textarea name="text" rows="3" autocomplete="off"></textarea></label>
+    <p class="fact">It becomes a decision of yours that replaces D{{ d.id }}. It’s posted on the card, and goes to the lead.</p>
+    <button>Send</button><output role="status"></output>
+  </form>
+</details>
+{% elif d.written and d.what %}
+<details class="change"><summary>Correct or remove</summary>
+  <form class="answer" data-correct="{{ d.id }}" autocomplete="off">
+    <label>What was decided<textarea name="text" rows="2" autocomplete="off">{{ d.what }}</textarea></label>
+    <button>Save</button><button type="button" class="plain" data-remove>Remove D{{ d.id }}</button><output role="status"></output>
+  </form>
+</details>
+{% endif %}
+{% endmacro %}
+
+{# On a card's page: only the numbers and what was decided. #}
+{% macro of_card(decisions, card) %}
+{% if decisions %}
+<h2 class="part">Decisions</h2>
+<ul class="card-decisions">{% for d in decisions %}
+  <li><a href="/decisions/{{ d.id }}"><span class="number">D{{ d.id }}</span> {% if d.asked %}<span class="asked">{{ d.asked|short }}</span>{% endif %}<span class="taken">{{ d.what|short or "Answered in T3" }}</span></a>{% if d.by == "lead" %}<small>The lead, for you</small>{% endif %}</li>
+{% endfor %}</ul>
+{% endif %}
+{% endmacro %}

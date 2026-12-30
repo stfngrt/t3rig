@@ -1,0 +1,8 @@
+{# A part of the decisions, by day. #}
+{% from "decisions/_decision.html" import row %}
+{% for group in found.groups %}
+{% if group.day %}<h2 class="day">{{ group.day }}</h2>{% endif %}
+<ul class="decided">{% for d in group.rows %}{{ row(d) }}{% endfor %}</ul>
+{% else %}
+<p class="none">{% if found.q %}No decision has “{{ found.q }}”. <a href="/decisions">Clear the search</a>{% else %}Nothing is decided yet. Your answers and approvals appear here by themselves.{% endif %}</p>
+{% endfor %}

@@ -1,5 +1,8 @@
 """Sphinx configuration for the t3rig docs."""
 
+from docutils import nodes
+from docutils.parsers.rst import Directive
+
 from t3rig import __version__
 
 project = "t3rig"
@@ -41,3 +44,26 @@ ogp_site_url = "https://stfngrt.github.io/t3rig/"
 ogp_site_name = "t3rig"
 ogp_image = "https://stfngrt.github.io/t3rig/_static/icon.svg"
 ogp_description_length = 200
+
+
+class Picture(Directive):
+    """A picture of t3rig's pages from tests/pictures.py, light or dark as the site is. It leads to
+    itself in full size. The text below its name is for those who can't see it."""
+
+    required_arguments = 1
+    has_content = True
+
+    def run(self) -> list[nodes.Node]:
+        depth = self.state.document.settings.env.docname.count("/")
+        found = []
+        for theme in ("light", "dark"):
+            path = f"_static/pictures/{self.arguments[0]}-{theme}.png"
+            image = nodes.image(uri=f"/{path}", alt=" ".join(self.content))
+            link = nodes.reference("", "", image, refuri="../" * depth + path)
+            link["classes"] += ["picture", f"only-{theme}"]
+            found.append(link)
+        return [nodes.paragraph("", "", *found)]
+
+
+def setup(app) -> None:
+    app.add_directive("picture", Picture)

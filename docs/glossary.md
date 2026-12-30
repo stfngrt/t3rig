@@ -97,8 +97,12 @@ go live
   After a merge, bring the {term}`main folder` up to date and run the project's `go_live` command
   there. _Avoid:_ deploy.
 
+operator
+  The person whose project it is. They say what they want, answer what nobody else can, and approve what's
+  started and what's merged. The guide says "you". _Avoid:_ user.
+
 lead
-  The T3 thread the operator talks to, and the project's one lasting thread. It writes and checks
+  The T3 thread the {term}`operator` talks to, and the project's one lasting thread. It writes and checks
   cards and answers the steps' questions first; cards and their threads do the work.
 
 place

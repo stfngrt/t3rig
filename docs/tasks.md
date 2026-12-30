@@ -1,37 +1,17 @@
 # Work a board
 
-t3rig works an issue {term}`board`. You move a {term}`card` to Ready; t3rig runs each {term}`step`
-of its {term}`workflow` in a T3 thread of its own, posts the results on the card, and moves it along.
+This page is for looking things up: every key of `tasks.yaml`, and how t3rig behaves in each case. If you're new, start
+with [the guide](guide/start.md).
 
 ## Set up a project
 
-You need T3 Code running with your checkout added as a project, and
-[`glab`](https://gitlab.com/gitlab-org/cli) signed in (`glab auth login`) with an account that can
-edit issues, labels and boards.
+[How do I start?](guide/start.md) goes through it step by step. There are two examples to copy as `tasks.yaml`:
+[start.yaml](https://github.com/stfngrt/t3rig/blob/main/examples/start.yaml) is for a first project, and has what the guide shows.
+[tasks.yaml](https://github.com/stfngrt/t3rig/blob/main/examples/tasks.yaml) is for looking up more settings.
 
-1. Copy [the example](https://github.com/stfngrt/t3rig/blob/main/examples/tasks.yaml) to the root
-   of your checkout as `tasks.yaml`. Set `tracker.repo`, and each task's `provider`.
-2. Sign in to T3 at the highest `mode` your tasks use:
-
-   ```sh
-   t3rig login --access auto-accept-edits
-   ```
-
-3. Check the file and create the board. `t3rig check` contacts nothing. It warns if a program such as
-   `glab` is missing, and says how to sign in. `t3rig setup` adds a board named `t3rig` with a column
-   per state, and the labels, where they're missing. It changes nothing that exists.
-
-   ```sh
-   t3rig check
-   t3rig setup
-   ```
-
-4. See what would happen, then start:
-
-   ```sh
-   t3rig preview
-   t3rig run
-   ```
+- **`t3rig login`** needs the highest `mode` that your tasks use: see {doc}`permissions`.
+- **`t3rig check`** contacts nothing. It warns if a program such as `glab` is missing, and says how to sign in.
+- **`t3rig setup`** adds a board named `t3rig` with a column per state, and the labels, where they're missing.
 
 `t3rig run` polls every 30 seconds and serves live pages at <http://127.0.0.1:8765/>. Ctrl-C stops
 it; running threads continue, and the next `t3rig run` picks them up. Run it on one machine per
@@ -61,8 +41,7 @@ After 10 seconds, the log says what t3rig still waits for.
 | `approve` | `approve` | t3rig, when its work waits at its merge request. Only with `merge_requests` |
 | `done` | `done` | t3rig, after the last step, or once the merge is live |
 
-Name the columns to suit you under `tracker.states`. Cards are taken from the top of the Ready
-column, which is the {term}`queue`. Moving a card out of its column, or closing the issue, stops the
+Name the columns to suit you under `tracker.states`. Moving a card out of its column, or closing the issue, stops the
 work on it.
 
 t3rig never merges, commits or pushes. Without `merge_requests`, it never closes issues or deletes
@@ -83,71 +62,23 @@ Labels pick what happens to a card. Without one, it gets `default_workflow`.
 (specs)=
 ## Spec first, then build
 
-An agent knows only what's on the card, so a rough idea needs a {term}`spec` before anyone builds
-it. Clear work differs too, in how much a mistake would cost. This repository's
-[tasks.yaml](https://github.com/stfngrt/t3rig/blob/main/tasks.yaml) has six {term}`levels <level>` to
-copy from:
+[Which workflow for which work](guide/ask.md#which-workflow-for-which-work) and [why](ideas/checking.md#how-to-choose-a-workflow) are in the guide.
+This repository's [tasks.yaml](https://github.com/stfngrt/t3rig/blob/main/tasks.yaml) has more to copy from, and {doc}`workflow` describes what
+each of its steps does.
 
-| Label | For | Steps |
-|---|---|---|
-| `workflow::small` | An exact change that's easy to undo | implement |
-| none, or `workflow::change` | Other clear work | ready-check → implement → review |
-| `workflow::build` | Clear work with nothing left to ask, small enough for one agent in one go, or an approved spec | implement → review |
-| `workflow::careful` | Clear work where a mistake would be costly | ready-check → implement → review → try-it |
-| `workflow::spec` | A rough idea, or an unknown to research | spec → challenge, your approval, then `workflow::build`: implement → review. Or `workflow::careful`, if the spec says so |
-| `workflow::plan` | A goal too big for one card | Splits it into child cards that you approve one by one |
-
-With `workflow::spec`:
-
-1. **spec** reads the code and the card, and asks for the decisions they don't settle, in
-   {term}`question rounds <question round>`. Each round is posted on the card, which waits in Needs
-   answer with the thread still open. With a {term}`lead`, as here, that thread answers first, and
-   "Needs you" shows you only [the questions it can't answer](#questions). Rounds go on until
-   it's agreed how the result will be tested, and the spec is written. The spec says who
-   decided what.
-2. The spec replaces the card's description, with your original text kept word for word at the end.
-   It starts with `## Summary`: at most five sentences on what you get, what you don't, and what was
-   decided for you.
-3. **challenge** sees only the description, as a builder will, and sends the spec back if a builder
-   would have to guess, or if the summary doesn't match the rest.
-4. The card waits in Needs answer with its label changed to `workflow::build`. Read the description
-   and move the card to Ready to approve it. If its summary names the level careful, change the
-   label to `workflow::careful` first; a {term}`lead` does that before it asks you. For changes, say
-   what in a comment and swap the label back first.
-
-Later steps don't see the comments from before your approval. Everything they need is in the spec.
-
-`change` and `careful` start with **ready-check**, a `talks` task. It checks only that the card says
-why it exists and what you asked for in your own words, that a builder wouldn't have to guess
-something that changes the result, that nothing in it is untrue, and that the cards it comes after
-are live. If one isn't, it waits for that by itself, without a question. What the code or the docs answer, it adds
-itself. The rest it asks, with a recommended
-answer: the lead answers first, and you what the lead can't. Its last reply repeats the answers and
-who gave them, because the builder can't see what was said in T3. `workflow::build` skips it, since
-challenge has checked the card or the lead has settled its questions already, and so does
-`workflow::small`, whose cards say exactly what to change.
-
-Each check looks only once here ([`reviews: 1`](#reviews)), unless you change that on the Settings page:
-**review** in `change`, `careful` and `build`, **try-it** in `careful` and **challenge** in `spec`. What
-it finds is fixed, and the lead compares the fixes with the findings.
-
-`careful` ends with **try-it**, a second {term}`check`. It uses the result as you would, instead of
-reading the code, with a throwaway project and stand-ins for the board and T3, and sends problems
-back to implement.
+- **A workflow with `then` ends with your approval.** Its card waits in Needs answer, already labelled for the workflow named there, and Ready
+  approves it.
+- **A step with `writes_spec` replaces the description** with its reply, and keeps your original text word for word at the end.
+- **Later steps don't see the comments from before your approval.** Everything they need has to be in the {term}`spec`.
+- **`comments: false` lets a check read a spec as its builder will,** with nothing but the description.
 
 t3rig runs no tests and has no command steps, on purpose: a builder can fix what fails and try
-again. What to run is in the project's docs, here {doc}`development`, and **implement**'s
-instructions tell the builder to run all of it, and to fix and repeat until everything passes,
-before it hands over. It also corrects docs the change makes untrue, since a small card has no
-review. **review** also searches the docs for anything the change makes untrue, reports tests or
-check settings that were removed or loosened without the card asking for it, and compares the result
-with your own words.
+again. What to run is in your project's docs. Tell the builder in its instructions to run all of it, and to fix and repeat
+until everything passes, before it hands over.
 
 ## A lead
 
-One T3 thread can lead the work: you talk to it, it writes the cards, answers the agents' questions
-first and checks what comes back, and the rig builds. Cards and their threads do the work, and the lead
-is the one lasting thread. Run `t3rig lead` inside that thread, and t3rig messages it when:
+[What a lead does and how to get one](guide/lead.md) is in the guide. Once `t3rig lead` has run inside a thread, t3rig messages that thread when:
 
 - its work on a card stops in Needs answer, Approve or Done, and for each {term}`question round`;
 - you comment on a card or its open merge request, on whichever host each is, unless an agent building
@@ -161,7 +92,8 @@ is the one lasting thread. Run `t3rig lead` inside that thread, and t3rig messag
 - a card is in progress or in review, but t3rig has no run for it;
 - its polls have failed for 10 minutes in a row, and again once a poll works.
 
-It sends nothing when a person moves a card. Each is sent once, also across a restart. One that
+It sends nothing when a person moves or closes a card, when a card moves between its steps, when someone pauses or resumes t3rig, or when polls
+fail for less than 10 minutes. Each is sent once, also across a restart. One that
 can't be sent is tried at every poll until it arrives, unless the card has moved on, and of several
 about where a card is only the newest is sent. The last four are sent again if they stop and come
 back, and one that holds before a lead registers is sent then. A message about Needs answer says
@@ -191,21 +123,11 @@ While an agent is at work, which may hang, the lead is woken without a change to
 each time: with 30 minutes, after 30, then 60, then 120. A change sets it back. An agent that waits for a
 person in T3, or for a [usage limit](#usage-limits) to reset, isn't at work.
 
-Running `t3rig lead` in another thread hands over. What a lead may do by itself is up to your
-instructions, not enforced by t3rig. This repository's are in
-[docs/agents/lead.md](https://github.com/stfngrt/t3rig/blob/main/docs/agents/lead.md).
 
 ## The daily paper
 
-The paper tells you in one short read what happened in the last 24 hours, what's stuck and what needs
-you, without opening every card. Read it to catch up: it looks back, from the moment it was written,
-and changes nothing. To see where things stand now, or to act, use the board or "Needs you".
+[How to read and order it](guide/finished.md#read-the-paper) is in the guide. It looks back from the moment it was written, and changes nothing.
 
-It's the first page of `t3rig run`. Each headline leads to its story, and each story to the cards,
-steps and changes it's about. Earlier papers stay in the list beside it, and the archive has all of
-them, with a search.
-
-Choose there when it's written: now, or every day at a set time while `t3rig run` is running.
 `t3rig paper` writes it from the command line. While t3rig is [paused](#pausing), the set time starts
 nothing: a paper that came due is written after resume, if it's still the same day. Writing it again replaces that day's paper, and a day
 with nothing to report gets a short one without an agent.
@@ -352,21 +274,17 @@ its branch:
 | Work in the worktree that a merged merge request doesn't have | Needs answer. Nothing goes live for it yet |
 | No changes at all | Done, as without merge requests |
 
-**Merging it is your yes,** also while the review still runs: it then goes live once the review has
-passed. t3rig's pages only [show the merge requests](#merge-request-states). They have no button to merge,
-on purpose: the merge request is the one place to approve. t3rig sees the merge at its next poll, goes live, then moves the card to
-Done and closes it. If a request to GitLab or GitHub fails, it's tried again at the next poll. t3rig never
+**[How to say yes or no](guide/approve.md)** is in the guide. A merge counts also while the review still runs: it then goes live once the review has
+passed. If a request to GitLab or GitHub fails, it's tried again at the next poll. t3rig never
 merges. If the merge request is closed without merging, the lead is told
 once, and the card stays in Approve.
 
-**A no goes back to the builder:** comment on the merge request and move the card from Approve to
-Ready, or say what should change on [the card's page](#card-pages). The {term}`builder` [goes on in its thread](#same-thread), without the steps before it and with a
+**After a no,** the {term}`builder` [goes on in its thread](#same-thread), without the steps before it and with a
 fresh count of [reviews](#reviews), and gets the merge request's comments made since it was last started, if their author [has
 access](permissions.md#who-reaches-agents). On GitHub those are the conversation, inline comments and
 the texts of submitted reviews. It gets those at every
-start, also one that isn't your no, so none is lost. Its
-instructions say to update the same merge request and resolve the threads it dealt with. Then the
-checks look again, unless `reviews` is 0, and the card is back in Approve.
+start, also one that isn't your no, so none is lost. Tell it in its
+instructions to update the same merge request and resolve the threads it dealt with.
 
 **Waiting merge requests are kept mergeable.** If the default branch moved on, there's a conflict or
 its pipeline failed, the card goes back to the builder with that reason, once, and comes back to
@@ -555,7 +473,7 @@ otherwise approve work.
 ### Questions
 
 For a task with `talks: true`, a turn that completes without an ending line is a {term}`question
-round`. Its thread stays open, neither settled nor archived. t3rig posts the questions on the card with the thread's link, moves
+round`. [How to answer](guide/questions.md) is in the guide. Its thread stays open, neither settled nor archived. t3rig posts the questions on the card with the thread's link, moves
 the card to Needs answer, and tells the lead.
 
 **t3rig tells the agent how to ask,** so the task's instructions don't have to. This is plain Markdown,
@@ -587,13 +505,12 @@ can and passes on the rest, [by command](#lead-commands). A question goes to you
 lead, or if the lead has had it for 15 minutes. That time runs only while t3rig runs and isn't
 [paused](#pausing). The lead can still answer until you have.
 
-**You answer** in one of these ways:
+**Your answer,** by where you give it:
 
-- **On t3rig's pages,** in "Needs you" or on [the card's page](#card-pages): pick an answer for each question, or
-  "Something else" and write your own. Any answer can have a note. You can send some now and the rest later.
-- **In T3,** by replying in the thread. While the agent works on it, the card is back in its column. It
-  counts for everything that's still open, and t3rig sends the answers given so far to that thread.
-- **On the card,** by commenting and moving it to Ready. That counts for everything that's still open too. t3rig sends
+- **On t3rig's pages,** each question by itself.
+- **In T3,** it counts for everything that's still open, and t3rig sends the answers given so far to that thread. While the agent works on it, the
+  card is back in its column. t3rig doesn't copy the answer to the card.
+- **On the card,** by commenting and moving it to Ready, it counts for everything that's still open too. t3rig sends
   the comments made since the questions to the same thread, with the answers given so far, and only a
   reply from a turn that began after that counts.
 
@@ -604,9 +521,7 @@ each question, its answer and who gave it, and gives the agent the same text.
 questions. If the card was moved in the tracker without a comment, t3rig moves it back each time. The first
 time in a round, it also says on the card which questions are open.
 
-**If you see an answer of the lead's differently,** say so with the button below it, in "Needs you" or on the card's
-page, also when the card is finished. t3rig posts it on the card as your comment and always tells the
-lead. The agent gets it too if it's still in that conversation. It never counts as an answer to another
+**"I see it differently"** below an answer of the lead's posts your words on the card as your comment. They never count as an answer to another
 question.
 
 This repeats until the agent ends with a line from the table. A conversation waiting for an answer
@@ -786,10 +701,7 @@ they stay in the file, also when [a merge goes live](#live-settings).
 (pausing)=
 ## Pausing
 
-To stop t3rig's work and carry on later from the same point, press "Pause" at the top of the board page,
-or run `t3rig pause`. Agents that are working finish their step, and nothing new starts until you press
-"Resume" on any page or run `t3rig resume`. A pause outlasts restarts and never ends by itself. The
-commands also work while t3rig isn't running. It then starts paused.
+[How to pause and resume](guide/stop.md#stop-everything-for-a-while) is in the guide. The commands also work while t3rig isn't running. It then starts paused.
 
 While t3rig is paused, every page says so, with since when, where that came from and which cards' agents
 are still at work. t3rig keeps polling:
@@ -820,16 +732,13 @@ stays changed.
 `t3rig run` serves the paper, the board, what needs you, with `merge_requests` the [merge
 requests](#merge-request-states), the [finished cards](#finished-cards), a [page for each card](#card-pages), the archive and the [settings](#settings) at
 <http://127.0.0.1:8765/>. They update by themselves, except the settings, which show how they were when the
-page was loaded. Each card on the board shows what the tracker can't: its steps, with links
+page was loaded. The board page shows failed polls from the first one, with their error. "Needs you" and the paper don't. Each card on the board shows what the tracker can't: its steps, with links
 to their threads. The Ready column is the queue in its order, and its first card says what it waits for,
 such as "Starts when #29 is merged". So does a spec or plan further down that starts before it. `/api/board` has the same data as JSON, with the merge requests. Its `paused` is `null`, or
 says `since` when t3rig is [paused](#pausing) and where that came from (`by`). Both are empty if the
 pause file can't be read.
 
-On the board you can drag a card to another column, or use its "Move to" list. The tracker is
-changed right away, so dragging a card to Ready approves it, as it does there. Moving a card that's
-being worked stops its agent. t3rig itself fills In progress and In review. You can also choose a
-card's workflow before it starts. A card with two column labels can't be changed here: it's in a "Two
+Moving a card on the board changes the tracker right away. t3rig itself fills In progress and In review, so the pages offer only the other columns. A card with two column labels can't be changed here: it's in a "Two
 columns" section of its own until you remove one of them in the tracker.
 
 "Needs you" starts with the [T3 sign-in](permissions.md) from three days before it ends, with a button to renew
@@ -859,29 +768,17 @@ them from a phone or another computer, [pair it](#paired-devices). `--no-page` l
 (paired-devices)=
 ### On your phone or another computer
 
-A {term}`paired device` on the same network can do everything the pages can do here. First give t3rig
-this computer's address on the network, here `192.0.2.10`:
+[How to pair one](guide/phone.md) is in the guide.
 
-```sh
-t3rig run --host 192.0.2.10
-```
-
-It then serves the pages there too, on the same port, and still at `127.0.0.1`. A name that the other device
-can find works as well, such as `rig.local`: then use only that name, not the number. If the computer has a
-firewall, it must let the port through. t3rig serves every address the name stands for, also those that come
+With `t3rig run --host <address>`, t3rig serves the pages at that address too, on the same port, and still at `127.0.0.1`. A name that the other device
+can find works as well, such as `rig.local`: then use only that name, not the number. t3rig serves every address the name stands for, also those that come
 later, and says which. The computer's plain name often stands only for `127.0.1.1`, such as on Debian. No other
-device can reach that, so it counts as not there. Then, for each device:
+device can reach that, so it counts as not there.
 
-1. Run `t3rig pair` on this computer, in the project's folder. It shows the address and a code.
-2. Open the address on the device and enter the code. It opens the page you asked for, and you can bookmark it.
-
-- **A code** works once and for 10 minutes. After 5 wrong tries, by all devices together, it ends. A new
-  `t3rig pair` replaces it.
+- **A code** ends after 5 wrong tries, by all devices together. A new `t3rig pair` replaces it.
 - **Without pairing** the network address shows only the field for the code, whatever page is asked for.
-- **"Settings" lists the paired devices,** with when each was paired and last used, and a button that removes it.
-  That works at once: pages it has open ask for a code again.
-- **A pairing lasts** until you remove it or haven't used it for 90 days, also across restarts and updates. Each
-  project's t3rig has its own.
+- **"Settings" lists the paired devices,** with when each was paired and last used. Pages that a removed one has open ask for a code again.
+- **A pairing** outlasts restarts and updates. Each project's t3rig has its own.
 - **If the address isn't there yet,** such as before the network is up, or its port is taken, t3rig says so once
   and keeps trying. Cards go on meanwhile, and so do the pages on this computer.
 - **On a phone,** move a card with its "Move to" list instead of dragging it.
@@ -951,15 +848,11 @@ as a comment, as you wrote it, and moves the card to Ready:
 (finished-cards)=
 ### Finished cards
 
-When a card is done, closed or taken off the board, t3rig keeps a copy of it on this computer. The page "Done"
-lists them all, the newest first and 50 at a time.
+When a card is done, closed or taken off the board, t3rig keeps a copy of it on this computer. [Where to find it](guide/finished.md) is in the guide.
 
-- **Search** finds cards with all your words in their title, description or what their steps said, and shows
-  where. Comments aren't searched. You can also filter by workflow and by how the card ended. The address
+- **The page "Done"** shows 50 at a time. Its search finds cards that have all your words, and shows where. Comments aren't searched. The address
   holds the search, so Back, reloading and a link you share show the same list.
-- **The card's page** at `/cards/<id>` starts with how and when it ended, its merge request and what the last
-  step said. Then come the description, all steps and the comments, with long texts folded. There's nothing to
-  answer or move.
+- **The card's page** is at `/cards/<id>`, with long texts folded. There's nothing to answer or move.
 - **It's a copy** from when the card ended, and the page says when that was. What's changed or written later is
   only in the tracker. Pictures stay links. A card that's opened again has its usual page, and is copied again
   when it ends again.

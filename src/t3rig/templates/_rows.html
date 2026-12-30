@@ -2,12 +2,13 @@
 {% macro marked(pieces) %}{% for text, hit in pieces %}{% if hit %}<mark>{{ text }}</mark>{% else %}{{ text }}{% endif %}{% endfor %}{% endmacro %}
 
 {# The next part takes the place of this link. Without the script it's a page with more rows. When the
-list loads again, only a link with an id keeps the keyboard's focus: here and in each row. #}
+list loads again, only a link with an id keeps the keyboard's focus: here and in each row.
+`settle:0ms`: a new link works at once. Otherwise a quick press would open the page without the script. #}
 {% macro more(found, path, asked) %}
 {% if found.end < found.count %}
 {% set next = [found.count - found.end, found.part]|min %}
 <p class="more-rows"><a class="button" id="more" href="{{ address(path, shown=found.end + found.part, **asked) }}"
-  hx-get="{{ address(path ~ "/list", shown=1, after=found.next, **asked) }}" hx-target="closest .more-rows" hx-swap="outerHTML" hx-sync="[data-find]:drop">Show {{ next }} more</a>
+  hx-get="{{ address(path ~ "/list", shown=1, after=found.next, **asked) }}" hx-target="closest .more-rows" hx-swap="outerHTML settle:0ms" hx-sync="[data-find]:drop">Show {{ next }} more</a>
   <span class="fact">{{ found.count }} in all</span></p>
 {% endif %}
 {% endmacro %}

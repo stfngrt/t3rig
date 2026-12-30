@@ -474,7 +474,9 @@ def test_finished_cards_work_with_the_keyboard_alone(finished, page):
     tab_to(page.get_by_role("link", name="Clear the search"))
     keys.press("Enter")
     expect(count).to_have_text("120 finished cards")
+    page.wait_for_load_state()  # The text is there before the script that "/" needs.
     keys.press("/")
+    expect(search).to_be_focused()
     keys.type("number")  # In every title.
     tab_to(workflow)
     keys.type("small")

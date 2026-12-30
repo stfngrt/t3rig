@@ -877,6 +877,41 @@ def test_a_role_and_a_workflow_with_it_are_made_ordered_and_undone(  # noqa: PLR
     assert tasks.read_bytes() == before
 
 
+def test_a_press_before_the_scripts_are_there_isnt_lost(go, run, page, tmp_path):  # noqa: F811
+    """As on a slow connection: the page's own scripts come late. `early` is pressed as soon as the
+    page is there, which is before any script with `defer` runs."""
+    address, tasks = run(), tmp_path / "one" / "app" / "tasks.yaml"
+
+    def opened(path, early):
+        held = []
+        page.add_init_script(f"""document.addEventListener("readystatechange", () => {{
+          if (document.readyState === "interactive" && location.pathname === "{path}") {{ {early} }}
+        }});""")
+        own = re.compile(r"/static/(app|settings)\.js")
+        page.route(own, held.append)
+        with page.expect_request(own):
+            response = page.goto(f"{address}{path}", wait_until="commit")
+        response.finished()
+        page.unroute(own)
+        for route in held:
+            route.continue_()
+
+    opened(
+        "/settings/workflow/new",
+        """document.querySelector("[name=name]").value = "shiny";
+        document.querySelector("[data-role]").value = "implement";
+        document.querySelector("[data-add]").click();
+        document.querySelector(".save button").click();""",
+    )
+    expect(page.get_by_role("heading", name="shiny")).to_be_visible()
+    expect(page.locator(".steps li")).to_contain_text(["implement"])  # Drawn without a press.
+    assert load_project(tasks).workflows["shiny"].steps == ("implement",)
+
+    go("sign-in", "one", "48")
+    with page.expect_request("**/api/sign-in/renew"):  # This one is in app.js.
+        opened("/settings", """document.querySelector("[data-renew]").click();""")
+
+
 def test_a_step_is_dragged_and_a_hidden_number_of_reviews_blocks_nothing(go, run, page):  # noqa: F811
     address = run()
     page.goto(f"{address}/settings/workflow/new")

@@ -19,7 +19,8 @@
   <title>{% block title %}{{ project }}{% endblock %} · t3rig</title>
   <script src="/static/htmx.min.js"></script>
   <script src="/static/sse.js"></script>
-  <script src="/static/app.js" defer></script>
+  {# Without defer: a button is there only once what it does is, or a quick press would be lost. #}
+  <script src="/static/app.js"></script>
   <link rel="stylesheet" href="/static/page.css">
   {% block head %}{% endblock %}
 </head>

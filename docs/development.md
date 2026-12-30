@@ -100,6 +100,8 @@ In a script, use a function instead of the alias: `tryout() { uv run python test
   halfway does, use `tryout halt <name>`, with `--hard` for a crash, and then `run` again.
 - **The lead asks:** `tryout t3rig one ask --card 1 < round.md` and `withdraw` run in the lead's thread. `show one`
   has what that thread was sent. `start one --no-lead` makes a project without a lead.
+- **A check [isn't needed again](tasks.md#skipped-checks)** after a no: end the reply of `review` with that line, as in
+  `end one 1 $'Fine.\nT3RIG SKIP try-it [tests] Only a test changed.'`.
 - **The agents' other replies:** `end --line "T3RIG CHANGES"` for findings, `--line "T3RIG BLOCKED"`, and
   `--line ""` for [questions](tasks.md#questions), such as `end one 1 "$(cat round.md)" --line ""`. A `ready-check` can end with
   `--line "T3RIG WAIT #2"`. `--status failed` is a run that broke. This is one that Claude's usage

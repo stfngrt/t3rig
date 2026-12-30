@@ -1,6 +1,7 @@
 """The git side of a card's worktree: its branch, its worktree if there is one, and what a new one
 starts from. T3 itself makes the worktree, or binds an existing one."""
 
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -93,6 +94,38 @@ def uncommitted(folder: Path) -> bool:
     if status is None:
         raise TaskError(f"can't read git status in {folder}")
     return bool(status)
+
+
+def committed(folder: Path) -> str | None:
+    """The commit that has everything in the folder. None if something isn't committed."""
+    return None if uncommitted(folder) else _git(folder, "rev-parse", "HEAD")
+
+
+def changed_only(folder: Path, sha: str, paths: list[str]) -> bool:
+    """Whether each file that differs between the commit `sha` and the worktree `folder` is one of
+    these paths, or in one. They're relative to the worktree. False too if there's any doubt: work
+    that isn't committed, a commit that's gone, a git error, or a path that's in neither of the two
+    or isn't a plain one. Without paths, no file may differ."""
+    named = [path.removesuffix("/").split("/") for path in paths]
+    if any(part in {"", ".", ".."} for parts in named for part in parts):
+        return False
+    try:
+        if uncommitted(folder):
+            return False
+        # With both names of a moved file, and whatever git's settings hide.
+        options = ["--no-renames", "--no-relative", "--ignore-submodules=none", "--name-only", "-z"]
+        command = ["git", "-C", str(folder), "diff", *options, sha, "--"]
+        found = subprocess.run(command, capture_output=True, check=False)  # Names can be any bytes.
+        for path in map("/".join, named):
+            there = os.path.lexists(folder / path)
+            if not there and _git(folder, "cat-file", "-e", f"{sha}:{path}") is None:
+                return False
+    except (TaskError, OSError, ValueError):
+        return False
+    files = [os.fsdecode(name).split("/") for name in found.stdout.split(b"\0") if name]
+    return found.returncode == 0 and all(
+        any(file[: len(parts)] == parts for parts in named) for file in files
+    )
 
 
 def ahead(folder: Path) -> int:

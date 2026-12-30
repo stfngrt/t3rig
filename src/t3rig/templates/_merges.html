@@ -14,6 +14,7 @@
     <h2><a href="{{ row.url }}">{{ row.title }} <small>on {{ found.host }} ↗</small></a></h2>
     <p><b>{{ row.label }}.</b> {{ row.next }}</p>
     {% if row.unreviewed %}<p><b>{{ row.unreviewed }}</b></p>{% endif %}
+    {% for name, why in row.skipped.items() %}<p><b>{{ name }} was skipped.</b> {{ why|in_line }}</p>{% endfor %}
     <p class="fact">{{ about(row) }} · opened {{ row.opened|ago }}</p>
   </li>
   {% else %}

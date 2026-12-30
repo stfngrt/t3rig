@@ -81,6 +81,7 @@ AfterCard = Annotated[str, Query(pattern=r"^(\S+ \S+)?$")]
 AfterRequest = Annotated[str, Query(pattern=r"^(\S* \S* \S+)?$")]
 Shown = Annotated[int, Query(ge=1)]  # How many rows a list's part has.
 MARKS = {"done": "✓", "changes": "↩", "blocked": "!", "waiting": "…", "withdrawn": "×"}
+MARKS |= {"skipped": "»"}  # A check that wasn't needed again.
 
 
 def lasted(timestamp: str) -> str:

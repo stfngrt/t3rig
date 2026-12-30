@@ -211,7 +211,9 @@ def snapshot(scheduler: Scheduler) -> dict[str, Any]:
         choice = (run or {}).get("choice") or (records[-1]["workflow"] if records else None)
         going_live = bool(run) and "live" in run
         decides = to_approve or card.state == APPROVE and not card.conflict and not going_live
-        note = unreviewed(project, every.get(card.id, []), choice) if decides and choice else ""
+        note, skipped = "", {}
+        if decides and choice:
+            note, skipped = unreviewed(project, every.get(card.id, []), choice)
         shown = {
             "id": card.id,
             "ref": card.ref,
@@ -239,7 +241,8 @@ def snapshot(scheduler: Scheduler) -> dict[str, Any]:
             if records
             and card.state == "blocked"
             and not talking
-            and records[-1]["result"] != "done"  # The card's last comment says why, then.
+            and records[-1]["result"]
+            not in {"done", "skipped"}  # The card's last comment says why, then.
             else "",
             "unknown": run is None and card.state in {"running", "review"},
             "merge_request": (run or {}).get("mr", {}).get("url")
@@ -249,6 +252,7 @@ def snapshot(scheduler: Scheduler) -> dict[str, Any]:
             "going_live": going_live and card.state == APPROVE,
             # Whether the work the person decides about was reviewed, as in the card's comment.
             "unreviewed": note,
+            "skipped": skipped,  # The checks that were skipped, with why.
             # Whether its builder is at work, or next.
             "building": run is not None and run["step"] == scheduler.place_from(run),
             "waits": False,  # What it needs isn't from the person just now. See `merges.view`.

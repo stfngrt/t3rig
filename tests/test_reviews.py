@@ -87,22 +87,26 @@ def through(r, finds=True, restart=False):  # noqa: F811
     return [x[0] for x in tasks_run(r)[before:] if x[0] in {"review", "try-it"}]
 
 
-def shown(r):  # noqa: F811
-    """What each place says about the review: "" or the note."""
+def places(r):  # noqa: F811
+    """What's in each place that can say something about the review."""
     r.cards = dict(r.board.rows)  # As a poll finds them, also after a restart.
     server = BoardServer(r, 30)
     listed = [replace(m, title="It", branch="issue-1") for m in r.board.requests.values()]
     listed = [replace(m, opened="2026-12-29T09:00:00+00:00", mergeable=True) for m in listed]
     server.listing = Listing(listed, "2026-12-29T09:00:00+00:00")
-    places = {
+    return {
         "comment": r.board.notes["1"][-1].replace("**", ""),
         "lead": to_lead(r)[-1],
         "card": server.fragment("card", "1"),
         "needs": server.fragment("needs"),
         "merges": server.fragment("merges"),
     }
+
+
+def shown(r):  # noqa: F811
+    """What each place says about the review: "" or the note."""
     found = {}
-    for place, text in places.items():
+    for place, text in places(r).items():
         match = re.search(rf"{re.escape(NOBODY)}|{AGAIN}[^.<]*", text)
         found[place] = match[0] if match else ""
     return found

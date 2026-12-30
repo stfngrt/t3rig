@@ -108,7 +108,9 @@ def view(
             or (column == APPROVE and state in {"comments", "refused"})
         )
         row |= {"passed": passed(request)}
-        row |= {"unreviewed": card["unreviewed"] if card and column == APPROVE else ""}
+        decides = card if column == APPROVE else None
+        row |= {"unreviewed": decides["unreviewed"] if decides else ""}
+        row |= {"skipped": decides["skipped"] if decides else {}}
         opened.append(row | {"state": state, "label": LABELS[state], "next": then, "yours": yours})
     opened.sort(key=lambda row: (not row["yours"], datetime.fromisoformat(row["opened"])))
     merged.sort(key=lambda row: (not row["merged"], row["merged"]), reverse=True)

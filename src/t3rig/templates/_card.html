@@ -21,6 +21,7 @@
 {% elif card.waiting_for %}<p>Waiting for {{ card.waiting_for|join(", ") }}</p>
 {% elif card.starts %}<p>{{ card.starts }}</p>{% endif %}
 {% if card.unreviewed %}<p><b>{{ card.unreviewed }}</b></p>{% endif %}
+{% for name, why in card.skipped.items() %}<p><b>{{ name }} was skipped.</b> {{ why|in_line }}</p>{% endfor %}
 {% if card.need and card.stop and card.stop.since %}<p class="fact">{{ card.stop.since|waited }}</p>{% endif %}
 {% if card.reason %}<div class="said">{{ card.reason|markdown(3) }}</div>{% endif %}
 {% if card.asks %}<section>{% for each in card.asks %}{{ current(each, "mine") }}{% endfor %}</section>{% endif %}

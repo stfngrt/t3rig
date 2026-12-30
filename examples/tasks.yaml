@@ -1,3 +1,4 @@
+# For looking up what can be set. For your first project, copy start.yaml instead.
 # Copy to the root of your checkout as tasks.yaml and set tracker.repo.
 tracker:
   kind: gitlab

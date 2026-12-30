@@ -147,6 +147,24 @@ If something is missing, add it there rather than writing other stand-ins. An un
 which one it is. `tests/test_tryout.py` takes a card through it, so a change to t3rig that needs more from the
 stand-ins fails that test.
 
+## The pictures in the docs
+
+The pictures of the pages in `docs/_static/pictures` come from a try-out with made-up cards. One command makes
+all of them again, in light and dark, in about two minutes:
+
+```sh
+uv run python tests/pictures.py
+```
+
+- **Run it when a change to a page shows on one of them,** then look at each picture before you commit it: nothing cut off, nothing private, no
+  error on it. It isn't part of the tests or of GitHub's checks.
+- **They show `examples/start.yaml`,** the file that [the guide](guide/start.md) has people copy.
+- **Together they may take 3 MB,** since they're in git. The command fails above that.
+- **To use one,** write its name and a text for people who can't see it: a `picture` block, which `docs/conf.py` turns into the light and
+  the dark one.
+
+The drawings are in `docs/drawings`, as HTML and SVG that take the site's colours.
+
 ## Building these docs
 
 The docs dependencies are in the `docs` dependency group, which `uv run` installs by default.

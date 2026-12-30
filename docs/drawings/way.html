@@ -1,0 +1,31 @@
+<ol class="flow" aria-label="The way of a card, from an idea to running code">
+  <li class="flow-operator">
+    <div class="flow-head"><strong>Say what you want</strong> <span class="flow-who">You</span></div>
+    <p>On a card. If the idea is still rough, an agent makes a spec from it with you.</p>
+  </li>
+  <li class="flow-operator">
+    <div class="flow-head"><strong>Move the card to Ready</strong> <span class="flow-who">You</span> <span class="flow-column">Ready</span></div>
+    <p>That's your yes to the work. The cards in Ready start in their order.</p>
+  </li>
+  <li class="flow-agent">
+    <div class="flow-head"><strong>Check the card</strong> <span class="flow-who">Agent</span> <span class="flow-column">In progress</span></div>
+    <p class="flow-back">Something is unclear: it asks, and the card waits in Needs answer.</p>
+  </li>
+  <li class="flow-agent">
+    <div class="flow-head"><strong>Build and test it</strong> <span class="flow-who">Agent</span> <span class="flow-column">In progress</span></div>
+    <p>The result is a merge request that says what's different and what shows that it works.</p>
+  </li>
+  <li class="flow-agent">
+    <div class="flow-head"><strong>Look for mistakes</strong> <span class="flow-who">Another agent</span> <span class="flow-column">In review</span></div>
+    <p class="flow-back">It finds one: the builder fixes it.</p>
+  </li>
+  <li class="flow-operator">
+    <div class="flow-head"><strong>Decide</strong> <span class="flow-who">You</span> <span class="flow-column">Approve</span></div>
+    <p>Merging is your yes to the result.</p>
+    <p class="flow-back">Not right: say what should change, and it goes back to the builder.</p>
+  </li>
+  <li class="flow-t3rig">
+    <div class="flow-head"><strong>Bring it into use</strong> <span class="flow-who">t3rig</span> <span class="flow-column">Done</span></div>
+    <p>t3rig runs your project's command for that, if it has one, and closes the card.</p>
+  </li>
+</ol>

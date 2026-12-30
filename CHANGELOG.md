@@ -180,3 +180,5 @@ the version is 0.x, a minor version can change behaviour.
   `down`, `watch` and `serve`. `t3rig tasks tasks.yaml` is now `t3rig run`.
 - **t3rig's own code, merge requests, checks and docs site are on GitHub again.** Its board stays on
   GitLab.
+- **A user guide with pictures:** the docs start with the questions of someone who uses t3rig, and then explain the ideas
+  behind it. `examples/start.yaml` is the file to copy for a first project.

@@ -28,7 +28,13 @@
   border-color: var(--color-brand-primary);
 }
 
-/* The overview on the workflow page: docs/workflow-overview.html */
+/* Pictures of t3rig's pages: docs/conf.py */
+.picture img {
+  border: 1px solid var(--color-background-border);
+  border-radius: 0.4rem;
+}
+
+/* The drawings in docs/drawings. One colour for each of those who take part. */
 body {
   --flow-operator: #1d4ed8;
   --flow-lead: #0f766e;
@@ -73,3 +79,16 @@ body[data-theme="dark"] {
 }
 .flow > li p { color: var(--color-foreground-secondary); margin: 0.2rem 0 0; }
 .flow > li p.flow-back { border-left: 2px solid var(--flow-who); color: var(--color-foreground-primary); font-size: var(--font-size--small); margin-top: 0.4rem; padding-left: 0.6rem; }
+.drawing { display: block; height: auto; margin: 1.5rem auto; max-width: 30rem; width: 100%; }
+.drawing rect { fill: var(--color-background-secondary); stroke: var(--flow-who, var(--color-foreground-secondary)); stroke-width: 1.6; }
+.drawing text { fill: var(--color-foreground-primary); font-size: 15px; font-weight: 600; text-anchor: middle; }
+.drawing text.small { fill: var(--color-foreground-secondary); font-size: 13px; font-weight: 400; }
+.drawing .labels text { fill: var(--color-foreground-secondary); font-size: 13px; font-weight: 400; text-anchor: start; }
+.drawing .lines path { fill: none; stroke: var(--color-foreground-secondary); stroke-width: 1.4; }
+.drawing .lines path.yes { stroke: var(--flow-operator); stroke-width: 2.4; }
+.drawing marker path { fill: var(--color-foreground-secondary); }
+.drawing marker.yes path { fill: var(--flow-operator); }
+.who-operator { --flow-who: var(--flow-operator); }
+.who-lead { --flow-who: var(--flow-lead); }
+.who-agent { --flow-who: var(--flow-agent); }
+.who-t3rig { --flow-who: var(--flow-t3rig); }

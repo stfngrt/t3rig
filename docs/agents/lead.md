@@ -129,6 +129,10 @@ setting `reviews` to 0, say that nobody then reviews these cards before the merg
 
 Never set a `mode` higher than the operator named: it decides what agents may do without asking. Removing one that isn't in git yet can't be undone, so ask first. A refusal says why. Pass that on instead of working around it.
 
+An answer 409 with `asks` lists what would change with it, such as the workflows that lose a removed role. Nothing is
+saved then. Show the operator the whole list. Only after their yes to it, send the same again with the `agreed` from that
+answer. If it asks once more, something has changed: show them the new list.
+
 If they want it in git, make a simple change with the same values. Never commit or undo the changes in the main checkout
 yourself.
 

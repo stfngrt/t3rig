@@ -300,6 +300,9 @@ mark { padding: 0 1px; background: var(--amber); color: var(--bg); border-radius
 .settings form > h2:has(.button) { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .settings h2 .button { padding: 4px 12px; font-size: .875rem; font-weight: 400; }
 .settings .links { margin: 0; }
+.settings.wide { max-width: 1280px; }
+.over { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 0 24px; }
+.over label { justify-content: start; }
 .settings [data-fresh="problems"]:not(:has(p)) { display: none; }
 .back { font-size: .9375rem; }
 .settings .top { margin: 0; }
@@ -336,17 +339,7 @@ mark { padding: 0 1px; background: var(--amber); color: var(--bg); border-radius
 .rare { margin: 8px 0 4px 13px; font-size: .9375rem; }
 .rare .setting { padding-left: 0; }
 .settings pre { max-height: 18rem; margin: 4px 0; padding: 8px 10px; overflow: auto; background: var(--raised); border-radius: 4px; color: var(--text); font: .8125rem/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
-.steps li { display: flex; align-items: center; gap: 10px; padding: 5px 0; border-top: 1px solid var(--line); background: var(--surface); }
-.steps .handle { padding: 6px 8px; color: var(--muted); font-family: var(--mono); cursor: grab; touch-action: none; user-select: none; }
-.steps .dragged { position: relative; outline: 2px solid var(--amber); cursor: grabbing; }
-.steps .place { min-width: 1.2em; color: var(--muted); text-align: right; }
-.steps .what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.steps small { color: var(--muted); }
-.steps small.error { color: var(--alarm); }
-.steps .acts { display: flex; gap: 4px; }
-.steps button { min-width: 34px; min-height: 34px; padding: 2px 8px; }
 .add { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
-.add select { flex: 0 1 15rem; min-width: 0; }
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 [data-source] { display: grid; gap: 12px; }
 .tag h2 { margin: 0; overflow-wrap: anywhere; }
@@ -398,7 +391,4 @@ mark { padding: 0 1px; background: var(--amber); color: var(--bg); border-radius
   .settings :is(.links, .back, .entry h3) a { padding: 8px 0; }
   .two { grid-template-columns: minmax(0, 1fr); }
   .two .setting input { width: 15rem; }
-  .steps li { gap: 6px; }
-  .steps .handle { padding: 10px 8px; }
-  .steps button { min-width: 40px; }
 }

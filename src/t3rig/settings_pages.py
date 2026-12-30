@@ -73,6 +73,7 @@ FLAGS = {  # What each one says when it's yes and no, and in the line of "More".
 Named = Annotated[str, Body()]
 Changes = Annotated[dict[str, Any], Body()]
 Seen = Annotated[dict[str, Any] | None, Body()]  # The values in tasks.yaml that a page showed.
+Agreed = Annotated[str, Body()]  # A person's yes: the `agreed` of an answer 409.
 
 
 def tags(server: "BoardServer") -> dict[str, Any]:
@@ -204,6 +205,14 @@ def workflow_page(server: "BoardServer", raises: bool, name: str, copy: str = ""
         reviews=flow.reviews if flow else settings.USUAL_REVIEWS,
         then=flow.then if flow else None,
         returns={x: task.returns_to for x, task in found["tasks"].items()},
+        diagram={
+            "flow": name,
+            "flows": {x: other.steps for x, other in flows.items()},
+            "roles": [
+                {"name": x, "talks": task.talks, "waits": task.waits}
+                for x, task in found["tasks"].items()
+            ],
+        },
     )
 
 
@@ -259,6 +268,9 @@ def pages(server: "BoardServer") -> APIRouter:
         try:
             with server.changing("saving the settings"):
                 action(server.scheduler, *what, **more)
+        except settings.AskError as error:
+            about = {"asks": error.asks, "agreed": error.agreed, "field": error.setting}
+            return JSONResponse({"detail": str(error)} | about, 409)
         except TaskError as error:
             about = {"field": error.setting} if isinstance(error, SettingError) else {}
             if isinstance(error, settings.ChangedError):
@@ -285,12 +297,18 @@ def pages(server: "BoardServer") -> APIRouter:
         return server.tag_problems.get(tag, "")
 
     @router.post("/api/settings")
-    def change_settings(request: Request, changes: Changes, seen: Seen = None) -> Any:
-        return saved(settings.change, changes, seen, raises(request))
+    def change_settings(
+        request: Request,
+        changes: Changes,
+        seen: Seen = None,
+        agreed: Agreed = "",
+        diagram: Annotated[bool, Body()] = False,
+    ) -> Any:
+        return saved(settings.change, changes, seen, raises(request), agreed, diagram)
 
     @router.post("/api/settings/back")
-    def go_back(request: Request, setting: Named, seen: Seen = None) -> Any:
-        return saved(settings.go_back, setting, seen, raises(request))
+    def go_back(request: Request, setting: Named, seen: Seen = None, agreed: Agreed = "") -> Any:
+        return saved(settings.go_back, setting, seen, raises(request), agreed)
 
     @router.post("/api/settings/create")
     def create(
@@ -301,19 +319,20 @@ def pages(server: "BoardServer") -> APIRouter:
         like: Annotated[str | None, Body()] = None,
     ) -> Any:
         entry = kind_of(kind), name.strip()
-        answer = saved(settings.create, *entry, fields, copy=like, raises=raises(request))
+        more = {"copy": like, "raises": raises(request)}
+        answer = saved(settings.create, *entry, fields, **more)
         if isinstance(answer, dict):
             answer |= {"address": f"/settings/{kind}?{urlencode({'name': name.strip()})}"}
         return with_tag(answer, entry)
 
     @router.post("/api/settings/remove")
-    def remove(kind: Named, name: Named, version: Named = "") -> Any:
-        return saved(settings.remove, kind_of(kind), name, version)
+    def remove(kind: Named, name: Named, version: Named = "", agreed: Agreed = "") -> Any:
+        return saved(settings.remove, kind_of(kind), name, version, agreed)
 
     @router.post("/api/settings/restore")
-    def bring_back(request: Request, kind: Named, name: Named) -> Any:
+    def bring_back(request: Request, kind: Named, name: Named, agreed: Agreed = "") -> Any:
         entry = kind_of(kind), name
-        return with_tag(saved(settings.bring_back, *entry, raises(request)), entry)
+        return with_tag(saved(settings.bring_back, *entry, raises(request), agreed), entry)
 
     @router.post("/api/settings/tags/create")
     def create_tag(tag: Annotated[str, Body(embed=True)]) -> Any:

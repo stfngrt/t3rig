@@ -90,11 +90,13 @@ the version is 0.x, a minor version can change behaviour.
   git's value with a button. Other settings can only be changed in the file, except
   those in the next entry. Until now, the changes
   were in a file of their own: the first start of `t3rig run` moves them into `tasks.yaml`.
+- **A workflow is edited as a diagram:** drag its steps, drag roles in, and drag the dashed arrow of a check to the step it sends
+  cards back to. It works with the keyboard and on a phone too.
+- **Roles and workflows can be removed while they're still used:** the page lists what changes with it, and does it all after one yes.
 - **Manage roles, workflows and tags on the Settings pages:** create, copy, change and remove them, with each role's
   instructions and what it may do, and put a workflow's steps in order by dragging or with the keyboard. It's all
   written into `tasks.yaml`, and "Not in git yet" lists what differs from the last commit, with a way back. A new role or workflow gets its label in the
-  tracker, and the page "Tags" changes the labels' colours and descriptions. What something still needs can't be
-  removed. A role can only be allowed more on the computer t3rig runs on, up to the level of the T3 sign-in. The docs now say role for
+  tracker, and the page "Tags" changes the labels' colours and descriptions. A role can only be allowed more on the computer t3rig runs on, up to the level of the T3 sign-in. The docs now say role for
   what `tasks.yaml` has under `tasks`.
 - **A card at work keeps the steps it started with** when its workflow changes, on the page or in `tasks.yaml`. Until now it
   stopped. `t3rig check` warns about a check whose `returns_to` isn't an earlier step.

@@ -303,12 +303,12 @@ def test_a_card_goes_through_a_workflow_made_on_the_page(go, tmp_path):
     assert "shiny" in ask(page, "api/settings/remove", **remove)[1]
     flow = {"kind": "workflow", "name": "shiny"}
     code, said = ask(page, "api/settings/remove", **flow)
-    assert code == 400 and "#1" in said, said
+    assert code == 409 and "#1" in said, said
     # Without the role in it, the workflow is no reason any more, but the card still is.
     steps = {"workflows.shiny.steps": ["implement"]}
     assert ask(page, "api/settings", changes=steps)[0] == 200
     code, said = ask(page, "api/settings/remove", **remove)
-    assert code == 400 and "#1" in said and "shiny" not in said, said
+    assert code == 409 and "#1" in said and "shiny" not in said, said
 
     go("push", "one", "1", "--file", "hello.txt", "--text", "hello")
     go("end", "one", "1", "Built it.")

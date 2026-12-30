@@ -235,7 +235,7 @@ empty if only the git history changed. When to give the line is up to the check'
   path, with work that isn't committed, if the commit is unknown or gone, or if git fails. A commit is known only if
   nothing was uncommitted when the check ended.
 - **The first time, no check can be skipped.** A line in any other step's reply or in a comment does nothing, and each
-  counts only until your next no.
+  counts only until the check it's about looks itself, or until your next no.
 - **A skip counts as a look.** With `reviews: 1`, the check doesn't look at a later fix for a conflict or a failed
   pipeline either, and t3rig then says "Not checked again" about it.
 

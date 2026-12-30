@@ -20,7 +20,8 @@ from t3rig.cli import main
 from t3rig.page import BoardServer, create_app
 from t3rig.pause import pause, resume
 from t3rig.project import load_project
-from t3rig.scheduler import ANSWERED, OBJECTED, OBJECTION, Scheduler, lead_file, state_file
+from t3rig.prompts import ANSWERED, OBJECTED, OBJECTION
+from t3rig.scheduler import Scheduler, lead_file, state_file
 
 FIVE = """I looked at the spec.
 

@@ -12,7 +12,8 @@ from typing import Any
 from t3rig.boards import MergeRequest, card_ref
 from t3rig.finished import HOW, rows
 from t3rig.merges import fate
-from t3rig.scheduler import Scheduler, unmarked
+from t3rig.prompts import unmarked
+from t3rig.scheduler import Scheduler
 from t3rig.state import database
 
 PART = 50  # How many rows are loaded at a time,
@@ -255,15 +256,16 @@ def requests(
 
 
 def filling(scheduler: Scheduler, board: Mapping[str, str]) -> dict[str, Any]:
-    """What the lists are still missing: how many finished cards from before are to be filled in
-    (`old`), how many copies couldn't be completed yet, with the newest reason, and whether the
-    merge requests from before are still being read. `mark` tells whether the lists changed. `board`
-    is as in `cards`: in the middle of a poll, a card can have its copy and still be open there."""
+    """What the lists are still missing: how many copies couldn't be completed yet, with the newest
+    reason, and whether the merge requests from before are still being read. `mark` tells whether
+    the lists changed. `board` is as in `cards`: in the middle of a poll, a card can have its copy
+    and still be open there."""
     with database(scheduler.path) as db:
-        waiting = rows(
-            db,
-            "SELECT filled, problem FROM finished_cards WHERE again IS NOT NULL ORDER BY changed",
+        waiting = db.execute(
+            """SELECT problem FROM finished_cards WHERE again IS NOT NULL AND problem != ''
+            ORDER BY changed"""
         )
+        problems = [problem for (problem,) in waiting]
         (newest,) = db.execute(
             f"""SELECT max(changed) FROM (SELECT max(changed) AS changed FROM finished_cards UNION
             SELECT max(changed) FROM merge_requests WHERE {ENDED})"""
@@ -280,9 +282,7 @@ def filling(scheduler: Scheduler, board: Mapping[str, str]) -> dict[str, Any]:
         f"{i}:{run['state']}" for i, run in dict(scheduler.runs).items() if "live" in run
     )
     left_out = ",".join(copy["card"] for copy in copies if not over(copy, board))
-    problems = [row["problem"] for row in waiting if row["problem"]]
     return {
-        "old": sum(1 for row in waiting if row["filled"] and not row["problem"]),
         "failed": len(problems),
         "problem": problems[-1] if problems else "",
         "requests": not about["done"],

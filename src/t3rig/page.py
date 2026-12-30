@@ -40,7 +40,8 @@ from t3rig.markdown import in_line, markdown
 from t3rig.mcp import LOGIN, read_sign_in, renew
 from t3rig.moves import moves
 from t3rig.pause import pause, read_pause, resume, when
-from t3rig.scheduler import LOOK_SECONDS, QUESTIONS, Scheduler, now, unmarked
+from t3rig.prompts import QUESTIONS, unmarked
+from t3rig.scheduler import LOOK_SECONDS, Scheduler, now
 from t3rig.services import CODE_HOSTS, uploads
 from t3rig.settings import shown as brief
 from t3rig.settings_pages import pages
@@ -141,7 +142,7 @@ class BoardServer:
         self.error = ""
         self.board = snapshot(scheduler)
         scheduler.show = self.show
-        self.merging = scheduler.configured.merge_requests
+        self.merging = scheduler.project.merge_requests
         self.listing: merges.Listing | None = None  # The merge requests, as last seen.
         self.listing_error = ""
         self.fill_error = ""
@@ -168,7 +169,7 @@ class BoardServer:
         self.templates.filters["on"] = on
         self.templates.filters["waited"] = waited
         self.templates.filters["markdown"] = partial(
-            markdown, uploads=uploads(scheduler.configured.tracker, scheduler.configured.code_host)
+            markdown, uploads=uploads(scheduler.project.tracker, scheduler.project.code_host)
         )
         self.templates.filters["in_line"] = in_line
         self.templates.filters["unmarked"] = unmarked
@@ -176,7 +177,7 @@ class BoardServer:
         self.templates.filters["brief"] = brief
         self.templates.globals["login"] = LOGIN
         self.templates.globals["address"] = address
-        code = scheduler.configured.code_host
+        code = scheduler.project.code_host
         self.templates.globals["host"] = CODE_HOSTS[code.kind].name if code else ""
         self.tag_problems: dict[str, str] = {}  # Why a tag couldn't be created, by its name.
         for name in self.templates.list_templates():
@@ -388,7 +389,7 @@ class BoardServer:
         scheduler = self.scheduler
         try:
             with self.lock:  # Not while a poll is moving cards.
-                desk = Scheduler(scheduler.configured, scheduler.board, self.t3, scheduler.path)
+                desk = Scheduler(scheduler.project, scheduler.board, self.t3, scheduler.path)
                 facts = paper.gather(desk, datetime.now().astimezone(), self.listing)
             paper.publish(scheduler.project, self.t3, scheduler.path, facts)
             self.written = now()

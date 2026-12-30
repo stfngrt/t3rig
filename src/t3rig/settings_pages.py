@@ -143,7 +143,7 @@ def view(server: "BoardServer", raises: bool) -> dict[str, Any]:
         "ask": lambda: ask,  # `page` calls a function that it's given, and the template needs one.
         "raises": raises,
         "uncommitted": sum(len(x) for x in changes.values()) if changes else 0,
-        "tracker": TRACKERS[server.scheduler.configured.tracker.kind].name,
+        "tracker": TRACKERS[server.scheduler.project.tracker.kind].name,
         "labels": LABELS,
         "tag_problems": server.tag_problems,
     }
@@ -256,7 +256,7 @@ def pages(server: "BoardServer") -> APIRouter:
 
     @router.get("/settings/tags/list", response_class=HTMLResponse)
     def tags_list() -> str:
-        name = TRACKERS[server.scheduler.configured.tracker.kind].name
+        name = TRACKERS[server.scheduler.project.tracker.kind].name
         found = tags(server)
         return server.templates.get_template("_tags.html").render(**found, tracker=name)
 

@@ -355,10 +355,6 @@ class McpClient:
             self._rpc("notifications/initialized", None, notify=True)
             self.opened = True
 
-    def list_tools(self) -> list[dict[str, Any]]:
-        self._open()
-        return self._rpc("tools/list", {})["tools"]
-
     def call(self, tool: str, **arguments: Any) -> Any:
         """Call a tool and return its result. A refusal raises T3Error."""
         self._open()

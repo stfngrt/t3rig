@@ -21,10 +21,11 @@ from t3rig.boards import card_ref
 from t3rig.merges import Listing
 from t3rig.merges import view as with_requests
 from t3rig.project import Project
-from t3rig.scheduler import Scheduler, launch, rules
+from t3rig.prompts import rules
+from t3rig.scheduler import Scheduler, launch
 from t3rig.services import CODE_HOSTS
 from t3rig.snapshot import many, rounds, snapshot, urgent, with_lead
-from t3rig.state import SAVE_PAPER, database
+from t3rig.state import database
 from t3rig.threads import (
     MAX_MESSAGE,
     T3,
@@ -148,7 +149,7 @@ def read_edition(state: Path, day: str) -> dict[str, Any] | None:
 def save_edition(state: Path, day: str, edition: dict[str, Any]) -> None:
     """Keep the day's paper, in place of an earlier one."""
     with database(state) as db:
-        db.execute(SAVE_PAPER, (day, json.dumps(edition)))
+        db.execute("INSERT OR REPLACE INTO papers VALUES (?, ?)", (day, json.dumps(edition)))
 
 
 def commits(project: Project, since: datetime) -> list[dict[str, str]]:

@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from memory_t3 import MemoryT3
 
 from t3rig.boards import Card
 from t3rig.page import BoardServer, create_app
@@ -13,7 +14,7 @@ from t3rig.paper import BRANCH, editions, gather, publish, read_edition, save_ed
 from t3rig.project import load_project
 from t3rig.scheduler import Scheduler
 from t3rig.t3 import T3Error
-from t3rig.threads import MAX_MESSAGE, MemoryT3, TaskError, length
+from t3rig.threads import MAX_MESSAGE, TaskError, length
 
 NOW = datetime.now().astimezone().replace(hour=12)
 TODAY = NOW.date().isoformat()

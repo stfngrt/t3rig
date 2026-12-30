@@ -13,7 +13,7 @@ from test_rounds import looking, tasks_run
 
 from t3rig.boards import MergeRequest
 from t3rig.pause import pause, resume
-from t3rig.scheduler import MAX_REASON, unneeded
+from t3rig.prompts import MAX_REASON, unneeded
 from t3rig.worktrees import changed_only
 
 LINE = "T3RIG SKIP try-it [tests, docs/tasks.md] Only a test: see `tests/test_a.py`."

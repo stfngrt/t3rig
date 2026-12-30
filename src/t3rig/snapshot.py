@@ -10,7 +10,8 @@ from t3rig import questions
 from t3rig.boards import Card, card_ref
 from t3rig.mcp import SignIn
 from t3rig.project import APPROVE
-from t3rig.scheduler import Scheduler, by_id, digest, fingerprint, planned, unreviewed
+from t3rig.prompts import digest, fingerprint
+from t3rig.scheduler import Run, Scheduler, by_id, planned, unreviewed
 from t3rig.threads import TaskError
 
 CONFLICT = "conflict"  # Stands in for the state of a card with several columns' labels.
@@ -64,7 +65,7 @@ def limits(scheduler: Scheduler) -> dict[str, str]:
     return notes
 
 
-def after_resume(scheduler: Scheduler, card: Card, run: dict | None, note: str) -> str:
+def after_resume(scheduler: Scheduler, card: Card, run: Run | None, note: str) -> str:
     """In place of a note from `starts` while t3rig is paused: what the card does after resume, if
     it would start or go on now."""
     if card.conflict:
@@ -232,7 +233,6 @@ def snapshot(scheduler: Scheduler) -> dict[str, Any]:
             "started": (run or {}).get("started"),
             "to_approve": to_approve,
             "stop": waits_at,
-            "questions": run.get("questions") if talking and card.state == "blocked" else None,
             # Which round its agent waits at. See `rounds`.
             "asked": [run["attempt"], run.get("asked")] if talking and waits_at else None,
             # It keeps the place that another card waits for.
@@ -272,8 +272,7 @@ def snapshot(scheduler: Scheduler) -> dict[str, Any]:
 
 def rounds(scheduler: Scheduler, board: dict[str, Any]) -> dict[str, Any]:
     """The board with the questions of each round as they are right now, which can be newer than the
-    board. A card needs the person only for those that are with them. A round that an older t3rig
-    posted has none, so its card stays as it is."""
+    board. A card needs the person only for those that are with them."""
 
     def shown(card: dict[str, Any]) -> dict[str, Any]:
         attempt, turn = card["asked"] or (None, None)
@@ -339,15 +338,11 @@ def many(count: int) -> str:
     return f"{count} question{'' if count == 1 else 's'}"
 
 
-def to_come(scheduler: Scheduler, run: dict) -> list[str]:
+def to_come(scheduler: Scheduler, run: Run) -> list[str]:
     """The steps of a run from the one it's at, without checks that won't look any more."""
     steps, at = run["steps"], run["step"]
     here = steps[at : at + 1] if "thread" in run else []  # It finishes, whatever changed since.
-    try:
-        flow = scheduler.flow(run)
-        left = scheduler.project.upcoming(flow, at + len(here), run.get("checked"))
-    except TaskError:  # Gone from `tasks.yaml`: the next poll stops the card.
-        return steps[at:]
+    left = scheduler.project.upcoming(scheduler.flow(run), at + len(here), run.get("checked"))
     return here + [steps[i] for i in left]
 
 

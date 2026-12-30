@@ -10,16 +10,15 @@ from test_merge_requests import build, git, merge, replace_scheduler, reply, rig
 from test_paper import TODAY, desk, finished, story, words, write  # noqa: F401
 from test_places import ready
 from test_scheduler import runner, speccing  # noqa: F401
-from test_talks import older, talking, thread, to, turn  # noqa: F401
+from test_talks import talking, thread, to, turn  # noqa: F401
 
 from t3rig.boards import BoardConfig, TrackerError
-from t3rig.moves import ACCEPT, MAX_ANSWER, written
+from t3rig.moves import MAX_ANSWER, written
 from t3rig.page import BoardServer, create_app, waited
 from t3rig.project import GoLive
-from t3rig.scheduler import HANDOVER, ORIGINAL, QUESTIONS, unmarked
+from t3rig.prompts import HANDOVER, ORIGINAL, QUESTIONS, unmarked
 from t3rig.services.gitlab import without_quick_actions
 from t3rig.snapshot import in_order
-from t3rig.t3 import T3Error
 from t3rig.threads import TaskError
 
 HEADERS = {"X-T3rig": "1"}
@@ -58,10 +57,16 @@ class Pages:
 
 
 @pytest.fixture
-def asked(talking):  # noqa: F811
-    """A round that was open when t3rig learned to ask one by one: it's still one text."""
-    turn(talking, "1. **Blue?** Yes: it matches.")
-    older(talking)
+def asked(speccing):  # noqa: F811
+    """An open question round, with the operator: there's no lead."""
+    speccing.tick()
+    turn(speccing, "1. **Blue?** Yes: it matches.")
+    return Pages(speccing)
+
+
+@pytest.fixture
+def stopped(talking):  # noqa: F811
+    turn(talking, "**Blue?**\nT3RIG BLOCKED")
     return Pages(talking)
 
 
@@ -161,78 +166,48 @@ def test_the_paper_links_closed_cards_to_the_tracker(desk):  # noqa: F811
 # Answering.
 
 
-def test_a_question_round_is_answered_from_the_page(asked):
-    for page in (asked.get(), asked.get("/needs")):
+def test_a_stopped_card_is_answered_from_the_page(stopped):
+    for page in (stopped.get(), stopped.get("/needs")):
         assert "<strong>Blue?</strong>" in page and "<textarea" in page
-        assert "Accept all recommended answers" in page and asked.card()["stop"]["key"] in page
-    response = asked.send("Green, please.\n\n- and dark")
+        assert stopped.card()["stop"]["key"] in page
+    response = stopped.send("Green, please.\n\n- and dark")
     assert response.status_code == 200 and "Ready" in response.text
-    assert asked.notes()[-1] == "Green, please.\n\n- and dark" and asked.state() == "ready"
-    asked.rig.tick()
-    tid, text = asked.rig.t3.sent[-1]
-    assert tid == thread(asked.rig) and "Green, please." in text
-    assert asked.state() == "running"
+    assert stopped.notes()[-1] == "Green, please.\n\n- and dark" and stopped.state() == "ready"
+    stopped.rig.tick()
+    tid, text = stopped.rig.t3.sent[-1]
+    assert tid == thread(stopped.rig) and "Green, please." in text
+    assert stopped.state() == "running"
 
 
-def test_accept_all_moves_the_card_without_a_comment(asked):
-    before = asked.notes().copy()
-    assert asked.send(accept=True).status_code == 200
-    assert asked.notes() == before and asked.state() == "ready"
-    asked.rig.tick()
-    assert "go with your recommended answers" in asked.rig.t3.sent[-1][1]
-
-
-def test_accept_all_after_a_comment_says_so(asked):
-    asked.notes().append("2: no.\n\n🤖 Claude, the lead")
-    asked.rig.board.fail = True
-    refused(asked.send(accept=True), 502, "isn't posted twice")
-    asked.rig.board.fail = False
-    assert asked.send(accept=True).status_code == 200
-    assert asked.notes()[-2:] == ["2: no.\n\n🤖 Claude, the lead", ACCEPT]
-    asked.rig.tick()
-    assert "2: no." in asked.rig.t3.sent[-1][1] and ACCEPT in asked.rig.t3.sent[-1][1]
-
-
-def test_an_outdated_question_is_refused(asked):
-    old = asked.card()["stop"]["key"]
-    to(asked.rig, "ready")  # The lead answered.
-    refused(asked.send("Green", key=old), 409, "moved to Ready", "Nothing was posted")
-    asked.rig.tick()
-    refused(asked.send("Green", key=old), 409, "In progress")
-    turn(asked.rig, "2. Dark?")
-    older(asked.rig)
-    asked.look()
+def test_an_outdated_question_is_refused(stopped):
+    old = stopped.card()["stop"]["key"]
+    to(stopped.rig, "ready")  # The lead answered.
+    refused(stopped.send("Green", key=old), 409, "moved to Ready", "Nothing was posted")
+    stopped.rig.tick()
+    refused(stopped.send("Green", key=old), 409, "In progress")
+    turn(stopped.rig, "2. Dark?")
+    stopped.look()
     for accept in (False, True):
         text = "" if accept else "Green"
-        refused(asked.send(text, accept, key=old), 409, "newer", "Nothing was posted")
-    assert asked.state() == "blocked" and "Green" not in asked.notes()
-    assert asked.send("Yes, dark").status_code == 200
+        refused(stopped.send(text, accept, key=old), 409, "newer", "Nothing was posted")
+    assert stopped.state() == "blocked" and "Green" not in stopped.notes()
 
 
-def test_an_answer_in_t3_counts_before_the_next_poll(asked):
-    asked.rig.t3.put("test", threadId=thread(asked.rig), status="running")
-    refused(asked.send("Green"), 409, "answered in T3")
-    asked.rig.t3.put("test", threadId=thread(asked.rig), status="completed")
-    asked.rig.t3.say(thread(asked.rig), "2. Dark?")
-    refused(asked.send(accept=True), 409, "answered in T3")
-    assert "Green" not in asked.notes() and asked.state() == "blocked"
+def test_a_failed_move_doesnt_post_twice(stopped):
+    stopped.rig.board.fail = True
+    refused(stopped.send("Green"), 502, "Your comment is on #1", "offline", "isn't posted twice")
+    assert stopped.notes().count("Green") == 1 and stopped.state() == "blocked"
+    stopped.rig.board.fail = False
+    assert stopped.send("Green").status_code == 200
+    assert stopped.notes().count("Green") == 1 and stopped.state() == "ready"
 
 
-def test_a_failed_move_doesnt_post_twice(asked):
-    asked.rig.board.fail = True
-    refused(asked.send("Green"), 502, "Your comment is on #1", "offline", "isn't posted twice")
-    assert asked.notes().count("Green") == 1 and asked.state() == "blocked"
-    asked.rig.board.fail = False
-    assert asked.send("Green").status_code == 200
-    assert asked.notes().count("Green") == 1 and asked.state() == "ready"
-
-
-def test_a_tracker_that_cant_be_reached_is_said_in_plain_words(asked, monkeypatch):
+def test_a_tracker_that_cant_be_reached_is_said_in_plain_words(stopped, monkeypatch):
     def broken(*args):
         raise TrackerError("`glab api` exited 1: offline")
 
     def said(**answer):
-        response = asked.send(**answer)
+        response = stopped.send(**answer)
         assert response.status_code == 502
         plain, _, error = response.json()["detail"].partition(" The error: ")
         assert plain.startswith("GitLab can't be reached, or it refused. ")
@@ -241,42 +216,35 @@ def test_a_tracker_that_cant_be_reached_is_said_in_plain_words(asked, monkeypatc
 
     for method in ("cards", "comments"):  # Both before anything is posted.
         with monkeypatch.context() as patch:
-            patch.setattr(asked.rig.board, method, broken)
+            patch.setattr(stopped.rig.board, method, broken)
             plain = said(text="Green")
             assert "nothing was posted now" in plain and "still in the box" in plain
-            assert "text" not in said(accept=True)  # The box is empty.
+            if method == "cards":
+                assert "text" not in said(accept=True)  # The box is empty.
     with monkeypatch.context() as patch:
-        patch.setattr(asked.rig.board, "comment", broken)
+        patch.setattr(stopped.rig.board, "comment", broken)
         plain = said(text="Green")
         assert "This may not have been posted" in plain and "still in the box" in plain
         assert "nothing was posted" not in plain.lower()
-    assert "Green" not in asked.notes() and asked.state() == "blocked"
+    assert "Green" not in stopped.notes() and stopped.state() == "blocked"
     with monkeypatch.context() as patch:
-        patch.setattr(asked.rig.board, "move", broken)
+        patch.setattr(stopped.rig.board, "move", broken)
         plain = said(text="Green")
         assert "Your comment is on #1" in plain and "still in the box" in plain
         assert "nothing was posted" not in plain.lower()
 
 
-def test_t3_that_cant_be_reached_is_named(asked, monkeypatch):
-    def broken(*args):
-        raise T3Error("`thread show` exited 1: offline")
-
-    monkeypatch.setattr(asked.rig, "still_asks", broken)
-    refused(asked.send("Green"), 502, "T3 can't be reached", "nothing was posted now", "in the box")
-
-
-def test_a_problem_of_t3rigs_own_isnt_blamed_on_a_service(asked, monkeypatch):
+def test_a_problem_of_t3rigs_own_isnt_blamed_on_a_service(stopped, monkeypatch):
     def broken(*args, **kwargs):
         raise TaskError("can't use the database /x/tasks.db: database is locked")
 
-    monkeypatch.setattr(asked.rig.history, "read", broken)
+    monkeypatch.setattr(stopped.rig.history, "read", broken)
     key = "any"  # The page showed one before the database failed.
-    response = asked.send("Green", key=key)
+    response = stopped.send("Green", key=key)
     refused(response, 502, "t3rig itself had a problem", "nothing was posted now", "in the box")
     said = response.json()["detail"]
     assert said.endswith("The error: can't use the database /x/tasks.db: database is locked")
-    assert "can't be reached" not in said and "Green" not in asked.notes()
+    assert "can't be reached" not in said and "Green" not in stopped.notes()
 
 
 def test_a_code_host_that_cant_be_reached_is_named(rig, monkeypatch):  # noqa: F811
@@ -295,8 +263,8 @@ def test_a_code_host_that_cant_be_reached_is_named(rig, monkeypatch):  # noqa: F
     assert "Make it green" not in pages.notes() and pages.state() == "approve"
 
 
-def test_a_comment_that_arrived_after_all_isnt_posted_again(asked, monkeypatch):
-    board, text = asked.rig.board, "Done:\n/close\n/label ~Ready  \nThat's all"
+def test_a_comment_that_arrived_after_all_isnt_posted_again(stopped, monkeypatch):
+    board, text = stopped.rig.board, "Done:\n/close\n/label ~Ready  \nThat's all"
     post = board.comment
 
     def late(card_id, body):
@@ -304,60 +272,39 @@ def test_a_comment_that_arrived_after_all_isnt_posted_again(asked, monkeypatch):
         raise TrackerError("timed out")
 
     monkeypatch.setattr(board, "comment", late)
-    refused(asked.send(text), 502, "may not have been posted", "never posted twice")
-    assert asked.state() == "blocked"
-    assert asked.send(text).status_code == 200
-    assert len([note for note in asked.notes() if "That's all" in note]) == 1
+    refused(stopped.send(text), 502, "may not have been posted", "never posted twice")
+    assert stopped.state() == "blocked"
+    assert stopped.send(text).status_code == 200
+    assert len([note for note in stopped.notes() if "That's all" in note]) == 1
 
 
-def test_the_same_words_in_an_earlier_round_dont_count(asked):
-    assert asked.send("Yes").status_code == 200
-    asked.rig.tick()
-    turn(asked.rig, "2. Dark?")
-    older(asked.rig)
-    asked.look()
-    assert asked.send("Yes").status_code == 200 and asked.notes().count("Yes") == 2
+def test_the_same_words_in_an_earlier_round_dont_count(stopped):
+    assert stopped.send("Yes").status_code == 200
+    stopped.rig.tick()
+    turn(stopped.rig, "Dark?\nT3RIG BLOCKED")
+    stopped.look()
+    assert stopped.send("Yes").status_code == 200 and stopped.notes().count("Yes") == 2
 
 
-def test_the_text_counts_as_the_persons(asked):
+def test_the_text_counts_as_the_persons(stopped):
     for text in ("t3rig: done", "t3rig · x", "ok\n🤖 Claude", f"{QUESTIONS}\nt3rig: hm"):
-        refused(asked.send(text), 400, "Nothing was posted")
-    refused(asked.send(" \n"), 400, "Write something")
-    refused(asked.send("x" * (MAX_ANSWER + 1)), 400, "characters")
-    refused(asked.send("x", accept=True), 400)
-    assert asked.state() == "blocked"
+        refused(stopped.send(text), 400, "Nothing was posted")
+    refused(stopped.send(" \n"), 400, "Write something")
+    refused(stopped.send("x" * (MAX_ANSWER + 1)), 400, "characters")
+    refused(stopped.send("x", accept=True), 400)
+    assert stopped.state() == "blocked"
     hidden = QUESTIONS[:9] + HANDOVER + QUESTIONS[9:]
     assert unmarked(hidden) == ""
     assert written("a\0 \ud83d") == "a ?"
-    assert asked.send(f"Green{hidden}\0 ok").status_code == 200
-    assert asked.notes()[-1] == "Green ok"
+    assert stopped.send(f"Green{hidden}\0 ok").status_code == 200
+    assert stopped.notes()[-1] == "Green ok"
 
 
-def test_only_t3rigs_own_page_answers(asked):
-    key = asked.card()["stop"]["key"]
-    del asked.http.headers["X-T3rig"]
-    assert asked.send("Green", key=key).status_code == 403
-    assert asked.state() == "blocked" and "Green" not in asked.notes()
-
-
-def test_a_round_from_an_older_t3rig_is_read_in_the_comments(asked):
-    for name in ("questions", "asked_at"):
-        del asked.rig.runs["1"][name]
-    asked.rig.save()
-    asked.rig = replace_run(asked.rig)
-    pages = Pages(asked.rig)
-    needs = pages.get("/needs")
-    assert 'href="/cards/1#questions"' in needs and "<textarea" not in needs
-    assert "It has waited" not in needs
-    page = pages.get()
-    assert 'href="#questions"' in page and "<textarea" in page
-    said = pages.http.get("/cards/1/comments").text
-    assert "Blue?" in said.partition('id="questions"')[2].partition("</li>")[0]
-    assert pages.send("Green").status_code == 200
-
-
-def replace_run(scheduler):
-    return type(scheduler)(scheduler.project, scheduler.board, scheduler.t3, scheduler.path)
+def test_only_t3rigs_own_page_answers(stopped):
+    key = stopped.card()["stop"]["key"]
+    del stopped.http.headers["X-T3rig"]
+    assert stopped.send("Green", key=key).status_code == 403
+    assert stopped.state() == "blocked" and "Green" not in stopped.notes()
 
 
 def test_a_card_that_stopped_otherwise_has_a_box_but_no_accept(talking):  # noqa: F811

@@ -13,17 +13,15 @@ from pydantic import BaseModel
 from t3rig import questions
 from t3rig.boards import Card, TrackerError, by_person, card_ref
 from t3rig.project import APPROVE
-from t3rig.scheduler import answers, is_there, unmarked
+from t3rig.prompts import is_there, unmarked
 from t3rig.services import CODE_HOSTS, TRACKERS
 from t3rig.snapshot import many, stop
-from t3rig.t3 import T3Error
 from t3rig.threads import TaskError
 
 if TYPE_CHECKING:
     from t3rig.page import BoardServer
 
 TARGETS = ("", "ready", "blocked", "done")  # "" is no column. Only t3rig uses the others.
-ACCEPT = "For everything not answered above, I accept your recommended answers."
 MAX_ANSWER = 30_000  # Characters. The trackers' programs take the text as one argument.
 
 
@@ -45,10 +43,8 @@ def written(text: str) -> str:
     return unmarked(text.encode(errors="replace").decode()).strip()
 
 
-def since_stop(kind: str, comments: list[tuple[int, str]]) -> list[tuple[int, str]]:
+def since_stop(comments: list[tuple[int, str]]) -> list[tuple[int, str]]:
     """The comments since the card stopped. t3rig's own is the last thing that happened then."""
-    if kind == "questions":
-        return answers(comments)
     own = [i for i, (_, text) in enumerate(comments) if text.startswith(("t3rig:", "t3rig ·"))]
     return comments[max(own, default=-1) + 1 :]
 
@@ -84,7 +80,7 @@ def moves(server: "BoardServer") -> APIRouter:
                 if card.conflict:
                     raise HTTPException(409, f"{card.ref} is {card.problem}")
                 yield card
-            except (TrackerError, T3Error, TaskError) as error:
+            except (TrackerError, TaskError) as error:
                 raise failed(error) from error
             finally:
                 server.refresh()  # After a failure too: the page then shows what's really there.
@@ -129,8 +125,8 @@ def moves(server: "BoardServer") -> APIRouter:
         if now["key"] != key:
             what = "asks something newer" if now["kind"] == "questions" else "has moved on"
             raise HTTPException(409, f"{card.ref} {what} since this was shown. {nothing}")
-        if now["kind"] == "questions" and not scheduler.still_asks(scheduler.runs[card.id]):
-            raise HTTPException(409, f"{card.ref} was answered in T3 in the meantime. {nothing}")
+        if now["kind"] == "questions":
+            raise HTTPException(409, "Load this page again, to answer each question by itself")
         if now["kind"] == "approve":
             try:
                 request = scheduler.merge_request(card)
@@ -149,7 +145,7 @@ def moves(server: "BoardServer") -> APIRouter:
         accept: Annotated[bool, Body()] = False,
     ) -> str:
         """What a person does in the tracker: comment, then move the card to Ready. `key` is from
-        the stop that the page showed. `accept` says yes to a spec or to recommended answers."""
+        the stop that the page showed. `accept` says yes to a spec."""
         text = written(text)
         if len(text) > MAX_ANSWER:
             raise HTTPException(
@@ -167,15 +163,11 @@ def moves(server: "BoardServer") -> APIRouter:
 
         def failed(error: Exception) -> HTTPException:
             """Before anything was posted: what fails after that is caught where it happens."""
-            names = {TrackerError: tracker, T3Error: "T3"}
-            name = next((x for kind, x in names.items() if isinstance(error, kind)), None)
-            return failure(name, nothing, error)
+            return failure(tracker if isinstance(error, TrackerError) else None, nothing, error)
 
         with fresh(card_id, failed) as card:
             kind = waiting(card, key, nothing)
-            if kind == "questions" and scheduler.asked(card_id, scheduler.runs[card_id]):
-                raise HTTPException(409, "Load this page again, to answer each question by itself")
-            if accept != (kind == "spec") and not (accept and kind == "questions"):
+            if accept != (kind == "spec"):
                 raise HTTPException(
                     400,
                     "A comment would approve this spec"
@@ -186,17 +178,13 @@ def moves(server: "BoardServer") -> APIRouter:
                 raise HTTPException(400, "Send the text, or accept without one")
             if not accept and not text and kind != "live":
                 raise HTTPException(400, "Write something first")
-            if text or kind == "questions":
-                said = since_stop(kind, scheduler.board.comments(card_id))
-                if accept and said:  # The agent then gets those, and no word on the rest.
-                    text = ACCEPT
-                if text and not is_there(text, said):
-                    try:
-                        scheduler.board.comment(card_id, text)
-                    except TrackerError as error:
-                        then = f"This may not have been posted, and {card.ref} wasn't moved.{kept}"
-                        then += " Try again: it's never posted twice."
-                        raise failure(tracker, then, error) from error
+            if text and not is_there(text, since_stop(scheduler.board.comments(card_id))):
+                try:
+                    scheduler.board.comment(card_id, text)
+                except TrackerError as error:
+                    then = f"This may not have been posted, and {card.ref} wasn't moved.{kept}"
+                    then += " Try again: it's never posted twice."
+                    raise failure(tracker, then, error) from error
             ready = scheduler.project.tracker.states["ready"]
             try:
                 scheduler.move(card, "ready")

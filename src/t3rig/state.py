@@ -6,12 +6,12 @@ import json
 import os
 import sqlite3
 import tempfile
-from collections import Counter
 from collections.abc import Iterable, Iterator
-from contextlib import closing, contextmanager, suppress
+from contextlib import closing, contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from zlib import crc32
 
 from t3rig.threads import TaskError
 
@@ -94,10 +94,11 @@ SCHEMA = (
     # seen in a column, and `sending` where the message was about to go.
     "CREATE TABLE IF NOT EXISTS lead_rounds (turn TEXT PRIMARY KEY, placed INTEGER, sending TEXT)",
 )
+# A database that has these tables says so with this number, so that they're only looked for once.
+SCHEMA_ID = crc32("".join(SCHEMA).encode()) >> 1  # SQLite takes 31 bits.
 INSERT_STEP = f"""INSERT INTO steps (identity, {", ".join(STEP)})
     VALUES (?{", ?" * len(STEP)}) ON CONFLICT (identity) DO """
 REPLACE_STEP = f"UPDATE SET {', '.join(f'{name} = excluded.{name}' for name in STEP)}"
-SAVE_PAPER = "INSERT OR REPLACE INTO papers (day, paper) VALUES (?, ?)"
 
 
 @contextmanager
@@ -111,8 +112,10 @@ def database(state: Path) -> Iterator[sqlite3.Connection]:
     try:
         connection = sqlite3.connect(path, timeout=30, isolation_level="IMMEDIATE")
         with closing(connection) as db, db:
-            for statement in SCHEMA:
-                db.execute(statement)
+            if db.execute("PRAGMA user_version").fetchone() != (SCHEMA_ID,):
+                for statement in SCHEMA:
+                    db.execute(statement)
+                db.execute(f"PRAGMA user_version = {SCHEMA_ID}")
             yield db
     except sqlite3.Error as error:
         raise TaskError(f"can't use the database {path}: {error}") from error
@@ -173,48 +176,6 @@ class History:
                 | ({"facts": json.loads(facts)} if facts else {})
                 for facts, *found in db.execute(query, values)
             ]
-
-
-def import_files(state: Path) -> None:
-    """Add what the database is missing from the files that t3rig used before it, and that an older
-    version still writes when an update fails. The files are never changed."""
-    steps: dict[str, dict[str, Any]] = {}
-    seen: Counter[str] = Counter()
-    history = state.with_suffix(".history.jsonl")
-    for line in history.read_bytes().splitlines() if history.exists() else []:
-        try:
-            record = json.loads(line)
-        except ValueError:
-            continue  # A crash mid-write leaves a partial line.
-        identity = identify(record)
-        if identity is None:  # Equal lines are steps of their own, so they're counted.
-            text = json.dumps(record)
-            seen[text] += 1
-            identity = json.dumps([text, seen[text]])
-        steps[identity] = record
-    papers: dict[str, dict[str, Any]] = {}
-    for path in state.with_suffix(".papers").glob("????-??-??.json"):
-        with suppress(
-            ValueError, KeyError, TypeError
-        ):  # A damaged one keeps nothing from starting.
-            paper = json.loads(path.read_text())
-            written(paper)
-            papers[path.stem] = paper
-    with database(state) as db:
-        db.execute(
-            "BEGIN IMMEDIATE"
-        )  # So no newer paper is written between the look and the write.
-        db.executemany(INSERT_STEP + "NOTHING", [row(i, record) for i, record in steps.items()])
-        kept = {
-            day: json.loads(paper) for day, paper in db.execute("SELECT day, paper FROM papers")
-        }
-        for day, paper in papers.items():
-            if day not in kept or written(paper) > written(kept[day]):
-                db.execute(SAVE_PAPER, (day, json.dumps(paper)))
-
-
-def written(paper: dict[str, Any]) -> datetime:
-    return datetime.fromisoformat(paper["to"])
 
 
 @contextmanager

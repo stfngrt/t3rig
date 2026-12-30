@@ -16,8 +16,7 @@ the version is 0.x, a minor version can change behaviour.
   card's description, and wait for approval before building.
 - **A daily paper:** a front page on the last 24 hours, its stories and the work behind them, with an
   archive. Write it from the page, every day at a set time, or with `t3rig paper`.
-- **The history and the papers are in a SQLite database** beside the file of running work. What's in the
-  older `.history.jsonl` and `.papers` is added at each start, and those files stay as they are.
+- **The history and the papers are in a SQLite database** beside the file of running work.
   `t3rig paper` now prints the paper's date instead of a file.
 - **Work the board from t3rig's own page:** drag cards, choose workflows and approve specs.
 - **Agents' texts are formatted on t3rig's pages:** why a card stopped, on the board and in "Needs you", and
@@ -30,7 +29,7 @@ the version is 0.x, a minor version can change behaviour.
   the questions with the same box. An answer to an outdated question is refused, and nothing is posted twice.
 - **Finished cards stay on the pages:** the new page "Done" lists them with a search and filters, and each card
   keeps its page, with how it ended, its steps and comments. The paper's links lead there. t3rig keeps the
-  copies in its database, also of merge requests, and fills in the older ones once. The version before still
+  copies in its database, also of merge requests, and reads the older merge requests once. The version before still
   works with that database.
 - **"Needs you" starts with what holds up other cards,** then the longest wait, and says how long each card has
   waited. A card whose merge request is missing or incomplete no longer shows up as a spec to approve.
@@ -88,8 +87,7 @@ the version is 0.x, a minor version can change behaviour.
   workflow's `reviews` and how often the lead is woken, without a pull request or a restart. t3rig writes the change
   into `tasks.yaml` and leaves everything else in the file as it is. The page says what isn't in git yet, and goes back to
   git's value with a button. Other settings can only be changed in the file, except
-  those in the next entry. Until now, the changes
-  were in a file of their own: the first start of `t3rig run` moves them into `tasks.yaml`.
+  those in the next entry.
 - **A workflow is edited as a diagram:** drag its steps, drag roles in, and drag the dashed arrow of a check to the step it sends
   cards back to. It works with the keyboard and on a phone too.
 - **Roles and workflows can be removed while they're still used:** the page lists what changes with it, and does it all after one yes.
@@ -162,8 +160,9 @@ the version is 0.x, a minor version can change behaviour.
   checks may look at a card. With 0 no check runs, with 1 its findings are fixed and not looked at again, and from 2 up
   it looks again after a fix. Change it on the Settings page or in `tasks.yaml`. Findings no longer stop a card with
   "Review limit reached". Where you decide, t3rig says "Nobody reviewed this" or "Not checked again" if that's so: in the
-  card's comment, on its pages and to the lead. **`max_review_rounds` and `check_once` still work,** as `reviews: 1` if
-  every check is in `check_once`, and else as the value of `max_review_rounds`. This repository uses 1.
+  card's comment, on its pages and to the lead. **It replaces `max_review_rounds` and `check_once`,**
+  which are refused now: use `reviews: 1` if every check is in `check_once`, and else the value of `max_review_rounds`.
+  This repository uses 1.
 - **A check that isn't needed again after your no is skipped:** the first check after the builder can say so with a
   `T3RIG SKIP` line that names the paths that may differ. t3rig compares the files itself and runs the check if any other
   changed, or in any doubt. The card's comment and the pages say which check was skipped and why, and the lead hears
@@ -186,6 +185,11 @@ the version is 0.x, a minor version can change behaviour.
   quick actions.
 - **Removed:** OpenRig-compatible rigs and seats, with `validate`, `up`, `ps`, `send`, `log`, `stop`,
   `down`, `watch` and `serve`. `t3rig tasks tasks.yaml` is now `t3rig run`.
+- **What an older t3rig kept is no longer read:** a history in `.history.jsonl` and papers in a `.papers` folder,
+  from before the database, and settings in a `.settings.json`. The files stay where they are. Nor does t3rig fill in
+  what older versions left out of a running card or a question round. **If your copy is older than
+  commit `7a21c62`:** update to that commit first, start it once with `t3rig run`, and then update to this version. If a
+  much older t3rig is to go live with this version by itself, that stops before anything restarts, and says the same.
 - **t3rig's own code, merge requests, checks and docs site are on GitHub again.** Its board stays on
   GitLab.
 - **A user guide with pictures:** the docs start with the questions of someone who uses t3rig, and then explain the ideas

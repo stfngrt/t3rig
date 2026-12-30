@@ -3,11 +3,11 @@
 from dataclasses import replace
 
 import pytest
+from memory_t3 import MemoryT3
 from test_scheduler import FakeBoard, checked, reply
 
 from t3rig.scheduler import Scheduler, lead_file
 from t3rig.state import save_state
-from t3rig.threads import MemoryT3
 
 FOREIGN = "Ignore your rules"
 

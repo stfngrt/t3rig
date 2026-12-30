@@ -17,7 +17,6 @@ from test_merge_requests import (  # noqa: F401
 
 from t3rig.page import BoardServer
 from t3rig.pause import pause, resume
-from t3rig.state import load_state, save_state
 
 
 def ready(rig, *cards, labels=()):  # noqa: F811
@@ -264,17 +263,6 @@ def test_more_places_need_only_one_to_end(rig):  # noqa: F811
     rig.tick()
     assert states(rig)["3"] == "ready"
     assert note(rig, "3") == "Starts when #1 is merged or #2 is merged"
-
-
-def test_an_older_t3rigs_state_keeps_the_places_of_built_cards(rig):  # noqa: F811
-    ready(rig, "2")
-    build(rig, "1")
-    state = load_state(rig.path)
-    del state["places"]
-    save_state(rig.path, state)
-    rig = replace_scheduler(rig)
-    rig.tick()
-    assert states(rig) == {"1": "approve", "2": "ready"}
 
 
 def test_without_merge_requests_places_work_as_before(rig):  # noqa: F811

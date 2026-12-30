@@ -3,7 +3,7 @@ change the tracker, start work or count as an approval.
 
 `follow` runs at the end of each poll and asks no service for anything. `keep_requests` keeps what
 the page of merge requests was told anyway. `fill` runs beside the polls: it gets a finished card's
-comments, and once what was finished before t3rig kept copies.
+comments, and once the merge requests from before t3rig kept them.
 """
 
 import json
@@ -43,8 +43,6 @@ class Ending:
     how: str
     at: str
     request: str | None = None  # The link to its merge request, if t3rig knows it.
-    body: str | None = ""  # None if only the tracker knows it.
-    filled: bool = False  # It ended before t3rig kept copies.
 
 
 def utc(moment: str | datetime) -> str:
@@ -76,8 +74,9 @@ def put(db: sqlite3.Connection, table: str, key: str, fields: dict[str, Any]) ->
 
 def follow(scheduler: "Scheduler") -> None:
     """Keep every card that has ended since the last poll: those t3rig finished, which it noted in
-    `scheduler.ended`, and those a person closed or took away. Also start on the ones from before.
-    Paging can skip a card, so a missing one counts from the second poll on."""
+    `scheduler.ended`, and those a person closed or took away. One that came and went while the
+    polls failed is known from its steps alone. Paging can skip a card, so a missing one counts
+    from the second poll on."""
     at = utc(scheduler.clock())
     ended, held = dict(scheduler.ended), set()
     with database(scheduler.path) as db:
@@ -101,10 +100,7 @@ def follow(scheduler: "Scheduler") -> None:
                     held.add(card_id)  # Its work is still being stopped. Look again after that.
             elif card is None:
                 if was["state"] != "done" or card_id not in kept:
-                    how = "closed"
-                    if card_id in scheduler.closed and card_id not in kept:
-                        how = by_t3rig(scheduler)  # An older version closed it.
-                    keep(scheduler, db, Ending(last_seen(was), how, at))
+                    keep(scheduler, db, Ending(last_seen(was), "closed", at))
                 db.execute("DELETE FROM open_cards WHERE card = ?", (card_id,))
             elif not card.conflict and card.state != was["state"]:
                 if card.state == "done":
@@ -114,15 +110,16 @@ def follow(scheduler: "Scheduler") -> None:
         for card in scheduler.cards.values():
             if card.id not in held:
                 note_open(db, card, seen.get(card.id), card.id in ended)
-        gone = last.keys() - kept - ended.keys() - seen.keys() - scheduler.cards.keys()
-        for card_id in (gone - scheduler.runs.keys()) & scheduler.unseen:
-            keep(scheduler, db, from_steps(scheduler, last[card_id]))
-        for card in scheduler.cards.values():
-            old = card.id not in seen and card.id not in kept and card.id not in ended
-            if old and card.state == "done" and card.id in last and card.id not in scheduler.runs:
-                how = "done" if last[card.id]["result"] == "done" else "moved"
-                end = utc(last[card.id]["ended"])
-                keep(scheduler, db, Ending(card, how, end, filled=True))
+        gone = last.keys() - kept - ended.keys() - seen.keys() - scheduler.runs.keys()
+        for card_id in gone & scheduler.cards.keys():
+            if scheduler.cards[card_id].state == "done":
+                how = "done" if last[card_id]["result"] == "done" else "moved"
+                end = utc(last[card_id]["ended"])
+                keep(scheduler, db, Ending(scheduler.cards[card_id], how, end))
+        gone -= scheduler.cards.keys()
+        for card_id in gone & scheduler.unseen:
+            end = utc(last[card_id]["ended"])
+            keep(scheduler, db, Ending(last_seen(None, last[card_id]), "closed", end))
     scheduler.unseen = gone
     if ended:  # Only now, so that a failure is tried again.
         for card_id in ended:
@@ -140,12 +137,13 @@ def by_t3rig(scheduler: "Scheduler") -> str:
 
 
 def last_seen(was: dict[str, Any] | None, step: dict[str, Any] | None = None) -> Card | None:
-    """The card as the last poll had it, or with what its last step says."""
+    """The card as the last poll had it, or with what its last step says. Its body is then None,
+    and `fill` asks the tracker for the rest."""
     if was:
         labels = frozenset(json.loads(was["labels"]))
         return Card(was["card"], was["title"], was["body"], was["url"], labels, was["state"])
     if step:
-        return Card(step["card"], step["title"] or "", "", step["url"] or "", frozenset(), None)
+        return Card(step["card"], step["title"] or "", None, step["url"] or "", frozenset(), None)
     return None
 
 
@@ -164,17 +162,14 @@ def note_open(
         put(db, "open_cards", "card", about)
 
 
-def from_steps(scheduler: "Scheduler", step: dict[str, Any]) -> Ending:
-    """A card that ended before t3rig kept copies, from its last step. The rest is asked later."""
-    how = "closed" if step["result"] == "withdrawn" else "unknown"
-    if step["card"] in scheduler.closed:
-        how = by_t3rig(scheduler)
-    return Ending(last_seen(None, step), how, utc(step["ended"]), body=None, filled=True)
+def own_labels(scheduler: "Scheduler", card: Card) -> str:
+    """Its labels as they're kept: without those of the columns."""
+    return json.dumps(sorted(card.labels - set(scheduler.project.tracker.states.values())))
 
 
 def keep(scheduler: "Scheduler", db: sqlite3.Connection, end: Ending) -> None:
     """Keep a copy of this card, in place of an earlier one. `fill` adds its comments."""
-    card, columns = end.card, set(scheduler.project.tracker.states.values())
+    card = end.card
     chosen = sorted(x for x in card.labels if x.startswith(("workflow::", "task::")))
     step = db.execute(
         "SELECT workflow FROM steps WHERE card = ? ORDER BY id DESC LIMIT 1", (card.id,)
@@ -183,14 +178,14 @@ def keep(scheduler: "Scheduler", db: sqlite3.Connection, end: Ending) -> None:
         "card": card.id,
         "title": card.title,
         "url": card.url,
-        "body": card.body if end.body is not None else None,
-        "labels": json.dumps(sorted(card.labels - columns)),
+        "body": card.body,
+        "labels": own_labels(scheduler, card),
         "comments": None,
         "workflow": (step and step[0]) or next(iter(chosen), ""),
         "how": end.how,
         "ended": end.at,
         "request": end.request,
-        "filled": end.filled,
+        "filled": 0,  # 1 if it ended before t3rig kept copies.
         "copied": None,
         "again": "",  # At once.
         "tries": 0,
@@ -301,9 +296,8 @@ def fill_card(scheduler: "Scheduler", copy: dict[str, Any]) -> bool:
             card = Card(card_id, copy["title"], copy["body"] or "", copy["url"], labels, None)
             if copy["body"] is None:
                 card = board.card(card_id)
-                columns = set(scheduler.project.tracker.states.values())
                 new |= {"title": card.title, "url": card.url, "body": card.body}
-                new["labels"] = json.dumps(sorted(card.labels - columns))
+                new["labels"] = own_labels(scheduler, card)
             said = [
                 {"id": i, "url": board.comment_url(card, i), "text": text}
                 for i, text in board.comments(card_id)
@@ -316,10 +310,6 @@ def fill_card(scheduler: "Scheduler", copy: dict[str, Any]) -> bool:
         new |= {"problem": str(error) or repr(error), "again": later(scheduler, copy["tries"])}
         new["tries"] = copy["tries"] + 1
     with database(scheduler.path) as db:
-        if copy["filled"]:  # It ended when its merge request did, which was after its last step.
-            newest = "SELECT max(ended) FROM merge_requests WHERE card = ? AND state = 'merged'"
-            (merged,) = db.execute(newest, (card_id,)).fetchone()
-            new["ended"] = max(copy["ended"], merged or "")
         names = ", ".join(f"{name} = ?" for name in [*new, "changed"])
         db.execute(  # Unless the card was finished once more meanwhile.
             f"UPDATE finished_cards SET {names} WHERE card = ? AND ended = ? AND how = ?",

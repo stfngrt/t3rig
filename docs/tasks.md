@@ -254,10 +254,6 @@ approval, or reaches Done with changes. While you decide, it's also on the card'
 git doesn't know the remote's default branch.
 t3rig writes nothing about it on the merge request itself.
 
-**Older files keep working.** `reviews` has replaced `max_review_rounds` and `check_once`, and can't be used together
-with them in one workflow. If every check is in `check_once`, that's `reviews: 1`. If only some or none are, it's the
-value of `max_review_rounds`, or 2 without one.
-
 (same-thread)=
 ### Back in the same thread
 
@@ -673,8 +669,7 @@ renew it at that level, and the [paired devices](#paired-devices), if t3rig has 
   work finish as they are. If there are fewer places than cards being worked on, none is stopped: new ones
   wait. A card that goes back to a step whose model, effort or access changed gets [a new thread](#same-thread).
 - **It's written into `tasks.yaml`** in the project's {term}`main folder`. Only the lines concerned
-  change: comments, order and quotes stay. An emptied setting's line goes, and a comment behind it stays. Saving
-  "Review rounds" replaces `max_review_rounds` and `check_once`.
+  change: comments, order and quotes stay. An emptied setting's line goes, and a comment behind it stays.
 - **An empty field** is a setting that's left out: T3's default, or never waking the lead. A workflow
   without checks has "No checks" instead of a field.
 - **The rules of `tasks.yaml` count here too:** `effort` needs a model, and more than one place needs
@@ -684,9 +679,6 @@ renew it at that level, and the [paired devices](#paired-devices), if t3rig has 
   reason. Correct the setting, then move the card to Ready.
 - **If the file can't be changed,** the page says why and nothing is saved: it's read-only or broken, or the value is shared
   through a YAML anchor. Then change it by hand.
-- **Changes from an older t3rig,** which kept them in a file of their own, are written into `tasks.yaml` at the first start of
-  `t3rig run`. Those that no longer count or fit are left out, and its output names them. If `tasks.yaml` can't be written, they
-  go on counting, and the page says why.
 
 (roles-and-workflows)=
 ### Roles and workflows
@@ -898,12 +890,10 @@ as a comment, as you wrote it, and moves the card to Ready:
   nothing is posted. The page says so, and your text stays in the box.
 - **Nothing is posted twice.** If the comment is posted but the card can't be moved, the page says so. Try
   again with the same text: t3rig first looks for it among the comments.
-- **If GitLab, GitHub or T3 can't be reached,** or t3rig itself has a problem, the page says which, whether
+- **If GitLab or GitHub can't be reached,** or t3rig itself has a problem, the page says which, whether
   something was posted, and then the program's own error. Your text stays in the box.
 - **The comment counts as yours,** so a text that starts with `t3rig:` or `t3rig ·`, or has a 🤖 line at the
   top or bottom, is refused. t3rig's own hidden markers are taken out.
-- **Questions that were open when t3rig was updated** to asking one by one are shown as one text, with a
-  box for the answer and a button that accepts all recommended answers.
 
 (finished-cards)=
 ### Finished cards
@@ -918,10 +908,9 @@ When a card is done, closed or taken off the board, t3rig keeps a copy of it on 
   them. A card that's opened again has its usual page, and is copied again when it ends again.
 - **t3rig notices** a card that a person closed or took off the board at the second poll without it. The comments
   are fetched beside the polls. If that fails, the page says so and t3rig tries again, at most an hour later.
-  Nothing else waits for it.
-- **Cards and merge requests from before** t3rig kept copies are filled in once, a few at a time, for the cards
-  t3rig has steps of. The pages say how many are missing. Of those, how and when they ended is only as far as
-  t3rig's records say.
+  Nothing else waits for it. A card that came and went while t3rig's polls failed is copied from what its steps
+  say, and its description is fetched too.
+- **Merge requests from before** t3rig kept them are read once, a few at a time.
 - **Merge requests that ended while t3rig wasn't looking,** such as while it was stopped, are read afterwards:
   the newest ones, back to where it last read. With `--no-page`, t3rig looks for them once an hour.
 
@@ -937,26 +926,18 @@ t3rig never deletes a copy. The copies only feed these pages: they never start w
 - `papers` has a row per day, with the [paper](#the-daily-paper) as JSON.
 - `finished_cards` has the copy of each [finished card](#finished-cards), and `merge_requests` what t3rig has
   seen of each merge request: title, link, card, state and times. `open_cards` has the open cards as last
-  seen, to notice when one is gone, and `filling` how far filling in the older ones has come.
+  seen, to notice when one is gone, and `filling` how far reading the older merge requests has come.
 - `devices` has a row per [paired device](#paired-devices): its name, when it was paired and last used, and a
   hash of its token. `pairing` has the hash of the newest code. Neither can be read back from its hash.
 - `questions` has a row per [question](#questions), with its answer and who gave it, and `lead_rounds` the lead's own
   rounds whose answers it hasn't got yet. If an update fails, a version from before the lead could ask ends the lead's open
   questions, so they have to be asked again. No question gets an answer by that.
 
-Before the database, these were in a `.history.jsonl` and a `.papers` folder. Each start of `t3rig run`
-or `t3rig paper` adds what the database is missing from them, and never changes or deletes them. So an
-older version still works after a failed update, though it shows only what's in those files, and what
-it writes there is picked up when the newer one runs again. If both have a paper for a day, the one
-written later stays.
-
 If the running-work file is lost, cards in progress are left alone until you check them and
 move them back to Ready. Each poll that handles its cards without an error writes its time to a `.poll.json`, and the
 update helper writes its decision to an `.update.json`. A `.pause.json` is there while t3rig is
 [paused](#pausing). One that can't be read counts as paused, so damage never starts work, and resuming
-removes it. A `.settings.json` is from an older t3rig, which kept there what was
-changed on the [Settings page](#settings). Once that's [in `tasks.yaml`](#settings), it's called `.settings.moved.json`. A
-`.folder.json` has what the last update of the main folder started from, to carry it on after a stop or to go back, and
+removes it. A `.folder.json` has what the last update of the main folder started from, to carry it on after a stop or to go back, and
 `.replaced.yaml` is the last `tasks.yaml` that t3rig [replaced](#live-settings). A `.page.json` has the network
 address, for `t3rig pair`.
 t3rig ignores what it doesn't know in its JSON files, so an older version can read what a newer one wrote. New kinds of run must keep that

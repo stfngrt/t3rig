@@ -10,6 +10,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from memory_t3 import MemoryT3
 from test_scheduler import FakeBoard
 
 from t3rig import live
@@ -20,7 +21,7 @@ from t3rig.project import GoLive, load_project
 from t3rig.scheduler import Scheduler, lead_file, poll, poll_file
 from t3rig.services.gitlab import GitLab
 from t3rig.state import save_state
-from t3rig.threads import MemoryT3, TaskError
+from t3rig.threads import TaskError
 
 TASKS = """
 tracker:
@@ -280,6 +281,16 @@ def test_a_closed_merge_request_is_told_once(rig):
         "https://gitlab.example/mr/1"
     ]
     assert rig.board.rows["1"].state == "approve"
+
+
+def test_a_closed_merge_request_is_forgotten_once_the_builder_has_the_card_again(rig):
+    build(rig)
+    rig.board.requests["issue-1"] = replace(rig.board.requests["issue-1"], state="closed")
+    rig.tick()
+    assert rig.runs["1"]["closed"]
+    rig.board.rows["1"] = replace(rig.board.rows["1"], state="ready")
+    rig.tick()
+    assert rig.board.rows["1"].state == "running" and "closed" not in rig.runs["1"]
 
 
 def test_switched_off_everything_ends_at_done_and_the_prompt_is_as_before(rig):

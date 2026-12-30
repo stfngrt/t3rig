@@ -35,6 +35,7 @@ from t3rig.t3 import T3Cli, T3Error
 from t3rig.threads import TaskError
 
 WAIT_SECONDS = 60  # For the new version's first successful poll.
+OLDEST = "7a21c62"  # The first version that can go live with this one by itself.
 STATUS_SECONDS = 120  # How long `status` waits for the helper's decision.
 
 
@@ -130,14 +131,12 @@ def start(service: str) -> None:
     """Start the helper in a unit of its own, and return at once."""
     card, before, after = (from_env(f"T3RIG_{x}") for x in ("CARD", "BEFORE", "AFTER"))
     state = Path(from_env("T3RIG_STATE"))
-    if not os.environ.get("T3RIG_TASKS"):  # An older t3rig goes live, which can't undo this one's.
-        path = Path.cwd() / "tasks.yaml"
-        if state_file(load_project(path)) != state:
-            raise TaskError(
-                f"{path} isn't the file that t3rig runs with, so it couldn't be brought back. "
-                f"Restart {service} by hand"
-            )
-        folder.note_older(Path.cwd(), state, before, after)
+    if not os.environ.get("T3RIG_TASKS"):
+        raise TaskError(
+            "the t3rig that runs now is too old to update itself to this version, which doesn't "
+            f"read all that it kept. Update it to commit {OLDEST} first, or restart {service} by "
+            "hand"
+        )
     result_file(state).unlink(missing_ok=True)
     subprocess.run(
         [

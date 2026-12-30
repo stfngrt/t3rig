@@ -1,10 +1,8 @@
 """The settings, roles and workflows, which t3rig's pages can change. A change is written into
-tasks.yaml and counts at once. An older t3rig kept the everyday ones in a file of their own beside
-the state, which is moved into tasks.yaml at the start."""
+tasks.yaml and counts at once."""
 
 import hashlib
 import json
-import os
 from collections.abc import Iterable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass, field, replace
@@ -17,7 +15,6 @@ from t3rig.mcp import ACCESS_LEVELS, read_sign_in
 from t3rig.project import (
     FLOW_FIELDS,
     LOWEST,
-    OLD_KEYS,
     ROLE_FIELDS,
     Project,
     SettingError,
@@ -41,22 +38,6 @@ if TYPE_CHECKING:
 KINDS = {"tasks": "role", "workflows": "workflow"}  # What the pages call them.
 TOP = ("max_parallel", "wake_lead_minutes", "default_workflow")
 USUAL_REVIEWS = 1  # What a new workflow has.
-
-
-def settings_file(state: Path) -> Path:
-    return state.with_suffix(".settings.json")
-
-
-def read_changes(state: Path) -> dict[str, Any] | None:
-    """What was changed on this machine, by the setting's name as in `settings`. None if the file is
-    damaged. Never fails."""
-    try:
-        found = json.loads(settings_file(state).read_text())
-    except FileNotFoundError:
-        return {}
-    except (OSError, ValueError, RecursionError):
-        return None
-    return found if isinstance(found, dict) else None
 
 
 def settings(project: Project) -> dict[str, Any]:
@@ -83,121 +64,6 @@ def setting(project: Project, name: str) -> Any:
         raise KeyError(name)
     value = getattr({"tasks": project.tasks, "workflows": project.workflows}[kind][item], key)
     return list(value) if key == "steps" else value
-
-
-def everyday(project: Project) -> dict[str, Any]:
-    """The settings that an older t3rig kept in its own file."""
-    found = {"max_parallel": project.parallel, "wake_lead_minutes": project.wake_lead}
-    for name, task in project.tasks.items():
-        found |= {f"tasks.{name}.model": task.model, f"tasks.{name}.effort": task.effort}
-    for name, flow in project.workflows.items():
-        if project.has_checks(flow):
-            found[f"workflows.{name}.reviews"] = flow.reviews
-    return found
-
-
-def old_name(name: str) -> str:
-    """What an older t3rig kept a workflow's `reviews` as. The other settings have no old name."""
-    where, _, key = name.rpartition(".")
-    return f"{where}.max_review_rounds" if key == "reviews" else ""
-
-
-def counting(project: Project) -> dict[str, str]:
-    """The settings an older t3rig may have kept that still count, with their names of today."""
-    names = {old_name(name): name for name in everyday(project)}
-    return {
-        old: name
-        for old, name in names.items()
-        if old and project.workflows[part(name).partition(".")[2]].old_rounds
-    }
-
-
-def with_part(project: Project, where: str, new: dict[str, Any]) -> Project:
-    """The project with these settings of one part, by the rules of tasks.yaml."""
-    if where == "max_parallel":
-        parallel = positive(new[where], where)
-        check_places(project.worktrees, parallel)
-        return replace(project, parallel=parallel)
-    if where == "wake_lead_minutes":
-        minutes = new[where]
-        return replace(project, wake_lead=None if minutes is None else positive(minutes, where))
-    kind, _, name = where.partition(".")
-    fields = {key.rpartition(".")[2]: value for key, value in new.items()}
-    if kind == "workflows":
-        flow = project.workflows[name]
-        if "reviews" in fields:
-            reviews = fields["reviews"]
-        else:
-            reviews = positive(fields["max_review_rounds"], "max_review_rounds")
-        reviews = check_reviews(reviews, name, flow.steps, project.tasks)
-        flows = project.workflows | {name: replace(flow, reviews=reviews, old_rounds=False)}
-        return replace(project, workflows=flows)
-    fields = {key: None if value is None else string(value, key) for key, value in fields.items()}
-    task = replace(project.tasks[name], **fields)
-    check_effort(name, task.model, task.effort)
-    return replace(project, tasks=project.tasks | {name: task})
-
-
-def with_changes(project: Project, changes: dict[str, Any]) -> tuple[Project, dict[str, str]]:
-    """The project with these changes, and why the ones that break a rule are left out, by part. One
-    for a step or workflow that's gone, or for any other setting, is ignored."""
-    problems: dict[str, str] = {}
-    parts: dict[str, dict[str, Any]] = {}
-    for name in (everyday(project).keys() | counting(project).keys()) & changes.keys():
-        parts.setdefault(part(name), {})[name] = changes[name]
-    for where, new in parts.items():
-        try:
-            project = with_part(project, where, new)
-        except TaskError as error:
-            problems[where] = str(error)
-    return project, problems
-
-
-def current(project: Project, state: Path) -> Project:
-    """The project with what an older t3rig keeps in its own file, until that's moved."""
-    changes = read_changes(state)
-    return with_changes(project, changes)[0] if changes else project
-
-
-def moved_file(state: Path) -> Path:
-    return state.with_suffix(".settings.moved.json")
-
-
-def move(project: Project, state: Path) -> tuple[Project, str, list[str]]:
-    """Write what an older t3rig kept in its own file into tasks.yaml, once, and rename that file.
-    Returns the project with it, why it couldn't be written, and what to log. If it couldn't, the
-    file stays and goes on counting."""
-    with tasks_file.locked(state):
-        return _move(project, state)
-
-
-def _move(project: Project, state: Path) -> tuple[Project, str, list[str]]:
-    if not settings_file(state).exists():
-        return project, "", []
-    changes, log = read_changes(state), []
-    if changes is None:
-        log.append("The file with the settings changed on the page can't be read, so it's left out")
-        changes = {}
-    try:
-        text = tasks_file.read(project.source)
-        on_file = parse_project(text, project.source)
-        known = everyday(on_file)
-        used, problems = with_changes(on_file, changes)
-        wanted = {name: x for name, x in everyday(used).items() if x != known[name]}
-        if wanted:
-            tasks_file.replace(project.source, checked(text, wanted, wanted, project.source))
-            log.append(f"Written into tasks.yaml: {listed(wanted)}")
-        os.replace(settings_file(state), moved_file(state))
-    except (TaskError, OSError) as error:
-        why = str(error)
-        return project, why, [f"The settings changed on the page aren't in tasks.yaml yet: {why}"]
-    for name, value in changes.items():
-        now = counting(on_file).get(name, name)
-        if now not in known:
-            log.append(f"Left out, because it doesn't count any more: {listed({name: value})}")
-        elif part(now) in problems:
-            log.append(f"Left out: {listed({name: value})}. {problems[part(now)]}")
-    return with_changes(project, changes)[0], "", log
 
 
 def listed(values: Mapping[str, Any]) -> str:
@@ -297,7 +163,7 @@ def go_back(
 
 def committed(scheduler: "Scheduler") -> tuple[str, dict[str, Any]]:
     """The last commit's tasks.yaml, as text and as data."""
-    project = scheduler.configured
+    project = scheduler.project
     with suppress(TaskError):  # One from another version of t3rig may not load.
         if text := tasks_file.committed_text(project.source, project.cwd):
             return text, tasks_file.data(text)
@@ -319,16 +185,16 @@ def create(
     check_name(name)
     lowest, value = LOWEST, {}
     if copy is not None:
-        raw = tasks_file.data(tasks_file.read(scheduler.configured.source))
+        raw = tasks_file.data(tasks_file.read(scheduler.project.source))
         if (kind, copy) not in entries(raw):
             raise TaskError(f"{copy} isn't in tasks.yaml any more")
-        value = {k: v for k, v in entries(raw)[kind, copy].items() if k not in OLD_KEYS}
+        value = dict(entries(raw)[kind, copy])
         if kind == "tasks":
             lowest = lower_mode(scheduler, copy, raw)
     if kind == "tasks":
         for key in ROLE_FIELDS:
             if key in fields:
-                given = normal(scheduler.configured, f"tasks.{name}.{key}", fields[key])
+                given = normal(scheduler.project, f"tasks.{name}.{key}", fields[key])
                 if key not in REQUIRED and given == role_field(name, key, None):
                     value.pop(key, None)  # As it is without a line.
                 else:
@@ -340,7 +206,7 @@ def create(
         value |= {"reviews": USUAL_REVIEWS} if "reviews" not in value else {}
         value |= {key: x for key, x in fields.items()}
         steps = value.get("steps")
-        check_steps(name, steps, scheduler.configured.tasks)
+        check_steps(name, steps, scheduler.project.tasks)
         value["steps"] = list(steps)
         if not value.get("then"):
             value.pop("then", None)
@@ -378,7 +244,7 @@ def bring_back(
     while entry in old and entry not in add:
         add[entry] = old[entry]
         entry = "workflows", old[entry].get("then")
-        if entry in ours(scheduler.configured):
+        if entry in ours(scheduler.project):
             break
     save(scheduler, Plan(add=add, like=text, agreed=agreed, may_break=True), {}, raises)
 
@@ -421,8 +287,7 @@ def grafted(project: Project, new: Mapping[str, Any], plan: Plan, there: Project
         key = name.rpartition(".")[2]
         if name not in TOP:
             value = tuple(value) if key == "steps" else value
-            old = {"old_rounds": False} if key == "reviews" else {}
-            both[kind][0][item] = replace(both[kind][0][item], **{key: value}, **old)
+            both[kind][0][item] = replace(both[kind][0][item], **{key: value})
     for name, task in tasks.items():
         check_effort(name, task.model, task.effort)
     project = replace(
@@ -446,8 +311,7 @@ def save(
 ) -> None:
     """Write this save into tasks.yaml and use it, or refuse it and change nothing."""
     with tasks_file.locked(scheduler.path):
-        settle(scheduler)
-        project = scheduler.configured
+        project = scheduler.project
         path, new = project.source, dict(plan.new)
         for name in new:
             try:
@@ -463,13 +327,13 @@ def save(
 
         text = before = tasks_file.read(path)
         there, raw = parse_project(text, path), tasks_file.data(text)
-        used, asks = scheduler.project, []
+        asks: list[str] = []
         for name in new:
             try:
                 now = setting(there, name)
             except KeyError:
                 raise TaskError(f"{name} isn't in tasks.yaml any more") from None
-            if now != seen.get(name, setting(used, name)):
+            if now != seen.get(name, setting(project, name)):
                 raise ChangedError(name, now)
         for entry in list(plan.remove):
             if not scheduler.polled:
@@ -496,8 +360,7 @@ def save(
             plan.remove += more.remove
         for kind, name in plan.add:
             check_new(kind, name, (project, there))
-        # How often its checks may look goes with the steps, since that can be left out, or be in
-        # keys of an older t3rig that name steps.
+        # How often its checks may look goes with the steps, since that can be left out.
         for name in [x for x in new if x.endswith(".steps")]:
             flow, reviews = (
                 entries(raw)["workflows", tasks_file.place(name)[1]],
@@ -522,7 +385,7 @@ def save(
         project = grafted(project, new, plan, after)
 
         field_of = ""
-        for old, now in ((scheduler.configured, project), (there, after)):
+        for old, now in ((scheduler.project, project), (there, after)):
             for why, setting_name in new_faults(old, now, plan):
                 if not plan.may_break:
                     raise SettingError(why, setting_name)
@@ -534,7 +397,7 @@ def save(
             raise AskError(asks, agreed, field_of)
         if text != before:
             tasks_file.replace(path, text)
-        scheduler.configured = project
+        scheduler.project = project
 
 
 def skills(project: Project) -> dict[str, Any]:
@@ -572,7 +435,7 @@ def new_faults(old: Project, now: Project, plan: Plan) -> list[tuple[str, str]]:
 
 def lower_mode(scheduler: "Scheduler", name: str, raw: dict[str, Any]) -> str:
     """The lower one of a role's modes in use and in the file."""
-    used = scheduler.configured.tasks.get(name)
+    used = scheduler.project.tasks.get(name)
     modes = [entries(raw)["tasks", name].get("mode", LOWEST), used.mode if used else LOWEST]
     return min((x for x in modes if x in ACCESS_LEVELS), key=ACCESS_LEVELS.index, default=LOWEST)
 
@@ -594,7 +457,7 @@ def check_modes(
             continue
         old = plan.lowest.get(name, LOWEST)
         if not added:
-            old = min(scheduler.configured.tasks[name].mode, there.tasks[name].mode, key=level)
+            old = min(scheduler.project.tasks[name].mode, there.tasks[name].mode, key=level)
         raised, setting = level(task.mode) > level(old), f"tasks.{name}.mode"
         if raised and not raises:
             raise SettingError(
@@ -682,7 +545,7 @@ def cards_with(scheduler: "Scheduler", gone: list[Entry]) -> list[str]:
     for card_id, run in list(scheduler.runs.items()):
         if "live" in run:
             continue
-        if roles & set(run["steps"]) or f"workflow::{run.get('follows')}" in tags:
+        if roles & set(run["steps"]) or f"workflow::{run['follows']}" in tags:
             later.append(card_id)
         elif run["choice"] in tags:
             at_work.append(card_id)
@@ -714,16 +577,6 @@ def tag_of(kind: str, name: str) -> str:
     return f"{'task' if kind == 'tasks' else 'workflow'}::{name}"
 
 
-def settle(scheduler: "Scheduler") -> None:
-    """Try `move` again if it didn't work at the start: one place for settings, before a new one."""
-    project, why, log = _move(scheduler.configured, scheduler.path)
-    if why:
-        raise TaskError(why)
-    for line in log:
-        scheduler.out(line)
-    scheduler.configured, scheduler.unmoved = project, ""
-
-
 def view(scheduler: "Scheduler") -> dict[str, Any]:
     """What the pages show: each setting with its value in use, in tasks.yaml and in git, and what
     isn't in git yet."""
@@ -741,7 +594,6 @@ def view(scheduler: "Scheduler") -> dict[str, Any]:
     new = {x for x in entries(raw) if x not in entries(git)} if git is not None else set()
     return {
         "problem": problem,
-        "unmoved": scheduler.unmoved,
         "settings": {
             name: {
                 "value": value,

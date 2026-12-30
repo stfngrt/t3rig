@@ -277,3 +277,6 @@ class Service[Adapter]:
     # Whether `own_comments` has those on merge requests too, if the board and the code are in one
     # repository. One object is then both, so that comments are read once.
     one_list: bool = False
+    # Whether this path on its host is a file someone uploaded, such as into a comment. The pages
+    # load such pictures by themselves, whoever wrote the text, so accept no other paths.
+    is_upload: Callable[[str], bool] = lambda path: False

@@ -1,6 +1,7 @@
 """GitHub: issues with labels or a GitHub Project's Status as columns, and pull requests. Reached
 through `gh`."""
 
+import re
 from dataclasses import replace
 from functools import partial
 from typing import Any
@@ -451,4 +452,5 @@ SERVICE = Service(
     problem=problem,
     program="gh",
     sign_in=partial(forge.auth_login, "gh"),
+    is_upload=lambda path: re.fullmatch(r"/user-attachments/assets/[0-9a-f-]+", path) is not None,
 )

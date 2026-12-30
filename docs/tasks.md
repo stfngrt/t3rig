@@ -796,8 +796,13 @@ and "Answered for you", with all the lead's answers of the last 7 days.
 What agents and other people wrote is shown as formatted Markdown: cards' descriptions, comments and
 questions, "Why it stopped" on the board, "What it said" in "Needs you", and what each step said, under a
 paper's story. Nothing in such a text can act on the page. HTML is
-shown as text, only `http`, `https` and `mailto` links work, and an image is shown as a link to it, so opening a page
-contacts no other server.
+shown as text, and only `http`, `https` and `mailto` links work.
+
+**Pictures** are shown if they were uploaded to the project's own {term}`tracker` or {term}`code host`, such as by dropping them
+into a comment. Pressing one opens it in full size, in a new tab. Every other picture is a link to it, and so is
+one that your browser can't load, such as from a private project. So these are the only other servers that opening a page can
+contact: the tracker's, the code host's, and those they pass the browser on to for the file, as GitHub does. Your browser
+doesn't tell them which page it was on.
 
 On the computer t3rig runs on, the pages need no login. No other device can reach that address. To use
 them from a phone or another computer, [pair it](#paired-devices). `--no-page` leaves the pages out.
@@ -891,8 +896,8 @@ When a card is done, closed or taken off the board, t3rig keeps a copy of it on 
   holds the search, so Back, reloading and a link you share show the same list.
 - **The card's page** is at `/cards/<id>`, with long texts folded. There's nothing to answer or move.
 - **It's a copy** from when the card ended, and the page says when that was. What's changed or written later is
-  only in the tracker. Pictures stay links. A card that's opened again has its usual page, and is copied again
-  when it ends again.
+  only in the tracker. Pictures are loaded from there too: t3rig keeps no copy of
+  them. A card that's opened again has its usual page, and is copied again when it ends again.
 - **t3rig notices** a card that a person closed or took off the board at the second poll without it. The comments
   are fetched beside the polls. If that fails, the page says so and t3rig tries again, at most an hour later.
   Nothing else waits for it.
@@ -977,7 +982,8 @@ packages.
 1. Write `src/t3rig/services/<service>.py` with a class for the contract, or for both. If the service has
    a paged REST API behind a command-line program, `Forge` in `forge.py` has what GitLab and GitHub share.
 2. Describe it there in a `Service`: its name, its default address, the check of its settings, the
-   program it needs with the command to sign in, if any, and how to connect.
+   program it needs with the command to sign in, if any, how to connect, and which addresses are uploaded
+   pictures, if the pages should show them.
 3. Register it under its `kind` in `src/t3rig/services/__init__.py`: in `TRACKERS`, in `CODE_HOSTS`, or in
    both.
 4. Add a stand-in for it to `TRACKER_SET` or `CODE_HOST_SET` in `tests/test_services.py`. Every service has

@@ -25,6 +25,7 @@ flock /tmp/t3rig-tests.lock nice uv run pytest -q tests/test_settings.py
 
 - **It waits while another run is going,** which isn't a hang. Give it a long timeout, or run it in the background.
 - **Never run parts of the suite at the same time.** On a busy computer that's slower, and tests that wait for something fail.
+  Only GitHub's checks do, with `-n auto`.
 - **While you work, run only the tests that your change concerns.** Run the whole suite and the browser tests once, at
   the end. After a fix, repeat what failed and what the fix touches: GitHub runs everything again.
 - **Repeat a test many times, or under load, only to find one that fails at random.**

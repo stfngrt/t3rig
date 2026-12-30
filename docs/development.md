@@ -13,7 +13,7 @@ uv run sphinx-build -W -b html docs docs/_build/html
 
 Whoever builds a card runs all of these, and fixes and repeats until they pass, before opening the
 merge request. GitHub then runs them again as the independent check, in `.github/workflows/ci.yml`, as
-`lint`, `format`, `test` and `docs`. A merge request can't be merged until all four have passed. The
+`lint`, `format`, `test`, `browser` and `docs`. A merge request can't be merged until all five have passed. The
 merge rules on GitHub refer to those names, so change them only together.
 
 **Agents share one small computer, so take turns.** Start every test run, the browser tests too, with a
@@ -58,7 +58,7 @@ uv run playwright install --only-shell chromium   # Into ~/.cache/ms-playwright.
 uv run pytest -m browser
 ```
 
-Without the browser they're skipped, and the result says how many: that isn't a pass. On GitHub, `test` installs it,
+Without the browser they're skipped, and the result says how many: that isn't a pass. On GitHub, `browser` installs it,
 and fails without it. If the browser itself doesn't start, it may miss system libraries:
 `uv run playwright install-deps chromium` installs them, with `sudo`.
 

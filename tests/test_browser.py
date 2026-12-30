@@ -652,6 +652,8 @@ Choices:
 
 ![A flat roof]({PICTURE}wide.svg)
 
+![A round roof]({PICTURE}tall.svg)
+
 ![A steep roof, seen from the garden]({PICTURE}gone.png)"""
 
 
@@ -667,8 +669,9 @@ def test_a_questions_pictures_are_shown_fit_and_open_in_full_size(go, run, page,
 
     def gitlab(route):
         asked.append(route.request)
-        if route.request.url.endswith("wide.svg"):
-            route.fulfill(content_type="image/svg+xml", body=drawing(2400, 1600))
+        sizes = {"wide.svg": (2400, 1600), "tall.svg": (1200, 2400)}
+        if size := sizes.get(route.request.url.rpartition("/")[2]):
+            route.fulfill(content_type="image/svg+xml", body=drawing(*size))
         else:
             route.fulfill(status=404, body="")
 
@@ -683,11 +686,13 @@ def test_a_questions_pictures_are_shown_fit_and_open_in_full_size(go, run, page,
             device.goto(f"{address}{path}")
             # In one step, since an update can replace the page's parts between two.
             device.wait_for_function("""() => {
-              const [shown, gone] = document.querySelectorAll(".said img");
-              if (!shown?.naturalWidth || !gone?.complete) return false;
+              const [shown, tall, gone] = document.querySelectorAll(".said img");
+              if (!shown?.naturalWidth || !tall?.naturalWidth || !gone?.complete) return false;
+              const text = shown.closest(".said");
               const { width, height } = shown.getBoundingClientRect();
               const link = gone.closest("a");
-              return height > 100 && height <= 288 && width <= innerWidth
+              return text.scrollHeight <= text.clientHeight  // All pictures are in sight.
+                && height > 100 && height <= 288 && width <= innerWidth
                 && Math.abs(width / height - 1.5) < 0.02
                 && link.href.endsWith("gone.png") && link.getBoundingClientRect().height > 10;
             }""")

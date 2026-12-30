@@ -798,8 +798,10 @@ questions, "Why it stopped" on the board, "What it said" in "Needs you", and wha
 paper's story. Nothing in such a text can act on the page. HTML is
 shown as text, and only `http`, `https` and `mailto` links work.
 
-**Pictures** are shown if they were uploaded to the project's own {term}`tracker` or {term}`code host`, such as by dropping them
-into a comment. Pressing one opens it in full size, in a new tab. Every other picture is a link to it, and so is
+**Pictures** are shown if they were uploaded to the project's own {term}`tracker` or {term}`code host` and the text has them as
+Markdown with the full address, `![text](https://…)`, as agents write them. What GitLab and GitHub write
+when you drop a file into a comment isn't shown: GitLab's short address `/uploads/…` and GitHub's `<img>` stay text. Pressing a
+picture opens it in full size, in a new tab. Every other picture with a full address is a link to it, and so is
 one that your browser can't load, such as from a private project. So these are the only other servers that opening a page can
 contact: the tracker's, the code host's, and those they pass the browser on to for the file, as GitHub does. Your browser
 doesn't tell them which page it was on.

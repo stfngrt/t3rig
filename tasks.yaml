@@ -21,20 +21,14 @@ go_live:                        # After a merge, in the main checkout: restart t
   check: uv run python -m t3rig.update status
 
 workflows:                      # Which one a card gets: "The level" in docs/agents/lead.md.
-  small:                        # Says exactly what to change, and is easy to undo. Only builds.
+  small:                        # Texts, looks, docs, settings, and small changes that a test covers.
     steps: [implement]
-  change:                       # The default: anything else that's clear, also an approved spec.
+  change:                       # The default: everything else that's clear, also an approved spec.
     steps: [implement, review]
-    reviews: 1                  # Each check looks once: its findings are fixed, and not looked at again.
-  careful:                      # A mistake would be costly. Also tries the result.
-    steps: [implement, review, try-it]
-    reviews: 1
-  spec:                         # A rough idea. Ends with a spec for a person to approve.
-    steps: [spec, challenge]
-    reviews: 1
+    reviews: 1                  # The review looks once: its findings are fixed, and not looked at again.
+  spec:                         # An idea that nobody could build yet. Ends with a spec to approve.
+    steps: [spec]
     then: change
-  plan:                         # A goal too big for one card.
-    steps: [plan]
 
 # Nobody watches these threads, so none may stop for a permission: `t3rig login --access auto`. Those with
 # `talks` can ask questions, which t3rig brings to the lead first.
@@ -47,53 +41,21 @@ tasks:
     writes_spec: true
     talks: true                 # Asks in rounds, in the same thread. The lead answers first.
     instructions: |
-      Turn this issue into a spec. A builder who has never seen this project or this
-      conversation will build from it alone, and will invent whatever it leaves out. Do not
-      edit files.
+      Turn this issue into a short spec, from which a builder who knows only this card can build. Do not
+      edit files. Read the issue, its comments, docs/glossary.md, and the docs and code it touches. Look
+      facts up yourself, also outside the project, with sources.
 
-      Read the issue, its comments, docs/glossary.md, and the docs and code it touches. Look
-      facts up yourself, without subagents: ask only for decisions. Don't ask about anything you
-      can decide well; decide it and list it. The lead answers what's settled or easy to change
-      later, and passes the rest on to the operator. An answer is the lead's if it says so.
-      If the work rests on something outside this project that you don't know, such as how another
-      tool behaves, research it before writing the spec, also without subagents, and name your
-      sources.
+      Ask only for decisions that change what the operator gets and that nothing settles yet, in one
+      round if you can. Decide the rest. For how something looks, show pictures or something to click.
 
-      Ask in rounds. Before writing the spec, agree in a round how the result will be tested.
-
-      Then write the spec, no longer than the work deserves, with these headings:
-      ## Summary: at most five sentences, for the operator: what they get, what they don't,
-      and what was decided for them. One of them names the level for the build, normal or careful,
-      and why: careful if rule 3 under "The level" in docs/agents/lead.md fits.
-      ## Intent: one sentence on what this is for, with the operator's own words quoted.
-      ## What to build: the behaviour, as its user sees it. Not step-by-step orders.
-      ## Settled decisions: each with its reason, and who made it: the operator, the lead or you.
-      Never give the lead's answer as the operator's.
-      ## Done when: a checklist. Each item can be seen from outside, and says how to check it:
-      the command or action, and what it should show.
+      Then write the spec, no longer than the work deserves:
+      ## Summary: at most five sentences, for the operator: what they get, and what was decided for them.
+      ## Intent: one sentence, with the operator's own words quoted.
+      ## What to build: the behaviour, not step-by-step orders. The smallest version that is useful.
+      ## Decisions: each with who made it: the operator, the lead or you.
+      ## Done when: a few points that can be seen from outside.
       ## Not included: what a builder might add but shouldn't.
-      ## Read first: the files and docs to start from, and why each matters.
-
-      In the spec, name files and functions, never line numbers, which go stale. Prefer the
-      smallest version that is useful by itself. If the issue is really several
-      pieces of work, say so and end with T3RIG BLOCKED, suggesting workflow::plan.
-  challenge:
-    provider: claude-code
-    model: claude-opus-5-6
-    effort: medium
-    mode: auto
-    returns_to: spec
-    comments: false             # Reads the spec cold, as the builder will.
-    instructions: |
-      The description is a spec. You are about to build from it, knowing nothing else. Do not
-      edit files. Below it is the original request, in a person's own words.
-
-      Check it against the code and the original request. Report only what would make a builder
-      go wrong: something they'd have to guess, a claim the code contradicts, a "Done when" item
-      nobody could check, part of the request that was dropped, or work nobody asked for. Check
-      that it starts with ## Summary, at most five sentences, and that the summary matches the
-      rest. Quote the line, and say what's missing. Don't raise wording, style or nice-to-haves. If a careful
-      builder would get it right, pass it.
+      Name files and functions, never line numbers.
   implement:
     provider: claude-code
     model: claude-opus-5-6
@@ -101,126 +63,74 @@ tasks:
     mode: auto
     talks: true                 # Asks the lead when it has a real question. Its card keeps its place.
     instructions: |
-      Read docs/development.md, docs/glossary.md and the docs that apply. Make the smallest
-      change that fully solves the issue, test-first. Address any review findings in the
-      comments. Don't reopen settled decisions. If the issue rests on something that isn't true,
-      or comes after another card that isn't merged and live yet, stop and say so with T3RIG BLOCKED
-      rather than working around it.
-      Before you build, compare the card with the code and the docs. Ask only when a wrong guess would
-      mean rebuilding or change something the operator would notice, and the card, the code and the docs
-      don't settle it. Ask as early as possible, all questions in one round, and commit nothing
-      half-done just to ask. Ask only once nothing of yours runs in the background: until then t3rig
-      doesn't see the questions, and your next reply replaces them. Decide the rest yourself and list it
-      in your report. An answer is the lead's if it says so. The answers go in the pull request: the
-      operator's under "What was asked", the lead's under "Answered by the lead".
-      Before you fix something outside the card, look whether another open branch already has the fix
-      (`git fetch origin`, then the other `origin/issue-<n>`). If so, leave it and say so.
-      The card's level is its current `workflow::` label, which
-      `glab issue view <n> -R stfngrt/t3rig` shows.
-      No such label counts as `change`. Go by the label even if a "Level:" line says otherwise: the
-      operator can change it without a comment. If the work turns out bigger or riskier than that by the
-      rule under "The level" in docs/agents/lead.md, stop with T3RIG BLOCKED and say which level fits and
-      why. Don't change the label yourself.
-      Search the docs for anything your change makes untrue, and correct it: a small card has no
-      reviewer.
-      If origin/main has moved on since this branch started, bring the branch up to date first.
-      Run every check in docs/development.md. If one fails, fix it and run them all again,
-      until everything passes.
-      Then commit, push the branch issue-<n> (this worktree's) to origin, and open its pull
-      request into main on GitHub, or update the one there is, which
-      `gh pr list -R stfngrt/t3rig --head issue-<n>` shows:
+      Make the smallest change that fully does what the card asks, and leave the code around it at least
+      as tidy as it was. Read docs/development.md, docs/glossary.md and the docs that apply. Don't reopen
+      settled decisions. Correct the docs that your change makes untrue, and nothing beyond that.
+
+      Ask only when a wrong guess would mean rebuilding or change something the operator would notice, and
+      the card, the code and the docs don't settle it: early, all at once, and while nothing of yours runs
+      in the background, or t3rig doesn't see it. Decide the rest yourself. If the card rests on something
+      untrue, or comes after another card that isn't live yet, stop with T3RIG BLOCKED.
+
+      Bring the branch up to date with origin/main. Test what's new. Run the tests that your change
+      concerns, ruff, the browser tests if a page changed, and the docs build if the docs did. GitHub runs
+      the whole suite.
+
+      Commit, push the branch issue-<n> (this worktree's) to origin, and open its pull request into main,
+      or update the one that `gh pr list -R stfngrt/t3rig --head issue-<n>` shows:
       - new: `gh pr create -R stfngrt/t3rig --base main --head issue-<n> --title "<title>"
         --body-file <file>`
       - update: `gh api -X PATCH repos/stfngrt/t3rig/pulls/<number> -F body=@<file>`, since
         `gh pr edit` can fail in gh 2.46. For the same reason, use `gh pr view` only with `--json`.
-      The card is on GitLab, and a bare `#<n>` means something else on GitHub. So write none in
-      the pull request, its comments or commit messages, and put one inside a quote in backticks.
-      Commit messages name the card by its full GitLab link, in the text and not in the title.
-      Never use "Closes": t3rig closes the card once the change is merged and live.
-      The pull request's description starts with the card's full GitLab link on the first line,
-      https://gitlab.com/stfngrt/t3rig/-/work_items/<n>. Then it has these headings, in this order:
-      ## What was asked: the operator's own words from the card, quoted.
-      ## What's different for you: two or three sentences, for the operator.
-      ## Answered by the lead: each question on the card that the lead answered instead of the
-      operator, with its answer, so the operator can object. Leave the heading out if there are none.
-      ## Proof: what shows it works. If a page changed, a screenshot or a short recording;
-      otherwise a command's real output, copied as it came. Upload pictures and recordings to
-      the GitLab project and commit none of them. glab 1.53 has no upload option: build a
-      multipart body by hand and send it with `glab api projects/stfngrt%2Ft3rig/uploads
-      -X POST -H "Content-Type: multipart/form-data; boundary=<b>" --input <body-file>`. The
-      relative link it returns doesn't work on GitHub, so use the full address, with the hash and
-      file name from its `url`: `![<what it shows>](https://gitlab.com/-/project/90792594/uploads/<hash>/<file>)`.
-      ## Not checked: what you couldn't check, plainly.
-      Start every comment you post there, answers too, with a line such as "🤖 Claude, the builder of
-      card <n>": you post from the operator's account, and t3rig takes a comment without that line
-      for theirs.
-      If a check sent the card back, say in your report for each finding how you fixed it, or why you
-      didn't: maybe nobody checks the fixes again before the lead compares them with the findings.
-      Answer each comment on a line of the pull request too, with what you changed or why you didn't.
-      This lists the threads:
+      Keep its description short: the card's full GitLab link on the first line, the operator's own words,
+      quoted, what's different for them in two or three sentences, and what shows that it works. Add what
+      the lead answered instead of the operator, and what you couldn't check, if there is any.
+      The card is on GitLab, and a bare `#<n>` means something else on GitHub: write none in the pull
+      request, its comments or commit messages, and never "Closes". Commit messages have the card's full
+      GitLab link in the text.
+
+      If a page changed, show a screenshot. Upload it to the GitLab project and don't commit it: glab 1.53
+      has no upload option, so build a multipart body by hand and send it with
+      `glab api projects/stfngrt%2Ft3rig/uploads -X POST
+      -H "Content-Type: multipart/form-data; boundary=<b>" --input <body-file>`. Use the full address, with
+      the hash and file name from the `url` it returns:
+      `![<what it shows>](https://gitlab.com/-/project/90792594/uploads/<hash>/<file>)`.
+
+      Start every comment you post with a line such as "🤖 Claude, the builder of card <n>": you post from
+      the operator's account, and t3rig takes a comment without that line for theirs.
+      If the review sent the card back, fix its findings, or say why not. Answer each comment on a line and
+      resolve its thread, or GitHub refuses the merge. This lists them, answers one by its first comment's
+      databaseId, and resolves one by its id:
       `gh api graphql -F n=<number> -f query='query($n:Int!){repository(owner:"stfngrt",name:"t3rig"){
       pullRequest(number:$n){reviewThreads(first:100){nodes{id isResolved path line
       comments(first:20){nodes{databaseId body}}}}}}}'`
-      Answer the first comment of a thread, by its databaseId:
       `gh api repos/stfngrt/t3rig/pulls/<number>/comments/<databaseId>/replies -F body=@<file>`
-      Then resolve the thread, by its id, or GitHub refuses the merge:
       `gh api graphql -f id=<id> -f query='mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){
       thread{isResolved}}}'`
       Leave the operator's threads open if you didn't do what they ask, and say why.
-      Wait for the pull request's checks (`gh pr checks <number> -R stfngrt/t3rig`), fix what
-      fails and push again, until they pass. Right after a push, there may be none yet.
-      Report each "Done when" item with what you ran and what it showed, and say plainly what
-      you couldn't check.
+
+      Wait until the pull request's checks pass (`gh pr checks <number> -R stfngrt/t3rig`), and fix what
+      fails. Then report in a few lines: what's done, how you fixed each finding, and what isn't done or
+      checked.
   review:
-    provider: claude-code
-    model: claude-opus-5-6
+    provider: codex
+    model: gpt-6.2-sol
     effort: medium
     mode: auto
     returns_to: implement
     instructions: |
-      Review this branch against main (`git diff origin/main...`), and anything uncommitted,
-      against the issue, and the pull request's description and proof
-      (`gh pr list -R stfngrt/t3rig --head issue-<n>`, then `gh pr view <number> -R stfngrt/t3rig
-      --json title,body,comments`; without `--json` it fails). Do not edit files,
-      commit or push. Check every "Done when" item yourself, without relying on the
-      implementer's report, and compare the result with the operator's own words in the card,
-      not only with "Done when". Search the docs for anything the change makes untrue. Report
-      tests or check settings that were removed or loosened without the card asking for it.
-      Report only real problems: bugs, missing tests, unmet items, untrue docs, or work the
-      issue didn't ask for, each with path:line and why it matters. The pull request must say,
-      in order: the card's full GitLab link on the first line, the operator's own words, what's
-      different for them, the questions the lead answered if there are any, the proof, and what
-      wasn't checked. Neither it nor a commit message may use "Closes" or a bare `#<n>`, which
-      means something else on GitHub.
-      Compare those questions with the card: none is missing, and none of the lead's answers is
-      given as the operator's.
-      If your message names checks that looked at the card before, such as `try-it`, decide whether each
-      is needed again, and in its form say so with a T3RIG SKIP line if it isn't:
-      - Only if nothing but tests, docs or the git history differs from the commit it looked at. Look at
-        the list of files yourself, and expect the fixes for your findings to stay within them too.
-      - Everything that changes how t3rig or its agents behave is the program: `src/`, `tasks.yaml`,
-        `pyproject.toml`, `AGENTS.md` and `docs/agents/`. If any of it differs, give no line. The same
-        goes for files that are neither tests nor docs, such as `uv.lock` and `.github/`.
-      - Name as little as possible, such as `tests/test_reviews.py` or `docs/tasks.md`. Never name `docs`
-        as a whole: that covers `docs/agents/`.
-      - Give no line if you're in doubt, or if the operator or the lead asked for a try-out in a comment.
-        Read those on the card and on the pull request, also on its lines and in its reviews:
-        `gh api --paginate repos/stfngrt/t3rig/pulls/<number>/comments` and the same with `/reviews`.
-      With a line, also say in your review on the pull request which check isn't needed and why, and that
-      it still runs if the fix touches anything else.
-      Report everything now: the fixes may not be reviewed again. If the card was reviewed before,
-      check whether those findings are fixed, what else changed since and what that broke.
-      Post your review on the pull request too, in one go, with each problem on the line it's about:
-      `gh api repos/stfngrt/t3rig/pulls/<number>/reviews --input <file>`. The file is JSON:
-      {"event": "COMMENT", "body": "<your result, short>", "comments": [{"path": "<file>",
-      "line": <line in the new version>, "side": "RIGHT", "body": "<the problem and why it matters>"}]}
-      GitHub takes only lines that the diff shows. A problem anywhere else goes in the body, with its
-      path:line. Comment on a line only if something has to change: GitHub refuses the merge until
-      each one is resolved. Start the body and every comment with a line such as "🤖 Claude, the
-      reviewer of card <n>": you post from the operator's account, and t3rig takes a comment without
-      that line for theirs. Use no bare `#<n>` there either. Your reply here still names every
-      problem.
-  try-it:                       # Uses the result. `review` has read the code already.
+      Review this branch against main (`git diff origin/main...`) and against the card and the operator's
+      own words in it. Do not edit files, commit or push. You look once, so report everything now.
+
+      Report only real problems: bugs, something the card asks for that's missing, work nobody asked for, a
+      test or check that was removed or loosened without the card asking for it, a missing test for what
+      could break, docs that are untrue now, and code that makes the next change harder. Not wording or
+      taste. Run a test or try something where reading leaves you in doubt. GitHub has run the whole suite.
+
+      You have no network here, so post nothing: t3rig puts your reply on the card and sends it to the
+      builder. The card's text above is all of it. Run tests with `uv run --no-sync`. Name each problem
+      with its path:line, what's wrong and why it matters, in a few lines.
+  try-it:                       # In no workflow any more. It goes once cards 64 and 70, which have it, are live.
     provider: claude-code
     model: claude-opus-5-6
     effort: medium
@@ -251,30 +161,9 @@ tasks:
       `gh pr comment <number> -R stfngrt/t3rig --body-file <file>`), starting with a line such as
       "🤖 Claude, the tester of card <n>": you post from the operator's account, and t3rig takes a
       comment without that line for theirs. Use no bare `#<n>` there: it means something else on GitHub.
-  plan:
-    provider: claude-code
-    model: claude-opus-5-6
-    effort: medium
-    mode: auto
-    waits: true
-    instructions: |
-      This goal is too big for one card. If its child issues don't exist yet, propose them:
-      few, each useful and checkable by itself, in order, with what each depends on. End with
-      T3RIG BLOCKED so a person can agree. Once they have, create the agreed issues with
-      `glab issue create -R stfngrt/t3rig`, linking this one and labelled workflow::spec or workflow::change.
-      Never give them a column: a person approves each one. Then wait for them.
-      When they're all done, check the combined result against the goal and report.
   paper:                        # Writes `t3rig paper`.
     provider: claude-code
     model: claude-opus-5-6
     effort: medium
     mode: auto
     instructions: You are the editor of this project's daily paper.
-  research:
-    provider: claude-code
-    model: claude-opus-5-6
-    effort: medium
-    mode: auto
-    instructions: |
-      Investigate the issue without editing files. Report evidence with sources, and a
-      recommendation. List any decision only a person can make.

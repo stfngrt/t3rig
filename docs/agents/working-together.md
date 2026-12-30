@@ -15,9 +15,9 @@ flowchart TD
     Lead -->|answers questions first, or passes them on, and asks its own, by command| t3rig
     Operator -->|answers the rest and the lead on Needs you| t3rig
     Operator -->|permissions, in T3| Agents
-    Agents -->|builder opens it, checks add remarks| MR[Merge request]
+    Agents -->|builder opens it| MR[Merge request]
     Operator -->|merges or comments| MR
-    Lead -->|comments, merges on the operator's yes| MR
+    Lead -->|reads it, merges it or sends it back| MR
     t3rig <-->|reads state and comments, goes live after the merge| MR
     linkStyle 2 stroke:#e8590c,stroke-width:5px
 ```
@@ -26,10 +26,10 @@ flowchart TD
 
 | Who | Does | Doesn't |
 |---|---|---|
-| Operator | Says what's wanted, approves specs and merges, answers what the lead can't and what it asks | |
-| Lead | Creates cards, picks their level, moves approved ones to Ready, answers the steps' questions first and passes the rest on to the operator, checks results, merges when the operator says so. Makes simple changes the operator asked for in small pull requests that it merges itself, as `lead.md` describes | Write any other code, open other merge requests or go live |
+| Operator | Says what's wanted, approves specs, answers what the lead can't and what it asks. Decides on merges that could lose data or change what agents may do | |
+| Lead | Creates cards, picks their level, moves approved ones to Ready, answers the steps' questions first and passes the rest on to the operator, checks results and merges them, or asks first where `lead.md` says so. Makes simple changes the operator asked for in small pull requests that it merges itself, as `lead.md` describes | Write any other code, open other merge requests or go live |
 | Planning thread | Settles one topic with the operator and records it on its ticket | Create cards, move them to Ready, or change code |
-| Steps (builder, reviewer, tester) | Work on one card. The builder asks the lead when it has a real question, runs the tests, commits and opens the merge request; the reviewer checks it; on a careful card, the tester then uses the result | Approve, merge, or write in other steps' threads |
+| Steps (builder, reviewer) | Work on one card. The builder asks the lead when it has a real question, runs the tests, commits and opens the merge request; the reviewer checks it once | Approve, merge, or write in other steps' threads |
 | t3rig | Starts the steps for Ready cards in their order, wakes the lead when something changed or an agent works for long, and goes live after the merge | Decide what gets built |
 
 ## Handing over from planning

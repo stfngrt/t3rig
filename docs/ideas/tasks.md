@@ -4,16 +4,16 @@ In t3rig you don't keep a team of agents. You describe jobs, and each time a job
 everything it needs on the card.
 
 ```{picture} workflow
-The workflow "careful" in the settings: ready-check, implement, review and try-it, in that order.
+The workflow "careful" in the settings: implement, review and try-it, in that order.
 ```
 
 ## Roles and workflows
 
 - **A {term}`role` is a job:** its instructions in plain words, which model does it, and what that may do. `review` is one.
-- **A {term}`workflow` is an order of roles.** `change` is ready-check, then implement, then review.
+- **A {term}`workflow` is an order of roles.** `change` is implement, then review.
 - **A {term}`step` is one role's turn on one card.** For each, t3rig starts an agent in its own T3 thread.
 
-The repair shop's card uses `change`. So three jobs were done for it, by three agents that never talked to each other.
+The repair shop's card uses `change`. So two jobs were done for it, by two agents that never talked to each other.
 
 ## Each step reads the card
 

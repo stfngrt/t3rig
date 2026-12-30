@@ -104,7 +104,7 @@ In a script, use a function instead of the alias: `tryout() { uv run python test
   `end one 1 $'Fine.\nT3RIG SKIP try-it [tests] Only a test changed.'`.
 - **The agents' other replies:** `end --line "T3RIG CHANGES"` for findings, `--line "T3RIG BLOCKED"`, and
   `--line ""` for [questions](tasks.md#questions), such as `end one 1 "$(cat round.md)" --line ""`. A `ready-check` can end with
-  `--line "T3RIG WAIT #2"`. `--status failed` is a run that broke. This is one that Claude's usage
+  `--line "T3RIG WAIT #2"`. Both `ready-check` and `implement` can ask. `--status failed` is a run that broke. This is one that Claude's usage
   limit stopped, with a reset time that's soon: `end one 1 "You've hit your 5-hour limit · resets 3:20pm (Europe/Berlin)" --line ""
   --status failed`. t3rig goes on two minutes after that time.
 - **The operator:** `say one 1 "Blue"` types in the T3 thread of the card's newest step. `comment`, also `--on pull`, `line` or `review`, `move` to a column, and `label`, which
@@ -129,8 +129,9 @@ In a script, use a function instead of the alias: `tryout() { uv run python test
   that ends in 48 hours, `sign-in one -1` with one that has ended, and `--access` sets its level. Renew it on
   the page or with `tryout t3rig one login --access auto`. `fail one renewal` lets the next renewal fail. The
   stand-in for T3 refuses a sign-in that has ended.
-- **Its project** is in `app` in its folder, with a small `tasks.yaml` that has this repository's
-  workflows. Change that one, or start with another: `start --tasks <file>`. A card's worktree is there
+- **Its project** is in `app` in its folder, with a small `tasks.yaml` like this repository's. Beside
+  that, it has a step `ready-check`, which asks and waits before the build in `change` and `careful`, and the workflow `build`
+  without it. Change that one, or start with another: `start --tasks <file>`. A card's worktree is there
   too, for git by hand, such as `git merge origin/main` when its pull request is behind.
 - **t3rig updates itself:** `start one --itself 2d5d045` makes a project that is t3rig at that commit, or with `.` as
   it is in this checkout. `service one start` runs it as systemd would, again after a crash, too.

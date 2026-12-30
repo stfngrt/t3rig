@@ -27,7 +27,7 @@ The bicycle repair shop's card, "Let customers cancel an appointment", touches e
 1. **You move it to Ready.** On the board, it now has the label of that column.
 2. **t3rig sees it** the next time it looks, which it does every 30 seconds. It makes a copy of the code for the card and starts an agent in it.
 3. **The agent asks** how late customers can cancel. t3rig puts the question on the card and on "Needs you". You answer.
-4. **The next agent builds it** on the card's own branch, and opens a merge request.
+4. **The same agent builds it** on the card's own branch, and opens a merge request.
 5. **Another one reviews it,** and t3rig hands what it found to the builder, which fixes it.
 6. **You merge.** t3rig notices, runs the shop's command that updates the website, and closes the card.
 

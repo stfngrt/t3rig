@@ -35,8 +35,8 @@ A {term}`workflow` is the list of steps that a card goes through. Before a card 
 | Workflow | For | What happens |
 |---|---|---|
 | `small` | Exactly this one thing, and easy to undo | An agent builds it. Nobody reviews it but you |
-| `change`, the default | Anything else that's clear | An agent looks for gaps and asks. Then it's built and reviewed |
-| `careful` | Work where a mistake would be costly | As `change`, and another agent tries the result |
+| `change`, the default | Anything else that's clear | An agent builds it, and asks you first if something important is unclear. Another reviews it |
+| `careful` | Work where a mistake would be costly | As `change`, and a third agent tries the result |
 | `spec` | A rough idea | An agent asks until it's clear and writes it down. You approve that before anyone builds |
 
 If you're in doubt, take the default.

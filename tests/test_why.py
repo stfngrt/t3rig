@@ -30,7 +30,7 @@ def label(runner, choice):
 
 
 def asks(r):
-    label(r, "task::ready-check")
+    label(r, "task::implement")
     r.tick()
     reply(r, f"1. {FOREIGN}? Yes.")
 

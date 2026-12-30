@@ -23,23 +23,21 @@ go_live:                        # After a merge, in the main checkout: restart t
 workflows:                      # Which one a card gets: "The level" in docs/agents/lead.md.
   small:                        # Says exactly what to change, and is easy to undo. Only builds.
     steps: [implement]
-  change:                       # The default. Asks before building.
-    steps: [ready-check, implement, review]
+  change:                       # The default: anything else that's clear, also an approved spec.
+    steps: [implement, review]
     reviews: 1                  # Each check looks once: its findings are fixed, and not looked at again.
   careful:                      # A mistake would be costly. Also tries the result.
-    steps: [ready-check, implement, review, try-it]
-    reviews: 1
-  build:                        # Nothing left to ask: an approved spec, or the lead settled it.
-    steps: [implement, review]
+    steps: [implement, review, try-it]
     reviews: 1
   spec:                         # A rough idea. Ends with a spec for a person to approve.
     steps: [spec, challenge]
     reviews: 1
-    then: build
+    then: change
   plan:                         # A goal too big for one card.
     steps: [plan]
 
-# Nobody watches these threads, so none may stop to ask: `t3rig login --access auto`.
+# Nobody watches these threads, so none may stop for a permission: `t3rig login --access auto`. Those with
+# `talks` can ask questions, which t3rig brings to the lead first.
 tasks:
   spec:
     provider: claude-code
@@ -96,45 +94,33 @@ tasks:
       that it starts with ## Summary, at most five sentences, and that the summary matches the
       rest. Quote the line, and say what's missing. Don't raise wording, style or nice-to-haves. If a careful
       builder would get it right, pass it.
-  ready-check:                  # Asks before building what a builder would have to guess.
-    provider: claude-code
-    model: claude-opus-5-6
-    effort: medium
-    mode: auto
-    talks: true
-    waits: true                 # For the cards it comes after.
-    instructions: |
-      You check this card before anyone builds it. Do not edit files.
-      First see whether it says that it comes after other cards, such as "Blocked by #12". If one
-      isn't merged and live (closed, in Done), ask nothing yet: say which in a sentence, and end with
-      T3RIG WAIT and their numbers. You start again once they are. This worktree may then be older
-      than they are, so compare the card with `origin/main`, after `git fetch origin`.
-
-      Then check three things and nothing about style:
-      1. Does it say why it exists, and what the operator asked for in their own words?
-      2. Would a builder have to guess something that changes the result?
-      3. Is anything in it untrue, compared with the code and the docs?
-      What the code or the docs answer, add to your reply yourself. What they don't, ask. The lead answers what's settled or easy to change later,
-      and passes the rest on to the operator. An answer is the lead's if it says so.
-      The builder can't see what was said in T3, so your final reply repeats every question with
-      its answer and says whether the lead or the operator gave it, and adds what you found. If
-      nothing needs asking, say so and finish.
   implement:
     provider: claude-code
     model: claude-opus-5-6
     effort: medium
     mode: auto
+    talks: true                 # Asks the lead when it has a real question. Its card keeps its place.
     instructions: |
       Read docs/development.md, docs/glossary.md and the docs that apply. Make the smallest
       change that fully solves the issue, test-first. Address any review findings in the
       comments. Don't reopen settled decisions. If the issue rests on something that isn't true,
-      stop and say so with T3RIG BLOCKED rather than working around it.
+      or comes after another card that isn't merged and live yet, stop and say so with T3RIG BLOCKED
+      rather than working around it.
+      Before you build, compare the card with the code and the docs. Ask only when a wrong guess would
+      mean rebuilding or change something the operator would notice, and the card, the code and the docs
+      don't settle it. Ask as early as possible, all questions in one round, and commit nothing
+      half-done just to ask. Ask only once nothing of yours runs in the background: until then t3rig
+      doesn't see the questions, and your next reply replaces them. Decide the rest yourself and list it
+      in your report. An answer is the lead's if it says so. The answers go in the pull request: the
+      operator's under "What was asked", the lead's under "Answered by the lead".
+      Before you fix something outside the card, look whether another open branch already has the fix
+      (`git fetch origin`, then the other `origin/issue-<n>`). If so, leave it and say so.
       The card's level is its current `workflow::` label, which
       `glab issue view <n> -R stfngrt/t3rig` shows.
-      `workflow::build` or no such label counts as `change`. Go by the label even if a "Level:"
-      line says otherwise: the operator can change it without a comment. If the work turns out
-      bigger or riskier than that by the rule under "The level" in docs/agents/lead.md, stop with
-      T3RIG BLOCKED and say which level fits and why. Don't change the label yourself.
+      No such label counts as `change`. Go by the label even if a "Level:" line says otherwise: the
+      operator can change it without a comment. If the work turns out bigger or riskier than that by the
+      rule under "The level" in docs/agents/lead.md, stop with T3RIG BLOCKED and say which level fits and
+      why. Don't change the label yourself.
       Search the docs for anything your change makes untrue, and correct it: a small card has no
       reviewer.
       If origin/main has moved on since this branch started, bring the branch up to date first.

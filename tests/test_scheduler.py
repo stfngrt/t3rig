@@ -406,7 +406,7 @@ def test_an_idea_becomes_an_approved_spec(speccing):
     speccing.tick()
     reply(speccing, "clear\nT3RIG DONE")
     card = board.rows["1"]
-    assert card.state == "blocked" and card.labels == {"workflow::build"}
+    assert card.state == "blocked" and card.labels == {"workflow::change"}
     assert "Your approval is needed" in board.notes["1"][-1] and not speccing.runs
 
     board.comment("1", "ship it")
@@ -427,7 +427,7 @@ def test_a_handover_survives_a_failed_move(speccing):
     board.fail = False
     again = Scheduler(speccing.project, board, speccing.t3, speccing.path)
     again.tick()
-    assert board.rows["1"].state == "blocked" and board.rows["1"].labels == {"workflow::build"}
+    assert board.rows["1"].state == "blocked" and board.rows["1"].labels == {"workflow::change"}
     assert not again.runs
 
 
@@ -755,9 +755,8 @@ def test_a_careful_spec_is_tried_after_the_review(speccing):
 
     step("spec", "## Summary\nLevel: careful\nT3RIG DONE")
     step("challenge", "clear\nT3RIG DONE")
-    labels = board.rows["1"].labels - {"workflow::build"} | {"workflow::careful"}
+    labels = board.rows["1"].labels - {"workflow::change"} | {"workflow::careful"}
     board.rows["1"] = replace(board.rows["1"], state="ready", labels=labels)
-    step("ready-check", "clear\nT3RIG DONE")
     step("implement", "built\nT3RIG DONE")
     step("review", "a bug\nT3RIG CHANGES")
     step("implement", "fixed\nT3RIG DONE", "Back to")
@@ -769,30 +768,26 @@ def test_a_careful_spec_is_tried_after_the_review(speccing):
     assert "after review and try-it ran" in board.notes["1"][-1]
 
 
-def test_this_repository_asks_before_building_and_skips_it_after_a_spec(monkeypatch, capsys):
+def test_this_repositorys_cards_start_with_a_builder_that_may_ask(monkeypatch, capsys):
     own = load_project(Path("tasks.yaml"))
-    assert own.workflows["change"].steps == ("ready-check", "implement", "review")
-    assert own.workflows["build"].steps == ("implement", "review")
-    assert own.workflows["spec"].then == "build" and own.tasks["ready-check"].talks
+    assert own.workflows["change"].steps == ("implement", "review")
+    assert own.workflows["careful"].steps == ("implement", "review", "try-it")
+    assert own.workflows["spec"].then == "change" and own.tasks["implement"].talks
+    assert "ready-check" not in own.tasks and "build" not in own.workflows
     assert own.default == "change" and own.tasks["review"].returns_to == "implement"
     assert own.tasks["try-it"].returns_to == "implement"
     looks = {name: flow.reviews for name, flow in own.workflows.items() if own.has_checks(flow)}
-    assert looks == {"change": 1, "careful": 1, "build": 1, "spec": 1}
+    assert looks == {"change": 1, "careful": 1, "spec": 1}
     # Where a card's place, and a no at its merge request, begin.
-    assert (
-        own.place_from(own.workflows["small"]) == 0
-        and own.place_from(own.workflows["careful"]) == 1
-    )
+    assert {own.place_from(own.workflows[name]) for name in ("small", "change", "careful")} == {0}
     board = FakeBoard()
-    for card, name in [("2", "build"), ("3", "small"), ("4", "careful")]:
+    for card, name in [("2", "small"), ("3", "careful")]:
         labels = frozenset({f"workflow::{name}"})
         board.rows[card] = replace(board.rows["1"], id=card, labels=labels)
     gitlab = replace(TRACKERS["gitlab"], connect=lambda config: board)
     monkeypatch.setitem(TRACKERS, "gitlab", gitlab)
     assert main(["preview"]) == 0
     out = capsys.readouterr().out
-    assert "#1 [Ready] Title: workflow::change (ready-check → implement → review)" in out
-    assert "#2 [Ready] Title: workflow::build (implement → review)" in out
-    assert "#3 [Ready] Title: workflow::small (implement)" in out
-    careful = "ready-check → implement → review → try-it"
-    assert f"#4 [Ready] Title: workflow::careful ({careful})" in out
+    assert "#1 [Ready] Title: workflow::change (implement → review)" in out
+    assert "#2 [Ready] Title: workflow::small (implement)" in out
+    assert "#3 [Ready] Title: workflow::careful (implement → review → try-it)" in out

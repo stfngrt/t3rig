@@ -10,7 +10,7 @@ The page "Settings" with the number of cards worked on at once, the default work
 ## Faster
 
 - **Merge soon.** Usually, a finished card that waits for you is what holds up the next one.
-- **Choose `small`** for what's tiny and exact. It skips the questions and the review.
+- **Choose `small`** for what's tiny and exact. It skips the review.
 - **Raise "Cards worked on at once".** It isn't always quicker: [why fewer can be faster](../ideas/places.md).
 
 ## Cheaper
@@ -35,7 +35,7 @@ Each step is an agent that uses your Claude or Codex account. To use less:
 prices". "Edit" beside a workflow lets you add steps, take them out and drag them into another order.
 
 ```{picture} workflow
-The page of the workflow "careful" with its four steps, which can be moved, and its review rounds.
+The page of the workflow "careful" with its three steps, which can be moved, and its review rounds.
 ```
 
 With "+ New role" and "+ New workflow" you make your own, such as a check that only reads your texts.

@@ -17,9 +17,9 @@ A bicycle repair shop wants customers to cancel appointments online. The guide f
 
 1. You write the card "Let customers cancel an appointment" and move it to Ready.
 2. An agent reads it and asks how late people may cancel. You pick "Until the evening before".
-3. Another agent builds it, runs the tests and opens a {term}`merge request`: the change, ready to be looked at and
+3. The same agent builds it, runs the tests and opens a {term}`merge request`: the change, ready to be looked at and
    taken over.
-4. A third one reviews it and finds that the link still works after the appointment. The builder fixes that.
+4. Another one reviews it and finds that the link still works after the appointment. The builder fixes that.
 5. You look at the result and merge it. t3rig brings it into use and closes the card.
 
 ## What it takes off your hands

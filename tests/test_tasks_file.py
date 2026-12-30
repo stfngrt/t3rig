@@ -100,7 +100,7 @@ def test_every_other_field_is_changed_and_goes_back(which):
         "provider": "codex" if known["tasks.implement.provider"] != "codex" else "claude-code",
         "mode": "full-access",
         "instructions": LONG,
-        "talks": True,
+        "talks": not known["tasks.implement.talks"],
         "comments": False,
         "waits": True,
     }

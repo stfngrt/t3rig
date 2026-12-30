@@ -51,10 +51,9 @@ labels send the card to Needs answer.
 | Label | Steps | For |
 |---|---|---|
 | `workflow::small` | implement | An exact change in one area that's easy to undo, and that a test or the pipeline covers |
-| none, or `workflow::change` | ready-check → implement → review | Anything else that's clear, or in doubt |
-| `workflow::careful` | ready-check → implement → review → try-it | Work where a mistake could lose work or data, stop all cards, merge or go live wrongly, or widen what agents may do |
-| `workflow::build` | implement → review | An approved spec, or a card whose open questions the lead settled in its description, small enough for one agent in one go. Not if a mistake would be costly: that's `careful` |
-| `workflow::spec` | spec → challenge, approval, then `workflow::build` or `workflow::careful` | A rough idea, or an unknown to research |
+| none, or `workflow::change` | implement → review | Anything else that's clear, such as an approved spec, or in doubt |
+| `workflow::careful` | implement → review → try-it | Work where a mistake could lose work or data, stop all cards, merge or go live wrongly, or widen what agents may do |
+| `workflow::spec` | spec → challenge, approval, then `workflow::change` or `workflow::careful` | A rough idea, or an unknown to research |
 | `workflow::plan` | plan | A goal too big for one card |
 | `task::...` | That task alone, such as `task::research` | One-off work |
 
@@ -77,11 +76,11 @@ enforce them.
 
 - **With `merge_requests`,** a card keeps its place from when its {term}`builder` starts until it's
   merged and live, closed or withdrawn (moved to Done or to no column, for example). In Approve it
-  still has it, and in Needs answer after a build too. With one place, no other card that builds starts meanwhile, not even its first check.
+  still has it, and in Needs answer too, also while its builder waits for answers. With one place, no other card that builds starts meanwhile, not even a step before its build.
 - **A card that builds nothing to merge,** such as a spec or a plan, needs no place. It starts when fewer
   cards than `max_parallel` have an agent at work, past cards in Ready that wait for a place. So specs
   and plans go on while a merge waits.
-- **Before its build,** or without one, a card takes a place only while an agent works on it. One that waits for answers
+- **Before its build,** if its workflow has steps before it, or without one, a card takes a place only while an agent works on it. One that waits for answers
   or for a spec's approval holds nobody up. When its answers come, the {term}`conversation` carries on
   at once, even if that makes one card too many, but its builder waits for a place, in In progress. It
   goes before the cards in Ready.
@@ -112,23 +111,23 @@ For each step, t3rig:
    on in the same thread. An agent that Claude's usage limit stopped [goes on by
    itself](tasks.md#usage-limits) after the reset.
 
-### `small`, `change`, `careful` and `build`
+### `small`, `change` and `careful`
 
-1. **ready-check** (only in `change` and `careful`) checks that the card says why it exists and what the operator asked for in their own
-   words, that a builder wouldn't have to guess something that changes the result, and that nothing in it is untrue. What the code or the
-   docs answer, it adds itself. It asks the rest in {term}`question rounds <question round>`, with a recommended answer. If a card it comes after isn't live yet, it waits for that first,
-   by itself. Its last reply repeats the answers, and says whether the lead or the operator gave each.
-2. **implement** changes the code, runs every check in {doc}`development` and fixes what fails
+1. **implement** first compares the card with the code and the docs. It asks only when a wrong guess would
+   mean rebuilding or change something the operator would notice, in one {term}`question round`, as early as
+   possible and with a recommended answer. It decides the rest itself, and lists it in its report. If a card
+   it comes after isn't live yet, or something in it is untrue, it stops with `T3RIG BLOCKED`.
+   Then it changes the code, runs every check in {doc}`development` and fixes what fails
    until they all pass. t3rig runs no checks itself. In this repository it then commits, pushes
    `issue-<n>`, opens or updates the merge request, and fixes what fails in its pipeline. It also
    corrects docs the change makes untrue. A `small` card has only this step.
-3. **review** (not in `small`) reads the branch against `main` and the merge request's text and
+2. **review** (not in `small`) reads the branch against `main` and the merge request's text and
    proof, and compares them with the operator's own words and the docs. It also reports tests or check settings that were removed or loosened
    without the card asking for it. It posts its review on the
    merge request, each problem on the line it's about. If they pass, the card moves on. If not, it goes
    back to implement, in the same thread, which fixes each problem, answers it and resolves its comment.
    The review doesn't look again after that, with `reviews: 1` as here.
-4. **try-it** (only in `careful`) uses the result as the operator would, instead of reading the code.
+3. **try-it** (only in `careful`) uses the result as the operator would, instead of reading the code.
    It works with a throwaway project, state, board and T3 on this machine, never the real ones, and
    reports what it did, what it saw and what it couldn't try, also on the merge request. Problems go
    back to implement, and then the card goes on to Approve. After a no in Approve, it's
@@ -152,10 +151,11 @@ the fixes with the findings, or reads work that nobody reviewed itself, before i
 2. **challenge** reads only that description, and sends it back if a builder would have to guess, or if the summary doesn't match the rest. That
    goes back to spec's own thread, which knows its answers and may ask again. Then the spec goes on to the
    operator with "Not checked again", since challenge looks only once here too.
-3. The card goes to **Needs answer** with its label changed to `workflow::build`. Moving it to Ready
+3. The card goes to **Needs answer** with its label changed to `workflow::change`. Moving it to Ready
    approves the spec and starts implement, in the same worktree. The spec's summary names the level
    for the build. If that's careful, the lead changes the label to `workflow::careful` before it asks
-   the operator, and approving starts with ready-check instead.
+   the operator, and try-it then runs too. t3rig doesn't know whether the card has to wait for
+   another one, so the lead says so when it brings the spec.
 
 ### How a card stops
 
@@ -197,7 +197,7 @@ move by a person, which can stop its work. t3rig doesn't guess which column was 
 {term}`place` until someone does.
 
 :::{admonition} In this repository
-The `spec` and `ready-check` tasks have `talks`. Section 6 says who answers what. Also:
+The `spec` and `implement` tasks have `talks`. Section 6 says who answers what. Also:
 
 - **Questions in a conversation** the lead answers first, by the rule under "A card asks questions" in its
   instructions. The operator can object on t3rig's pages at once, or at the merge request, which lists the lead's answers.
@@ -252,7 +252,7 @@ counts as the operator's. Without a lead, all of it is the operator's.
 |---|---|---|---|
 | Say what's wanted | Operator | T3 (to the lead) or GitLab | There's no card |
 | Move a card to Ready | Operator; lead for work the operator asked for or approved | GitLab or the board page | It stays where it is |
-| Answer questions in a conversation | Lead; operator for those it can't answer | The lead by command. The operator on the page Needs you or the card's page, in T3 in the card's thread, or on GitLab: comment, then Ready | After 15 minutes the lead's go to the operator. Then it stays in Needs answer with its thread open. Other cards go on |
+| Answer questions in a conversation | Lead; operator for those it can't answer | The lead by command. The operator on the page Needs you or the card's page, in T3 in the card's thread, or on GitLab: comment, then Ready | After 15 minutes the lead's go to the operator. Then it stays in Needs answer with its thread open. Other cards go on, unless its builder asked: then it keeps its place, and with `max_parallel: 1` they wait, except specs and plans |
 | Answer any other card in Needs answer | Operator; lead if the answer is already known | GitLab: comment, then Ready. The operator also on the card's page | It stays in Needs answer. Other cards go on, unless it was built already: then it keeps its place, and with `max_parallel: 1` they wait, except specs and plans |
 | Answer the lead's own questions | Operator | The page Needs you or the card's page | The lead waits. Cards go on |
 | Approve a spec | Operator; the lead then moves the card | GitLab or the board page. The operator also on the card's page | It stays in Needs answer. Nothing is built |

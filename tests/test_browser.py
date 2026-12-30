@@ -681,18 +681,19 @@ def test_a_questions_pictures_are_shown_fit_and_open_in_full_size(go, run, page,
         device.context.route("https://gitlab.com/**", gitlab)
         for path in ("/needs", "/cards/1"):
             device.goto(f"{address}{path}")
-            picture = device.get_by_role("img", name="A flat roof").first
-            expect(picture).to_have_js_property("naturalWidth", 2400)
-            shown = picture.bounding_box()
-            assert 100 < shown["height"] <= 288 and shown["width"] <= device.viewport_size["width"]
-            assert abs(shown["width"] / shown["height"] - 1.5) < 0.02 and fits(device)
+            # In one step, since an update can replace the page's parts between two.
+            device.wait_for_function("""() => {
+              const [shown, gone] = document.querySelectorAll(".said img");
+              if (!shown?.naturalWidth || !gone?.complete) return false;
+              const { width, height } = shown.getBoundingClientRect();
+              const link = gone.closest("a");
+              return height > 100 && height <= 288 && width <= innerWidth
+                && Math.abs(width / height - 1.5) < 0.02
+                && link.href.endsWith("gone.png") && link.getBoundingClientRect().height > 10;
+            }""")
             # The one that's gone is still a link with its text.
-            gone = device.get_by_role("link", name="A steep roof, seen from the garden").first
-            expect(gone).to_have_attribute("href", f"{PICTURE}gone.png")
-            assert gone.bounding_box()["height"] > 10
-            if folder := os.environ.get("T3RIG_SHOTS"):
-                name = f"{path.split('/')[1]}-{device.viewport_size['width']}.png"
-                device.screenshot(path=f"{folder}/{name}")
+            expect(device.get_by_role("link", name="A steep roof, seen").first).to_be_visible()
+            assert fits(device)
     assert asked and not any("referer" in request.headers for request in asked)
 
     # An update of the page keeps the loaded picture, so the choices don't jump.

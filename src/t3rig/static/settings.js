@@ -1,6 +1,7 @@
 // The Settings page and the ones behind it: saving a form, a workflow's steps, the tags, and what isn't in
 // git yet. Only what was edited is sent, with the values in tasks.yaml that the page showed, so an old page
 // can't undo a newer tasks.yaml. Nothing that was typed is lost by an error, or by saving another part.
+// It's loaded without `defer`, before the page's body, or a quick press would be lost.
 
 // A field that's disabled, such as the review rounds of a workflow without checks, doesn't count.
 const fieldsOf = (form) => [...form.querySelectorAll("[name]:enabled")];
@@ -385,5 +386,5 @@ document.addEventListener("pointerdown", (event) => {
 // Or the browser takes a step that's flicked into place for a scroll, and swallows the next tap.
 document.addEventListener("touchstart", (event) => event.target.closest(".steps .handle") && event.preventDefault(), { passive: false });
 
-forms().forEach(redraw);
+document.addEventListener("DOMContentLoaded", () => forms().forEach(redraw));
 document.addEventListener("htmx:afterSwap", () => forms().filter((x) => x.matches("[data-tag]")).forEach(redraw));

@@ -1,12 +1,15 @@
 """The try-outs' stand-ins, in `tryout.py`: one card from Ready to live, through the real `t3rig`
 command and real git, so that they can't fall behind the code unnoticed."""
 
+import errno
 import io
 import json
 import os
 import re
 import shutil
 import signal
+import socket
+import struct
 import subprocess
 import threading
 import time
@@ -252,8 +255,29 @@ def ask(page, path, **body):
         return error.code, error.read().decode()
 
 
-def test_a_card_goes_through_a_workflow_made_on_the_page(go):
+def given_away(port):
+    """Whether the system gives this port to a program that asks for a free one, or for an outgoing
+    connection: each asks here with only this port to choose from."""
+    ip_local_port_range = 51  # From Linux's in.h, since Python doesn't have it.
+    only = struct.pack("I", port << 16 | port)
+    for take in (lambda s: s.bind(("127.0.0.1", 0)), lambda s: s.connect(("127.0.0.1", 9))):
+        with socket.socket() as asks:
+            asks.setsockopt(socket.IPPROTO_IP, ip_local_port_range, only)
+            try:
+                take(asks)
+            except ConnectionRefusedError:  # Nobody listens there, but it got the port.
+                return True
+            except OSError as error:
+                assert error.errno in (errno.EADDRINUSE, errno.EADDRNOTAVAIL)
+            else:
+                return True
+    return False
+
+
+def test_a_card_goes_through_a_workflow_made_on_the_page(go, tmp_path):
     go("start", "one")
+    port = int((tmp_path / "one" / "page.port").read_text())
+    assert not given_away(port)  # Or t3rig couldn't start at times.
     assert go("labels", "one").strip() == "there are no labels"
     assert "label workflow::change" in go("t3rig", "one", "setup")
     assert "column Ready" not in go("t3rig", "one", "setup")  # It's all there now.

@@ -6,13 +6,13 @@ from contextlib import suppress
 from datetime import datetime, timedelta
 from typing import Any
 
-from t3rig import questions
-from t3rig.boards import Card, card_ref
-from t3rig.mcp import SignIn
-from t3rig.project import APPROVE
-from t3rig.prompts import digest, fingerprint
-from t3rig.scheduler import Run, Scheduler, by_id, planned, unreviewed
-from t3rig.threads import TaskError
+from t3rig.config.project import APPROVE
+from t3rig.services.boards import Card, card_ref
+from t3rig.t3.mcp import SignIn
+from t3rig.t3.threads import TaskError
+from t3rig.work import questions
+from t3rig.work.prompts import digest, fingerprint
+from t3rig.work.scheduler import Run, Scheduler, by_id, planned, unreviewed
 
 CONFLICT = "conflict"  # Stands in for the state of a card with several columns' labels.
 

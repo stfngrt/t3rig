@@ -9,16 +9,16 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, Body, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 
-from t3rig import settings
-from t3rig.boards import TrackerError
-from t3rig.mcp import ACCESS_LEVELS, read_sign_in
-from t3rig.project import LOWEST, Project, SettingError, Workflow
+from t3rig.config import settings
+from t3rig.config.project import LOWEST, Project, SettingError, Workflow
+from t3rig.config.tasks_file import Entry
 from t3rig.services import TRACKERS
-from t3rig.tasks_file import Entry
-from t3rig.threads import TaskError
+from t3rig.services.boards import TrackerError
+from t3rig.t3.mcp import ACCESS_LEVELS, read_sign_in
+from t3rig.t3.threads import TaskError
 
 if TYPE_CHECKING:
-    from t3rig.page import BoardServer
+    from t3rig.pages.page import BoardServer
 
 LABELS = {  # What the pages call each setting.
     "max_parallel": "Cards worked on at once",
@@ -258,7 +258,7 @@ def pages(server: "BoardServer") -> APIRouter:
     def tags_list() -> str:
         name = TRACKERS[server.scheduler.project.tracker.kind].name
         found = tags(server)
-        return server.templates.get_template("_tags.html").render(**found, tracker=name)
+        return server.templates.get_template("settings/_tags.html").render(**found, tracker=name)
 
     def saved(
         action: Callable[..., None], *what: Any, **more: Any

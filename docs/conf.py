@@ -47,8 +47,8 @@ ogp_description_length = 200
 
 
 class Picture(Directive):
-    """A picture of t3rig's pages from tests/pictures.py, light or dark as the site is. It leads to
-    itself in full size. The text below its name is for those who can't see it."""
+    """A picture of t3rig's pages from tests/helpers/pictures.py, light or dark as the site is. It
+    leads to itself in full size. The text below its name is for those who can't see it."""
 
     required_arguments = 1
     has_content = True

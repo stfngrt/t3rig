@@ -1,5 +1,5 @@
-{% from "_answer.html" import answer, unreviewed %}
-{% from "_round.html" import ask, current, given %}
+{% from "shared/_answer.html" import answer, unreviewed %}
+{% from "shared/_round.html" import ask, current, given %}
 {% set ready = board.columns|selectattr("state", "equalto", "ready")|map(attribute="name")|first %}
 {% if listing_error and needing|selectattr("merge_request")|list %}
 <p class="error">Can't reach {{ board.merge_requests.host }}.{% if board.merge_requests.at %} The merge requests' states are from {{ board.merge_requests.at|ago }}.{% endif %}</p>

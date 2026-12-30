@@ -4,7 +4,7 @@ import subprocess
 from datetime import UTC, datetime, timedelta
 
 from t3rig import update
-from t3rig.state import load_state, save_state
+from t3rig.store.state import load_state, save_state
 from t3rig.update import decide, polled, result_file, status
 
 
@@ -122,11 +122,10 @@ def test_a_much_older_t3rig_isnt_updated_by_itself(tmp_path, monkeypatch, capsys
 def test_each_poll_says_when_it_worked(tmp_path):
     from dataclasses import replace
 
-    from memory_t3 import MemoryT3
-    from test_scheduler import EXAMPLE, FakeBoard
-
-    from t3rig.project import load_project
-    from t3rig.scheduler import Scheduler
+    from t3rig.config.project import load_project
+    from t3rig.work.scheduler import Scheduler
+    from tests.helpers.memory_t3 import MemoryT3
+    from tests.work.test_scheduler import EXAMPLE, FakeBoard
 
     project = replace(load_project(EXAMPLE), cwd=tmp_path, parallel=1, worktrees=False)
     runner = Scheduler(project, FakeBoard(), MemoryT3(provider="codex"), tmp_path / "runs.json")

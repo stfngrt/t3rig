@@ -17,16 +17,14 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from t3rig.boards import card_ref
-from t3rig.merges import Listing
-from t3rig.merges import view as with_requests
-from t3rig.project import Project
-from t3rig.prompts import rules
-from t3rig.scheduler import Scheduler, launch
+from t3rig.config.project import Project
+from t3rig.pages.merges import Listing
+from t3rig.pages.merges import view as with_requests
+from t3rig.pages.snapshot import many, rounds, snapshot, urgent, with_lead
 from t3rig.services import CODE_HOSTS
-from t3rig.snapshot import many, rounds, snapshot, urgent, with_lead
-from t3rig.state import database
-from t3rig.threads import (
+from t3rig.services.boards import card_ref
+from t3rig.store.state import database
+from t3rig.t3.threads import (
     MAX_MESSAGE,
     T3,
     TaskError,
@@ -36,6 +34,8 @@ from t3rig.threads import (
     length,
     settle_quietly,
 )
+from t3rig.work.prompts import rules
+from t3rig.work.scheduler import Scheduler, launch
 
 TASK = "paper"  # The task in tasks.yaml that writes it.
 BRANCH = "t3rig-paper"  # The worktree its threads run in, away from the project's own checkout.

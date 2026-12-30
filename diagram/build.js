@@ -1,8 +1,8 @@
-// Writes diagram.js, diagram.css and the licenses of what's in them into t3rig's static folder.
+// Writes diagram.js, diagram.css and the licenses of what's in them into the pages' folder for files from others.
 import { build } from "esbuild";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 
-const out = "../src/t3rig/static";
+const out = "../src/t3rig/pages/static/vendor";
 const { metafile } = await build({
   entryPoints: { diagram: "flow.jsx" },
   outdir: out,

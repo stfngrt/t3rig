@@ -13,11 +13,12 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
-from t3rig.boards import Card, MergeRequest, Missing
-from t3rig.state import database, storable
+from t3rig.services import repo_address
+from t3rig.services.boards import Card, MergeRequest, Missing
+from t3rig.store.state import database, storable
 
 if TYPE_CHECKING:
-    from t3rig.scheduler import Scheduler
+    from t3rig.work.scheduler import Scheduler
 
 HOW = {  # How a card ended, in words.
     "live": "Live",
@@ -322,7 +323,7 @@ def progress(db: sqlite3.Connection, scheduler: "Scheduler") -> dict[str, Any]:
     """How far this code host's merge requests were read: the next `page`, when the first one was
     (`began`), whether all were read once (`done`), when the last whole reading began (`upto`), and
     since a failure, `tries`, `again` and `problem`."""
-    host = (scheduler.project.code_host.address,)
+    host = (repo_address(scheduler.project.code_host),)
     found = db.execute("SELECT progress FROM filling WHERE host = ?", host).fetchone()
     return json.loads(found[0]) if found else {"page": 1, "done": False}
 
@@ -370,7 +371,7 @@ def fill_requests(scheduler: "Scheduler") -> bool:
                 known = any(r.opened and utc(r.opened) < upto for r in requests)
                 if over or (at["done"] and not missing and known):
                     at = {"page": 1, "done": True, "upto": began}
-            about = {"host": scheduler.project.code_host.address, "progress": json.dumps(at)}
+            about = {"host": repo_address(scheduler.project.code_host), "progress": json.dumps(at)}
             put(db, "filling", "host", about)
         if "problem" in at:
             break

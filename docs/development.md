@@ -20,7 +20,7 @@ merge rules on GitHub refer to those names, so change them only together.
 lock that all of them use:
 
 ```sh
-flock /tmp/t3rig-tests.lock nice uv run pytest -q tests/test_settings.py
+flock /tmp/t3rig-tests.lock nice uv run pytest -q tests/config/test_settings.py
 ```
 
 - **It waits while another run is going,** which isn't a hang. Give it a long timeout, or run it in the background.
@@ -49,7 +49,7 @@ flock /tmp/t3rig-tests.lock nice uv run pytest -q tests/test_settings.py
 `tests/conftest.py` already shares templates, parsed files and an event loop between tests. `uv run pytest --durations=20`
 shows the slowest.
 
-**The browser tests** in `tests/test_browser.py` check the pages' own scripts in a real browser, on
+**The browser tests** in `tests/pages/test_browser.py` check the pages' own scripts in a real browser, on
 [try-outs](#trying-t3rig-out). They take a minute or two, so a plain `pytest` leaves them out.
 Install the browser once, and again after an update of `playwright` in `uv.lock`:
 
@@ -65,15 +65,30 @@ and fails without it. If the browser itself doesn't start, it may miss system li
 **Tests can't reach the real T3 or its sign-in:** `tests/conftest.py` gives each a home folder of its own, with a
 made-up sign-in and a `t3` that only fails.
 
+## Where things are
+
+| Folder in `src/t3rig` | What it's for |
+|---|---|
+| (top) | The commands, and `update.py`, which updates t3rig itself |
+| `work/` | Working the board: which step runs next and what it's told |
+| `config/` | `tasks.yaml`: read, checked and changed |
+| `services/` | GitLab and GitHub, and the contracts for them in `boards.py` |
+| `t3/` | T3 Code |
+| `checkout/` | Git folders, and going live |
+| `store/` | What t3rig keeps on this machine |
+| `pages/` | The web pages and the paper. `templates/` has a folder for each page and `shared/`, and `static/vendor/` the files from others |
+
+`tests/` has the same folders. The stand-ins, the try-outs and the pictures are in `tests/helpers/`.
+
 ## Trying t3rig out
 
-`tests/tryout.py` starts throwaway projects to use t3rig on, without GitLab, GitHub or T3. Each has its
+`tests/helpers/tryout.py` starts throwaway projects to use t3rig on, without GitLab, GitHub or T3. Each has its
 own folder, git remote, state and page port, and stand-ins for `glab`, `gh`, `t3` and T3's `/mcp`. The
 real `t3rig` command and real git run against them, and you play the operator and the agents. It needs
 Linux. This takes a card from Ready to live:
 
 ```sh
-alias tryout='uv run python tests/tryout.py'
+alias tryout='uv run python tests/helpers/tryout.py'
 tryout start one
 tryout t3rig one run                       # Stays running, with its page. Polls each second.
 tryout add one 1 --title "Say hello" --label workflow::build
@@ -92,7 +107,7 @@ tryout show one                            # Cards, comments, threads and what w
 tryout stop one                            # Stops all of it and removes its folder.
 ```
 
-In a script, use a function instead of the alias: `tryout() { uv run python tests/tryout.py "$@"; }`.
+In a script, use a function instead of the alias: `tryout() { uv run python tests/helpers/tryout.py "$@"; }`.
 `tryout --help` lists the rest, and `tryout <command> --help` its options:
 
 - **Several at once:** give each its own name, such as the card's number and a word (`45-pause`).
@@ -147,13 +162,13 @@ In a script, use a function instead of the alias: `tryout() { uv run python test
 - **`t3rig check` warns** that `origin` isn't `github.com/example/app`. That's right: it's a local folder.
 
 If something is missing, add it there rather than writing other stand-ins. An unknown call fails and says
-which one it is. `tests/test_tryout.py` takes a card through it, so a change to t3rig that needs more from the
+which one it is. `tests/helpers/test_tryout.py` takes a card through it, so a change to t3rig that needs more from the
 stand-ins fails that test.
 
 ## The diagram of a workflow
 
 It's the only part of the pages with a build step, since it uses [React Flow](https://reactflow.dev). Its source is in `diagram/`, and what's
-built from it is in git too, in `src/t3rig/static`: `diagram.js`, `diagram.css` and `LICENSE-diagram`. So only a change to the
+built from it is in git too, in `src/t3rig/pages/static/vendor`: `diagram.js`, `diagram.css` and `LICENSE-diagram`. So only a change to the
 diagram needs [Node](https://nodejs.org). After one, build it and commit both:
 
 ```sh
@@ -170,7 +185,7 @@ The pictures of the pages in `docs/_static/pictures` come from a try-out with ma
 all of them again, in light and dark, in about two minutes:
 
 ```sh
-uv run python tests/pictures.py
+uv run python tests/helpers/pictures.py
 ```
 
 - **Run it when a change to a page shows on one of them,** then look at each picture before you commit it: nothing cut off, nothing private, no

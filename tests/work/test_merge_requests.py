@@ -10,18 +10,19 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from memory_t3 import MemoryT3
-from test_scheduler import FakeBoard
 
-from t3rig import live
-from t3rig.boards import MergeRequest, TrackerError
-from t3rig.page import HOST, serve
-from t3rig.pause import pause, resume
-from t3rig.project import GoLive, load_project
-from t3rig.scheduler import Scheduler, lead_file, poll, poll_file
+from t3rig.checkout import live
+from t3rig.config.project import GoLive, load_project
+from t3rig.pages.guard import HOST
+from t3rig.pages.serving import serve
+from t3rig.services.boards import MergeRequest, TrackerError
 from t3rig.services.gitlab import GitLab
-from t3rig.state import save_state
-from t3rig.threads import TaskError
+from t3rig.store.state import save_state
+from t3rig.t3.threads import TaskError
+from t3rig.work.pause import pause, resume
+from t3rig.work.scheduler import Scheduler, lead_file, poll, poll_file
+from tests.helpers.memory_t3 import MemoryT3
+from tests.work.test_scheduler import FakeBoard
 
 TASKS = """
 tracker:
@@ -859,7 +860,7 @@ DIES = "(sleep 0.2; kill -{sent} $PPID) >/dev/null 2>&1 & exit 143"  # The comma
     ],
 )
 def test_stopping_t3rig_isnt_a_failed_going_live(rig, monkeypatch, how, which, end):
-    monkeypatch.setattr("t3rig.scheduler.STOP_SECONDS", 1)
+    monkeypatch.setattr("t3rig.work.scheduler.STOP_SECONDS", 1)
     sent = signal.SIGTERM if how == "page" else signal.SIGINT  # Without a page, SIGTERM kills it.
     once = f"test -e ../stopped || {{ touch ../stopped; {end.format(sent=int(sent))}; }}"
     went = live_rig(

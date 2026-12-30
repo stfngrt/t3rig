@@ -16,10 +16,10 @@ from uuid import uuid4
 
 from markdown_it import MarkdownIt
 
-from t3rig.boards import card_ref
-from t3rig.finished import changed, rows, utc
-from t3rig.state import database, storable
-from t3rig.threads import MAX_MESSAGE, TaskError, cut, length
+from t3rig.services.boards import card_ref
+from t3rig.store.finished import changed, rows, utc
+from t3rig.store.state import database, storable
+from t3rig.t3.threads import MAX_MESSAGE, TaskError, cut, length
 
 LEAD, OPERATOR = "lead", "operator"
 FROM_LEAD = "From the lead"  # In place of a step, for the lead's own questions.

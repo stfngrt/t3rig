@@ -7,8 +7,8 @@ from typing import Any
 
 import pytest
 
-from t3rig import mcp
-from t3rig.t3 import T3Error
+from t3rig.t3 import mcp
+from t3rig.t3.t3 import T3Error
 
 
 @pytest.fixture

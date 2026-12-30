@@ -8,26 +8,29 @@ import sys
 import time
 from dataclasses import replace
 from datetime import UTC, datetime
+from pathlib import Path
 from shutil import copytree
 
 import jinja2
 import pytest
 from fastapi.testclient import TestClient
-from test_asking import FIVE, Stopped, answer, lead_says, now, state
-from test_cards import Pages
-from test_markdown import HOSTILE
-from test_scheduler import again, led, runner, speccing, to_lead  # noqa: F401
-from test_talks import talking, turn  # noqa: F401
 
-from t3rig import page, questions
-from t3rig.boards import Missing
 from t3rig.cli import main
-from t3rig.page import BoardServer, create_app
-from t3rig.paper import gather
-from t3rig.pause import pause
-from t3rig.scheduler import lead_file
-from t3rig.snapshot import summary
-from t3rig.state import save_state
+from t3rig.pages import app, page
+from t3rig.pages.app import create_app
+from t3rig.pages.page import BoardServer
+from t3rig.pages.paper import gather
+from t3rig.pages.snapshot import summary
+from t3rig.services.boards import Missing
+from t3rig.store.state import save_state
+from t3rig.work import questions
+from t3rig.work.pause import pause
+from t3rig.work.scheduler import lead_file
+from tests.pages.test_cards import Pages
+from tests.pages.test_markdown import HOSTILE
+from tests.work.test_asking import FIVE, Stopped, answer, lead_says, now, state
+from tests.work.test_scheduler import again, led, runner, speccing, to_lead  # noqa: F401
+from tests.work.test_talks import talking, turn  # noqa: F401
 
 MERGE = """The checks passed, and I read the diff.
 
@@ -302,13 +305,14 @@ def test_a_board_without_the_leads_questions_has_a_summary():
 def test_a_running_t3rig_keeps_the_pages_it_started_with(runner, tmp_path, monkeypatch):  # noqa: F811
     """While going live, the main folder has the next version's files before t3rig restarts."""
     copy = tmp_path / "copy"
-    copytree(page.Path(page.__file__).parent, copy)
+    copytree(Path(page.__file__).parent, copy)
     loader = jinja2.FileSystemLoader(copy / "templates")
     monkeypatch.setattr(page, "PackageLoader", lambda *_: loader)
-    monkeypatch.setattr(page, "__file__", str(copy / "page.py"))
+    monkeypatch.setattr(app, "__file__", str(copy / "app.py"))
     http = TestClient(create_app(BoardServer(runner, 30)), base_url="http://127.0.0.1")
     before = {name: http.get(f"/static/{name}").text for name in ("page.css", "questions.js")}
-    for path in [*(copy / "templates").iterdir(), *(copy / "static").iterdir()]:
+    files = [*(copy / "templates").rglob("*.*"), *(copy / "static").rglob("*.*")]
+    for path in files:
         path.write_text("{{ 1|no_such_filter }}")
     assert "Needs you" in http.get("/needs").text and http.get("/settings").status_code == 200
     for name, text in before.items():

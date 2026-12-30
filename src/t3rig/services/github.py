@@ -7,8 +7,16 @@ from functools import partial
 from typing import Any
 from urllib.parse import quote
 
-from t3rig.boards import BoardConfig, Card, Comment, MergeRequest, Missing, Service, TrackerError
 from t3rig.services import forge
+from t3rig.services.boards import (
+    BoardConfig,
+    Card,
+    Comment,
+    MergeRequest,
+    Missing,
+    Service,
+    TrackerError,
+)
 
 # What GitHub's check runs and commit statuses end with. The rest, such as "cancelled", is neither.
 PASSED = {"success", "skipped", "neutral"}
@@ -131,7 +139,7 @@ class GitHub(forge.Forge):
         return (row["head"].get("repo") or {}).get("id") == row["base"]["repo"]["id"]
 
     def commit_url(self, sha: str) -> str:
-        return f"https://{self.config.address}/commit/{sha}"
+        return f"https://{self.config.host or SERVICE.host}/{self.config.repo}/commit/{sha}"
 
     def merge_request(self, branch: str) -> MergeRequest | None:
         owner = self.config.repo.partition("/")[0]

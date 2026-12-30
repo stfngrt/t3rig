@@ -6,15 +6,16 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from memory_t3 import MemoryT3
 
-from t3rig.boards import Card
-from t3rig.page import BoardServer, create_app
-from t3rig.paper import BRANCH, editions, gather, publish, read_edition, save_edition, tree
-from t3rig.project import load_project
-from t3rig.scheduler import Scheduler
-from t3rig.t3 import T3Error
-from t3rig.threads import MAX_MESSAGE, TaskError, length
+from t3rig.config.project import load_project
+from t3rig.pages.app import create_app
+from t3rig.pages.page import BoardServer
+from t3rig.pages.paper import BRANCH, editions, gather, publish, read_edition, save_edition, tree
+from t3rig.services.boards import Card
+from t3rig.t3.t3 import T3Error
+from t3rig.t3.threads import MAX_MESSAGE, TaskError, length
+from t3rig.work.scheduler import Scheduler
+from tests.helpers.memory_t3 import MemoryT3
 
 NOW = datetime.now().astimezone().replace(hour=12)
 TODAY = NOW.date().isoformat()
@@ -264,7 +265,7 @@ def test_a_busy_day_fits_one_message(desk, monkeypatch):
         | {"about": "why " * 200}
         for n in range(60)
     ]
-    monkeypatch.setattr("t3rig.paper.commits", lambda *_: landed)
+    monkeypatch.setattr("t3rig.pages.paper.commits", lambda *_: landed)
     day = write(desk, words(story(about=["#100"])))
     text, sent = desk.t3.sent[-1][1], records(desk)
     assert length(text) <= MAX_MESSAGE and "too long for one message" in text

@@ -1,6 +1,6 @@
-{% extends "base.html" %}
+{% extends "shared/base.html" %}
 {% block title %}Not in git yet{% endblock %}
-{% import "_settings.html" as ui with context %}
+{% import "settings/_settings.html" as ui with context %}
 {% block head %}<script src="/static/settings.js"></script>{% endblock %}
 
 {% macro whole(value) %}{{ "left out" if value is none else value if value is string else value|brief }}{% endmacro %}

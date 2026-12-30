@@ -14,16 +14,19 @@ import pytest
 import uvicorn
 from fastapi.testclient import TestClient
 from starlette.routing import Mount
-from test_scheduler import EXAMPLE, runner  # noqa: F401
 
-from t3rig import cli, guard, page
-from t3rig.devices import CODE_SECONDS, UNUSED_SECONDS, Devices, describe, new_code
-from t3rig.guard import cookie_name
-from t3rig.page import BoardServer, create_app, page_file, serve
-from t3rig.project import load_project
-from t3rig.scheduler import state_file
-from t3rig.state import running, save_state, single_runner
-from t3rig.threads import TaskError
+from t3rig import cli
+from t3rig.config.project import load_project
+from t3rig.pages import app, guard, serving
+from t3rig.pages.app import create_app
+from t3rig.pages.devices import CODE_SECONDS, UNUSED_SECONDS, Devices, describe, new_code
+from t3rig.pages.guard import cookie_name
+from t3rig.pages.page import BoardServer
+from t3rig.pages.serving import page_file, serve
+from t3rig.store.state import running, save_state, single_runner
+from t3rig.t3.threads import TaskError
+from t3rig.work.scheduler import state_file
+from tests.work.test_scheduler import EXAMPLE, runner  # noqa: F401
 
 AWAY = "192.0.2.10"
 CHANGE = {"X-T3rig": "1"}
@@ -310,17 +313,17 @@ def free_port():
 @contextmanager
 def served(rig, monkeypatch, host="127.0.0.2"):
     """The real server in a thread, at both addresses. Yields its local address."""
-    monkeypatch.setattr(page, "RETRY_SECONDS", 0.05)
-    monkeypatch.setattr(page, "BoardServer", lambda *_: rig.server)
+    monkeypatch.setattr(serving, "RETRY_SECONDS", 0.05)
+    monkeypatch.setattr(serving, "BoardServer", lambda *_: rig.server)
     started = []
     rig.started = started
-    real = page._Uvicorn
+    real = serving._Uvicorn
 
     def keep(*args):
         started.append(real(*args))
         return started[0]
 
-    monkeypatch.setattr(page, "_Uvicorn", keep)
+    monkeypatch.setattr(serving, "_Uvicorn", keep)
     port = free_port()
     thread = threading.Thread(target=serve, args=(rig.scheduler, 60, host, port), daemon=True)
     thread.start()
@@ -384,14 +387,14 @@ def test_the_guard_doesnt_rely_on_uvicorns_setting(rig):
 
 
 def test_t3rig_starts_without_the_network_address_and_takes_it_later(rig, monkeypatch):
-    real, there = page.addresses, []
+    real, there = serving.addresses, []
 
     def addresses(host, port):
         if not there:
             raise OSError("Cannot assign requested address")
         return real(host, port)
 
-    monkeypatch.setattr(page, "addresses", addresses)
+    monkeypatch.setattr(serving, "addresses", addresses)
     said = []
     rig.scheduler.out = rig.server.print = said.append
     with served(rig, monkeypatch) as port:
@@ -417,7 +420,7 @@ def test_a_name_that_isnt_found_stops_nothing(rig, monkeypatch):
 
 def test_a_port_thats_taken_only_there(rig, monkeypatch):
     port = free_port()
-    monkeypatch.setattr("test_devices.free_port", lambda: port)
+    monkeypatch.setattr(f"{__name__}.free_port", lambda: port)
     with socket.create_server(("127.0.0.2", port)) as taken:
         with served(rig, monkeypatch):
             assert answers(f"http://127.0.0.1:{port}/") == 200
@@ -434,15 +437,15 @@ def named(monkeypatch, *ips):
             return real(host, port, *args, **more)
         return [x for ip in now for x in real(ip, port, type=socket.SOCK_STREAM)]
 
-    monkeypatch.setattr(page.socket, "getaddrinfo", getaddrinfo)
+    monkeypatch.setattr(serving.socket, "getaddrinfo", getaddrinfo)
     return now
 
 
 def test_a_name_is_served_at_all_its_addresses_also_later_ones(rig, monkeypatch):
     # This computer has only loopback addresses for sure, so here two of them don't count as such.
-    real = page.plain_ip
+    real = serving.plain_ip
     lan = {"127.0.0.2": "192.0.2.2", "127.0.0.3": "192.0.2.3", "127.0.0.4": "192.0.2.4"}
-    monkeypatch.setattr(page, "plain_ip", lambda ip: real(lan.get(ip, ip)))
+    monkeypatch.setattr(serving, "plain_ip", lambda ip: real(lan.get(ip, ip)))
     now = named(monkeypatch, "127.0.1.1", "127.0.0.2", "127.0.0.3", "127.0.0.2")
     said = []
     rig.server.print = said.append
@@ -508,7 +511,7 @@ def stuck(server, ip, port, cookie, which):
     ],
 )
 def test_a_stuck_request_doesnt_keep_t3rig_from_stopping(rig, monkeypatch, capfd, ip, which):
-    monkeypatch.setattr(page, "CUT_SECONDS", 0.5)
+    monkeypatch.setattr(serving, "CUT_SECONDS", 0.5)
     said = []
     rig.server.print = said.append
     with served(rig, monkeypatch) as port:
@@ -530,7 +533,7 @@ def test_a_stuck_request_doesnt_keep_t3rig_from_stopping(rig, monkeypatch, capfd
 
 
 def test_only_the_requests_that_are_cut_off_are_named(rig, monkeypatch, capfd):
-    monkeypatch.setattr(page, "CUT_SECONDS", 0.5)
+    monkeypatch.setattr(serving, "CUT_SECONDS", 0.5)
     said = []
     rig.server.print = said.append
     with rig.server.at_work("a poll"), served(rig, monkeypatch) as port:
@@ -569,7 +572,7 @@ def test_a_poll_that_waited_for_the_lock_doesnt_start_during_a_stop(rig, monkeyp
 
 
 def test_a_change_under_way_is_finished_and_none_starts_during_a_stop(rig, monkeypatch):
-    monkeypatch.setattr(page, "CUT_SECONDS", 0.2)
+    monkeypatch.setattr(serving, "CUT_SECONDS", 0.2)
     going, go_on, moved = threading.Event(), threading.Event(), []
 
     def move(card, state):
@@ -623,23 +626,23 @@ def test_a_second_signal_during_the_first_one_blocks_nothing(rig):
 
 
 def test_a_slow_stop_says_what_it_waits_for_and_ends(rig, monkeypatch):
-    monkeypatch.setattr(page, "SLOW_SECONDS", 0.2)
-    monkeypatch.setattr(page, "LAST_SECONDS", 0.6)
+    monkeypatch.setattr(serving, "SLOW_SECONDS", 0.2)
+    monkeypatch.setattr(serving, "LAST_SECONDS", 0.6)
     said, ended = [], []
     rig.server.print = said.append
-    monkeypatch.setattr(page.os, "_exit", ended.append)
+    monkeypatch.setattr(serving.os, "_exit", ended.append)
     rig.server.stop()
     with rig.server.at_work("a poll"):
-        page.see_to_stop(rig.server, threading.Event())
+        serving.see_to_stop(rig.server, threading.Event())
     assert ended == [143]
     assert [x for x in said if "a poll" in x] == said and len(said) == 2
 
 
 def test_a_name_for_every_address_is_never_served(monkeypatch):
     found = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("0.0.0.0", 0))]
-    monkeypatch.setattr(page.socket, "getaddrinfo", lambda *_, **__: found)
+    monkeypatch.setattr(serving.socket, "getaddrinfo", lambda *_, **__: found)
     with pytest.raises(OSError, match="every address"):
-        page.addresses("everything.invalid", 0)
+        serving.addresses("everything.invalid", 0)
 
 
 def test_removing_a_device_ends_its_open_stream_at_once(rig, monkeypatch):
@@ -678,7 +681,7 @@ def test_an_open_stream_counts_as_use(rig, monkeypatch):
 
 def test_a_stream_ends_after_a_day_so_the_cookie_is_renewed(rig, monkeypatch):
     client = rig.paired()
-    monkeypatch.setattr(page, "STREAM_SECONDS", -1)
+    monkeypatch.setattr(app, "STREAM_SECONDS", -1)
     answer = client.get("/api/stream")  # Would never return.
     assert answer.status_code == 200 and "set-cookie" in answer.headers
 

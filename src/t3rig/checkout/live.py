@@ -12,9 +12,9 @@ from pathlib import Path
 from threading import Event
 from typing import Any
 
-from t3rig import folder
-from t3rig.threads import TaskError
-from t3rig.worktrees import _git, default_branch
+from t3rig.checkout import folder
+from t3rig.checkout.worktrees import _git, default_branch
+from t3rig.t3.threads import TaskError
 
 TIMEOUT_SECONDS = 30 * 60
 FETCH_SECONDS = 60  # As for the other programs t3rig runs that use the network.

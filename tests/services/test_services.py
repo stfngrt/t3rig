@@ -23,14 +23,14 @@ from dataclasses import replace
 from urllib.parse import parse_qs, unquote, urlsplit
 
 import pytest
-from memory_tracker import Memory
-from test_code_host import FRIEND, ME, STRANGER, Host
-from test_merges import GITHUB, GITLAB
 
-from t3rig.boards import BoardConfig, Label, Missing, TrackerError
-from t3rig.project import APPROVE, STATES
-from t3rig.services import CODE_HOSTS, TRACKERS
-from t3rig.worktrees import card_branch
+from t3rig.checkout.worktrees import card_branch
+from t3rig.config.project import APPROVE, STATES
+from t3rig.services import CODE_HOSTS, TRACKERS, repo_address
+from t3rig.services.boards import BoardConfig, Label, Missing, TrackerError
+from tests.helpers.memory_tracker import Memory
+from tests.pages.test_merges import GITHUB, GITLAB
+from tests.services.test_code_host import FRIEND, ME, STRANGER, Host
 
 COLUMNS = STATES | {APPROVE: "approve"}
 MANY = 230  # More than two pages of any list.
@@ -323,7 +323,7 @@ def only(tracker):
 def test_a_trackers_settings_are_right(tracker):
     service = TRACKERS[tracker.config.kind]
     assert service.name and service.problem(tracker.config, "tracker") is None
-    assert tracker.config.address == f"{service.host}/{tracker.config.repo}"
+    assert repo_address(tracker.config) == f"{service.host}/{tracker.config.repo}"
     assert bool(service.program) == bool(service.sign_in)
 
 
@@ -502,7 +502,7 @@ def host(request, monkeypatch):
 def test_a_code_hosts_settings_and_commit_links_are_right(host):
     service = CODE_HOSTS[host.config.kind]
     assert service.name and service.problem(host.config, "code") is None
-    assert host.config.address == f"{service.host}/{host.config.repo}"
+    assert repo_address(host.config) == f"{service.host}/{host.config.repo}"
     assert host.code.commit_url("abc") == host.commit
 
 

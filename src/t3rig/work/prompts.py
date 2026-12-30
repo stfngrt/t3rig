@@ -5,10 +5,10 @@ import re
 from pathlib import Path
 from typing import Any
 
-from t3rig import questions
-from t3rig.boards import Card
-from t3rig.project import Project, Template
-from t3rig.threads import MAX_MESSAGE, TooLongError, cut, length
+from t3rig.config.project import Project, Template
+from t3rig.services.boards import Card
+from t3rig.t3.threads import MAX_MESSAGE, TooLongError, cut, length
+from t3rig.work import questions
 
 ORIGINAL = "<!-- t3rig: original request -->"  # In a description: what a person wrote is below.
 HANDOVER = "<!-- t3rig: approved work starts here -->"  # In a comment: older ones are settled.

@@ -27,12 +27,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from threading import Event
 
-from t3rig import folder, live
-from t3rig.project import load_project
-from t3rig.scheduler import state_file
-from t3rig.state import load_state, save_state, state_folder
-from t3rig.t3 import T3Cli, T3Error
-from t3rig.threads import TaskError
+from t3rig.checkout import folder, live
+from t3rig.config.project import load_project
+from t3rig.store.state import load_state, save_state, state_folder
+from t3rig.t3.t3 import T3Cli, T3Error
+from t3rig.t3.threads import TaskError
+from t3rig.work.scheduler import state_file
 
 WAIT_SECONDS = 60  # For the new version's first successful poll.
 OLDEST = "7a21c62"  # The first version that can go live with this one by itself.

@@ -11,8 +11,8 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Any, Protocol
 
-from t3rig.mcp import McpClient, credential_version
-from t3rig.t3 import T3Cli, T3Error
+from t3rig.t3.mcp import McpClient, credential_version
+from t3rig.t3.t3 import T3Cli, T3Error
 
 BUSY_STATUSES = {"preparing", "queued", "starting", "running", "waiting"}
 PROVIDERS = {"claude-code": "claudeAgent", "codex": "codex"}

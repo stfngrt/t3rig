@@ -1,4 +1,4 @@
-{% extends "base.html" %}
+{% extends "shared/base.html" %}
 {% block title %}Merge requests{% endblock %}
 {% block head %}<script src="/static/lists.js" defer></script>{% endblock %}
 {% block main %}
@@ -9,6 +9,6 @@
 {% if found.card %}<p class="fact"><a href="/merge-requests">Show those of all cards</a></p>{% endif %}
 <div sse-swap="filling_requests">{{ filling_requests|safe }}</div>
 <div data-find hx-get="{{ address("/merge-requests/list", shown=1, card=found.card) }}" hx-target="[data-list]" hx-swap="innerHTML settle:0ms" hx-trigger="refresh" hx-sync="this:replace"></div>
-<div data-list>{% include "_ended.html" %}</div>
+<div data-list>{% include "merges/_ended.html" %}</div>
 </div>
 {% endblock %}

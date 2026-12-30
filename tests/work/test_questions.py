@@ -6,10 +6,10 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from t3rig import questions
-from t3rig.questions import ACCEPT, FORM, LEAD, OPERATOR, Taken, read
-from t3rig.state import SCHEMA, database
-from t3rig.threads import TaskError
+from t3rig.store.state import SCHEMA, database
+from t3rig.t3.threads import TaskError
+from t3rig.work import questions
+from t3rig.work.questions import ACCEPT, FORM, LEAD, OPERATOR, Taken, read
 
 AT = datetime(2026, 12, 29, 10, tzinfo=UTC)
 FULL = """I looked at **everything**.

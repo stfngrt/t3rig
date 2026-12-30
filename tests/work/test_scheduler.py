@@ -3,18 +3,18 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from memory_t3 import MemoryT3
 
-from t3rig.boards import Card, Comment, Label, TrackerError
 from t3rig.cli import main
-from t3rig.page import BoardServer
-from t3rig.project import load_project
-from t3rig.prompts import HANDOVER, with_spec
-from t3rig.scheduler import Scheduler, lead_file, poll, state_file
+from t3rig.config.project import load_project
+from t3rig.pages.page import BoardServer
 from t3rig.services import TRACKERS
-from t3rig.state import load_state, save_state
-from t3rig.t3 import T3Error
-from t3rig.threads import TaskError
+from t3rig.services.boards import Card, Comment, Label, TrackerError
+from t3rig.store.state import load_state, save_state
+from t3rig.t3.t3 import T3Error
+from t3rig.t3.threads import TaskError
+from t3rig.work.prompts import HANDOVER, with_spec
+from t3rig.work.scheduler import Scheduler, lead_file, poll, state_file
+from tests.helpers.memory_t3 import MemoryT3
 
 EXAMPLE = Path("examples/tasks.yaml")
 
@@ -200,10 +200,10 @@ def test_worktree_reuse(runner, monkeypatch, tmp_path):
     runner.t3.project_root = str(tmp_path)
     folder = tmp_path / ".t3-worktrees/issue-1"
     monkeypatch.setattr(
-        "t3rig.scheduler.find_worktree", lambda *_: folder if folder.exists() else None
+        "t3rig.work.scheduler.find_worktree", lambda *_: folder if folder.exists() else None
     )
     monkeypatch.setattr(
-        "t3rig.scheduler.new_worktree", lambda *_: {"type": "worktree", "branch": "issue-1"}
+        "t3rig.work.scheduler.new_worktree", lambda *_: {"type": "worktree", "branch": "issue-1"}
     )
     runner.tick()
     reply(runner, "T3RIG DONE")
@@ -534,9 +534,9 @@ def test_an_already_settled_thread_is_no_error(runner):
 def test_a_launch_without_its_worktree_is_archived(runner, monkeypatch, tmp_path):
     runner.project = replace(runner.project, worktrees=True)
     runner.t3.project_root = str(tmp_path)
-    monkeypatch.setattr("t3rig.scheduler.find_worktree", lambda *_: None)
-    monkeypatch.setattr("t3rig.scheduler.new_worktree", lambda *_: {"type": "none"})
-    monkeypatch.setattr("t3rig.scheduler.wait_for_worktree", lambda *_: None)
+    monkeypatch.setattr("t3rig.work.scheduler.find_worktree", lambda *_: None)
+    monkeypatch.setattr("t3rig.work.scheduler.new_worktree", lambda *_: {"type": "none"})
+    monkeypatch.setattr("t3rig.work.scheduler.wait_for_worktree", lambda *_: None)
     runner.tick()
     assert runner.board.rows["1"].state == "blocked"
     assert "no worktree" in runner.board.notes["1"][-1]
@@ -706,7 +706,7 @@ def test_the_page_loop_tells_the_lead_too(led):
 def test_the_poll_loop_tells_the_lead_too(led, monkeypatch):
     led.board.rows["1"] = replace(led.board.rows["1"], state="running")
     monkeypatch.setattr(
-        "t3rig.scheduler.time.sleep", lambda _: (_ for _ in ()).throw(StopIteration)
+        "t3rig.work.scheduler.time.sleep", lambda _: (_ for _ in ()).throw(StopIteration)
     )
     with pytest.raises(StopIteration):
         poll(led, 30)

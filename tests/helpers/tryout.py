@@ -32,9 +32,10 @@ from pathlib import Path
 from typing import Any
 
 from t3rig.cli import build_parser, typed_beside
-from t3rig.mcp import ACCESS_LEVELS
-from t3rig.project import Project, load_project
-from t3rig.threads import MAX_MESSAGE, TaskError, is_busy, length
+from t3rig.config.project import Project, load_project
+from t3rig.services import repo_address
+from t3rig.t3.mcp import ACCESS_LEVELS
+from t3rig.t3.threads import MAX_MESSAGE, TaskError, is_busy, length
 
 REPO = "example/app"  # The only one the stand-ins know.
 REAL_PORT = 8765
@@ -73,7 +74,7 @@ tasks:
               instructions: Check the spec.}
   paper: {provider: claude-code, mode: auto, instructions: Write the paper.}
 """
-REPOSITORY = Path(__file__).resolve().parents[1]
+REPOSITORY = Path(__file__).resolve().parents[2]
 SERVICE = "t3rig"  # The only one that the stand-in for systemd knows. It's never the real one.
 RESTART_SECONDS = 10  # As in the real service: when systemd starts it again after a crash.
 HELPER_SECONDS = 10  # How long t3rig.update waits here for a new version's first poll.
@@ -188,7 +189,7 @@ def put_version(folder: Path, version: str, broken: str | None = None) -> None:
     if broken == "starting":
         (source / "cli.py").write_text(NEVER_STARTS)
     elif broken:
-        with (source / "scheduler.py").open("a") as code:
+        with (source / "work" / "scheduler.py").open("a") as code:
             code.write(NEVER_POLLS)
 
 
@@ -971,7 +972,7 @@ def check_tasks(tasks: Path, folder: Path | None = None) -> None:
     """Refuse a tasks.yaml that's for anything but the stand-ins, such as this repository's."""
     project = load(tasks)
     code = project.code
-    if (project.tracker.address, code and code.address) != (
+    if (repo_address(project.tracker), code and repo_address(code)) != (
         f"gitlab.com/{REPO}",
         f"github.com/{REPO}",
     ):
@@ -1213,7 +1214,7 @@ def system(name: str, folder: Path, args: list[str]) -> str:
     source, wait = folder / "app" / "src" / "t3rig", HELPER_SECONDS
     if (source / "cli.py").read_text() == NEVER_STARTS:
         wait = BROKEN_SECONDS["starting"]
-    elif NEVER_POLLS in (source / "scheduler.py").read_text():
+    elif NEVER_POLLS in (source / "work" / "scheduler.py").read_text():
         wait = BROKEN_SECONDS["polling"]
     detached(folder, [*command, f"--wait={wait}"], program(folder)[1])
     return "started"

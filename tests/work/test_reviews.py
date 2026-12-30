@@ -6,8 +6,17 @@ import re
 from dataclasses import replace
 
 import pytest
-from test_finished import step
-from test_merge_requests import (  # noqa: F401
+
+from t3rig.config.project import load_project
+from t3rig.pages.merges import Listing
+from t3rig.pages.page import BoardServer
+from t3rig.pages.snapshot import snapshot
+from t3rig.services.boards import MergeRequest
+from t3rig.t3.threads import TaskError
+from t3rig.work.pause import pause, resume
+from t3rig.work.scheduler import preview
+from tests.store.test_finished import step
+from tests.work.test_merge_requests import (  # noqa: F401
     TASKS,
     git,
     push_fix,
@@ -18,18 +27,9 @@ from test_merge_requests import (  # noqa: F401
     to_lead,
     worktree,
 )
-from test_places import at_work, states, to
-from test_rounds import looking, tasks_run
-from test_scheduler import FakeBoard
-
-from t3rig.boards import MergeRequest
-from t3rig.merges import Listing
-from t3rig.page import BoardServer
-from t3rig.pause import pause, resume
-from t3rig.project import load_project
-from t3rig.scheduler import preview
-from t3rig.snapshot import snapshot
-from t3rig.threads import TaskError
+from tests.work.test_places import at_work, states, to
+from tests.work.test_rounds import looking, tasks_run
+from tests.work.test_scheduler import FakeBoard
 
 FULL = ("ready-check", "implement", "review", "try-it")
 NOBODY = "Nobody reviewed this."

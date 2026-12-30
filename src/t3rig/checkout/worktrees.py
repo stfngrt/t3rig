@@ -7,7 +7,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from t3rig.threads import TaskError
+from t3rig.t3.threads import TaskError
 
 
 def card_branch(card_id: str) -> str:

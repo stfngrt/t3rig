@@ -1,6 +1,6 @@
 import pytest
 
-from t3rig.t3 import T3Error, _parse_json
+from t3rig.t3.t3 import T3Error, _parse_json
 
 LOG = """[17:50:14.247] WARN (#20): Database migration history diverges. {
   divergent: [

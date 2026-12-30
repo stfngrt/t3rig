@@ -2,10 +2,11 @@ from dataclasses import replace
 
 import pytest
 from fastapi.testclient import TestClient
-from test_scheduler import reply, runner, speccing  # noqa: F401
 
-from t3rig.boards import TrackerError
-from t3rig.page import BoardServer, create_app
+from t3rig.pages.app import create_app
+from t3rig.pages.page import BoardServer
+from t3rig.services.boards import TrackerError
+from tests.work.test_scheduler import reply, runner, speccing  # noqa: F401
 
 HEADERS = {"X-T3rig": "1"}
 

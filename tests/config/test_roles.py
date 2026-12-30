@@ -9,8 +9,18 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
-from test_devices import Rig as Paired
-from test_merge_requests import (  # noqa: F401
+
+from t3rig.cli import main
+from t3rig.config import settings
+from t3rig.config.project import load_project
+from t3rig.pages.app import create_app
+from t3rig.pages.page import BoardServer
+from t3rig.services.boards import Card
+from t3rig.t3.threads import TaskError
+from tests.config.test_settings import both, edit, page, restart, text_of
+from tests.config.test_tasks_file import LONG, differing
+from tests.pages.test_devices import Rig as Paired
+from tests.work.test_merge_requests import (  # noqa: F401
     TASKS,
     git,
     push_fix,
@@ -20,18 +30,9 @@ from test_merge_requests import (  # noqa: F401
     to_lead,
     worktree,
 )
-from test_pause import CHANGE
-from test_places import states
-from test_scheduler import runner  # noqa: F401
-from test_settings import both, edit, page, restart, text_of
-from test_tasks_file import LONG, differing
-
-from t3rig import settings
-from t3rig.boards import Card
-from t3rig.cli import main
-from t3rig.page import BoardServer, create_app
-from t3rig.project import load_project
-from t3rig.threads import TaskError
+from tests.work.test_pause import CHANGE
+from tests.work.test_places import states
+from tests.work.test_scheduler import runner  # noqa: F401
 
 ROLE = {"provider": "codex", "instructions": "Look twice."}
 NEW = "/api/settings/create"

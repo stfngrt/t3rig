@@ -5,13 +5,13 @@ from dataclasses import replace
 from datetime import timedelta
 
 import pytest
-from test_scheduler import EXAMPLE, again, led, reply, runner, to_lead  # noqa: F401
 
-from t3rig.boards import TrackerError
 from t3rig.cli import main
-from t3rig.scheduler import lead_file
-from t3rig.state import save_state
-from t3rig.t3 import T3Error
+from t3rig.services.boards import TrackerError
+from t3rig.store.state import save_state
+from t3rig.t3.t3 import T3Error
+from t3rig.work.scheduler import lead_file
+from tests.work.test_scheduler import EXAMPLE, again, led, reply, runner, to_lead  # noqa: F401
 
 WAKE = (
     "t3rig: a regular wake-up, because there's open work on the board. Check whether anything "

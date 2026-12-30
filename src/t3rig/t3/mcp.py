@@ -19,7 +19,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from t3rig.t3 import T3Error
+from t3rig.t3.t3 import T3Error
 
 PROTOCOL = "2025-06-18"
 TIMEOUT_SECONDS = 60

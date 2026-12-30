@@ -6,7 +6,7 @@ import subprocess
 from collections.abc import Iterator
 from typing import Any
 
-from t3rig.boards import MERGED, BoardConfig, Card, Label, Missing, TrackerError
+from t3rig.services.boards import MERGED, BoardConfig, Card, Label, Missing, TrackerError
 
 TIMEOUT_SECONDS = 60
 STATE_COLORS = {

@@ -8,13 +8,13 @@ from pathlib import Path
 
 import pytest
 import yaml
-from test_merge_requests import TASKS
 
-from t3rig import tasks_file
-from t3rig.project import load_project, parse_project
-from t3rig.settings import settings
-from t3rig.tasks_file import edit, values
-from t3rig.threads import TaskError
+from t3rig.config import tasks_file
+from t3rig.config.project import load_project, parse_project
+from t3rig.config.settings import settings
+from t3rig.config.tasks_file import edit, values
+from t3rig.t3.threads import TaskError
+from tests.work.test_merge_requests import TASKS
 
 OWN, EXAMPLE = Path("tasks.yaml"), Path("examples/tasks.yaml")
 TEXTS = {

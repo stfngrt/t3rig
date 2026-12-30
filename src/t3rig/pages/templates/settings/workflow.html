@@ -1,6 +1,6 @@
-{% extends "base.html" %}
+{% extends "shared/base.html" %}
 {% block title %}{{ flow or "New workflow" }}{% endblock %}
-{% import "_settings.html" as ui with context %}
+{% import "settings/_settings.html" as ui with context %}
 {% block head %}
 <link rel="stylesheet" href="/static/diagram.css">
 <script src="/static/diagram.js" defer></script>

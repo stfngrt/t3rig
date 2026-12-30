@@ -11,20 +11,29 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from fastapi.testclient import TestClient
-from test_cards import Pages
-from test_markdown import HOSTILE, TAGS, Seen
-from test_merge_requests import build, git, merge, replace_scheduler, reply, rig, worktree  # noqa: F401
-from test_merges import done, lives, request, says  # noqa: F401
-from test_paper import TODAY, desk, finished, story, words, write  # noqa: F401
 
-from t3rig.boards import Card, Missing, TrackerError
-from t3rig.done import PART, cards, excerpt, folded, search
-from t3rig.finished import GONE, HOW, fill, keep_filling, put, rows
-from t3rig.page import BoardServer, create_app
-from t3rig.paper import read_edition, save_edition
-from t3rig.prompts import ORIGINAL
-from t3rig.state import INSERT_STEP, REPLACE_STEP, History, database, identify, row
-from t3rig.t3 import T3Error
+from t3rig.pages.app import create_app
+from t3rig.pages.done import PART, cards, excerpt, folded, search
+from t3rig.pages.page import BoardServer
+from t3rig.pages.paper import read_edition, save_edition
+from t3rig.services.boards import Card, Missing, TrackerError
+from t3rig.store.finished import GONE, HOW, fill, keep_filling, put, rows
+from t3rig.store.state import INSERT_STEP, REPLACE_STEP, History, database, identify, row
+from t3rig.t3.t3 import T3Error
+from t3rig.work.prompts import ORIGINAL
+from tests.pages.test_cards import Pages
+from tests.pages.test_markdown import HOSTILE, TAGS, Seen
+from tests.pages.test_merges import done, lives, request, says  # noqa: F401
+from tests.pages.test_paper import TODAY, desk, finished, story, words, write  # noqa: F401
+from tests.work.test_merge_requests import (  # noqa: F401
+    build,
+    git,
+    merge,
+    replace_scheduler,
+    reply,
+    rig,
+    worktree,
+)
 
 URL = "https://gitlab.example/mr/1"
 
@@ -318,7 +327,7 @@ def test_a_database_that_fails_holds_nothing_up(lives, monkeypatch):  # noqa: F8
         def broken(*_):
             raise OSError("disk full")
 
-        patch.setattr("t3rig.finished.database", broken)
+        patch.setattr("t3rig.store.finished.database", broken)
         ticks(rig, 3)
     assert rig.board.closed == ["1"] and kept(rig) is None
     assert sum("disk full" in line for line in said) == 1

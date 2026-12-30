@@ -5,13 +5,14 @@ from html.parser import HTMLParser
 
 import pytest
 from fastapi.testclient import TestClient
-from test_paper import TODAY, desk, finished, story, words, write  # noqa: F401
-from test_scheduler import reply, runner  # noqa: F401
 
-from t3rig.boards import BoardConfig
-from t3rig.markdown import in_line, markdown
-from t3rig.page import BoardServer, create_app
+from t3rig.pages.app import create_app
+from t3rig.pages.markdown import in_line, markdown
+from t3rig.pages.page import BoardServer
 from t3rig.services import uploads
+from t3rig.services.boards import BoardConfig
+from tests.pages.test_paper import TODAY, desk, finished, story, words, write  # noqa: F401
+from tests.work.test_scheduler import reply, runner  # noqa: F401
 
 REPLY = """## What I did
 

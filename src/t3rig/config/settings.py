@@ -9,10 +9,8 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from t3rig import tasks_file
-from t3rig.boards import card_ref
-from t3rig.mcp import ACCESS_LEVELS, read_sign_in
-from t3rig.project import (
+from t3rig.config import tasks_file
+from t3rig.config.project import (
     FLOW_FIELDS,
     LOWEST,
     ROLE_FIELDS,
@@ -29,11 +27,13 @@ from t3rig.project import (
     role_field,
     string,
 )
-from t3rig.tasks_file import Entry, entries, part
-from t3rig.threads import PROVIDERS, TaskError
+from t3rig.config.tasks_file import Entry, entries, part
+from t3rig.services.boards import card_ref
+from t3rig.t3.mcp import ACCESS_LEVELS, read_sign_in
+from t3rig.t3.threads import PROVIDERS, TaskError
 
 if TYPE_CHECKING:
-    from t3rig.scheduler import Scheduler
+    from t3rig.work.scheduler import Scheduler
 
 KINDS = {"tasks": "role", "workflows": "workflow"}  # What the pages call them.
 TOP = ("max_parallel", "wake_lead_minutes", "default_workflow")

@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 from zlib import crc32
 
-from t3rig.threads import TaskError
+from t3rig.t3.threads import TaskError
 
 
 def state_folder() -> Path:

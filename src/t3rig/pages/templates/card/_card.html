@@ -1,5 +1,5 @@
-{% from "_answer.html" import answer, unreviewed %}
-{% from "_round.html" import ask, current, earlier as rounds %}
+{% from "shared/_answer.html" import answer, unreviewed %}
+{% from "shared/_round.html" import ask, current, earlier as rounds %}
 {% set ready = board.columns|selectattr("state", "equalto", "ready")|map(attribute="name")|first %}
 {% set results = {"done": "done", "changes": "sent the card back", "blocked": "stopped", "waiting": "waits for other cards", "withdrawn": "withdrawn", "current": ("waits for your answer" if card.need and (not card.round or card.round.mine or card.needs_input) else "waits for an answer") if card and card.talking else "at work", "next": "comes next"} %}
 <div data-unit="{{ ref }}">

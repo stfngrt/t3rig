@@ -9,12 +9,13 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from t3rig.boards import MergeRequest, card_ref
-from t3rig.finished import HOW, rows
-from t3rig.merges import fate
-from t3rig.prompts import unmarked
-from t3rig.scheduler import Scheduler
-from t3rig.state import database
+from t3rig.pages.merges import fate
+from t3rig.services import repo_address
+from t3rig.services.boards import MergeRequest, card_ref
+from t3rig.store.finished import HOW, rows
+from t3rig.store.state import database
+from t3rig.work.prompts import unmarked
+from t3rig.work.scheduler import Scheduler
 
 PART = 50  # How many rows are loaded at a time,
 MOST = 5000  # and at most at once.
@@ -275,7 +276,7 @@ def filling(scheduler: Scheduler, board: Mapping[str, str]) -> dict[str, Any]:
         about = {"done": True}
         if code:
             query = "SELECT progress FROM filling WHERE host = ?"
-            found = db.execute(query, (code.address,)).fetchone()
+            found = db.execute(query, (repo_address(code),)).fetchone()
             about = json.loads(found[0]) if found else {"done": False}
     # Merges on their way, whose words in the list change without a new copy.
     going = ",".join(

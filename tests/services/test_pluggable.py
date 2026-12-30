@@ -8,23 +8,24 @@ from unittest.mock import Mock
 
 import pytest
 from fastapi.testclient import TestClient
-from memory_tracker import Memory
-from test_code_host import FOREIGN, FRIEND, STRANGER, prompts
-from test_merge_requests import TASKS, git, reply, rig, to_lead, worktree  # noqa: F401
-from test_paper import NOW, answering, story, words
-from test_services import Code
 
-from t3rig.boards import TrackerError
 from t3rig.cli import main
-from t3rig.merges import look_up, view
-from t3rig.page import BoardServer, create_app
-from t3rig.paper import gather, publish, read_edition, save_edition, tree
-from t3rig.pause import pause, resume
-from t3rig.project import load_project
-from t3rig.scheduler import Scheduler, code_host, state_file
-from t3rig.services import TRACKERS
-from t3rig.snapshot import snapshot
-from t3rig.threads import TaskError
+from t3rig.config.project import load_project
+from t3rig.pages.app import create_app
+from t3rig.pages.merges import look_up, view
+from t3rig.pages.page import BoardServer
+from t3rig.pages.paper import gather, publish, read_edition, save_edition, tree
+from t3rig.pages.snapshot import snapshot
+from t3rig.services import TRACKERS, repo_address
+from t3rig.services.boards import TrackerError
+from t3rig.t3.threads import TaskError
+from t3rig.work.pause import pause, resume
+from t3rig.work.scheduler import Scheduler, code_host, state_file
+from tests.helpers.memory_tracker import Memory
+from tests.pages.test_paper import NOW, answering, story, words
+from tests.services.test_code_host import FOREIGN, FRIEND, STRANGER, prompts
+from tests.services.test_services import Code
+from tests.work.test_merge_requests import TASKS, git, reply, rig, to_lead, worktree  # noqa: F401
 
 ALONE = TASKS.replace("kind: gitlab", "kind: memory").replace("repo: example/app", "repo: APP")
 ALONE = ALONE.replace("steps: [ready-check, implement, review]", "steps: [implement, review]")
@@ -129,7 +130,7 @@ def test_merge_requests_need_code(tmp_path, memory):
     with pytest.raises(TaskError, match="merge_requests needs `code`, because Memory hosts no"):
         load_project(path)
     path.write_text(CODE + ALONE)
-    assert load_project(path).code_host.address == "github.com/owner/code"
+    assert repo_address(load_project(path).code_host) == "github.com/owner/code"
     path.write_text(OFF)
     project = load_project(path)
     assert project.code_host is None and not project.apart

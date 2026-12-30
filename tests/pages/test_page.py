@@ -4,12 +4,14 @@ from dataclasses import replace
 
 import pytest
 from fastapi.testclient import TestClient
-from test_scheduler import reply, runner, speccing  # noqa: F401
 
-from t3rig.page import FRAGMENTS, BoardServer, create_app, listen, network_host
-from t3rig.snapshot import snapshot, summary
-from t3rig.state import single_runner
-from t3rig.threads import TaskError
+from t3rig.pages.app import create_app
+from t3rig.pages.page import FRAGMENTS, BoardServer
+from t3rig.pages.serving import listen, network_host
+from t3rig.pages.snapshot import snapshot, summary
+from t3rig.store.state import single_runner
+from t3rig.t3.threads import TaskError
+from tests.work.test_scheduler import reply, runner, speccing  # noqa: F401
 
 
 def card(scheduler, state):

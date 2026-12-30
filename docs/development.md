@@ -170,8 +170,8 @@ a version's tag starts it.
 1. In the release merge request, set `version` in `pyproject.toml` to the new `X.Y.Z`, and move the
    "Unreleased" entries in `CHANGELOG.md` under a heading for that version.
 
-   For the **first** release only, make `uv tool install t3rig` the install step in `README.md`, and
-   drop "(not yet released)" from the version's heading in `CHANGELOG.md`.
+   For the **first** release only, make `uv tool install t3rig` the install step in `README.md` and
+   `docs/guide/start.md`, and drop "(not yet released)" from the version's heading in `CHANGELOG.md`.
 2. After it's merged, tag the commit on `main` and push the tag:
 
    ```sh

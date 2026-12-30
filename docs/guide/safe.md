@@ -23,8 +23,10 @@ close cards or push anywhere else.
 | `auto` | It works on its own, with T3's own checks |
 | `full-access` | It runs anything, without a check |
 
-A role can't be set higher than the level you signed in with, here `t3rig login --access auto`. With a lower one, you're asked more often,
-and cards wait until you've answered in T3.
+With a lower "May do", you're asked more often, and the card waits until you've answered in T3.
+
+**Your sign-in is the upper limit,** here `t3rig login --access auto`. A role above it can't start. In the example file, every role is `auto`, so
+to sign in lower, first lower "May do" for each role.
 
 ## What protects you
 

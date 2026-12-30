@@ -59,6 +59,9 @@ def page(browser):
     context = browser.new_context(viewport={"width": 1900, "height": 900})  # All columns fit.
     context.set_default_timeout(15_000)
     page = context.new_page()
+    # From the start: switching this on takes the browser a moment, and a request in that moment is
+    # neither held nor seen. So a test can hold one with `page.route` right before it.
+    page.route("**/no-such-page", lambda route: route.continue_())
     broken = []
     page.on("pageerror", lambda error: broken.append(str(error)))
     yield page

@@ -20,29 +20,25 @@ workflows:
   small:                        # An exact change that's easy to undo.
     steps: [implement]
   change:                       # Everything else that's clear.
-    steps: [ready-check, implement, review]
+    steps: [implement, review]
     reviews: 1
   careful:                      # A mistake would be costly.
-    steps: [ready-check, implement, review, try-it]
+    steps: [implement, review, try-it]
     reviews: 1
   spec:                         # A rough idea. It becomes a spec, which you approve.
     steps: [spec]
     then: change
 
-# Nobody watches these threads, so none may stop to ask: `t3rig login --access auto`.
+# Nobody watches these threads, so none may stop for a permission: `t3rig login --access auto`.
 tasks:
-  ready-check:
+  implement:
     provider: claude-code
     mode: auto
     talks: true                 # It can ask you questions.
     instructions: |
-      Check this card before anyone builds it. Do not edit files. Look up what the code and the docs
-      answer. Ask only what a builder would have to guess and what changes the result. If nothing is
-      left to ask, finish. Your final reply repeats every question with its answer.
-  implement:
-    provider: claude-code
-    mode: auto
-    instructions: |
+      First compare the card with the code and the docs. Ask only if they don't settle something and a
+      wrong guess would mean rebuilding or change what the operator gets. Ask early and all at once, while
+      nothing of yours runs in the background. Decide the rest yourself, and say what you decided.
       Make the smallest change that fully does what the card asks. Run every check in the project's
       docs, and fix and repeat until they all pass. Commit, push this branch and open its merge
       request into the default branch, or update the one there is. It says what was asked, what's

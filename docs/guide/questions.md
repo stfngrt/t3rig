@@ -1,7 +1,7 @@
 # How do I answer questions?
 
 Pick one of the choices on "Needs you", or write your own answer, and press "Send answers". Once every question has an
-answer, the card goes on by itself.
+answer, the card goes on by itself. Until then, a card that's being built keeps its {term}`place`, so others may have to wait.
 
 ```{picture} own-answer
 The question "How late can a customer still cancel?" with three choices, the first one recommended. "Something else" is chosen, and an answer is written in the box below.

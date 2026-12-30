@@ -134,6 +134,25 @@ def test_a_card_waiting_for_answers_holds_nobody_up_and_its_builder_waits(rig): 
     assert states(rig) == {"1": "running", "3": "ready"}
 
 
+def test_a_builder_that_asks_keeps_its_place(rig):  # noqa: F811
+    tasks, flows = rig.project.tasks, rig.project.workflows
+    asks = tasks | {"implement": replace(tasks["implement"], talks=True)}
+    change = replace(flows["change"], steps=("implement", "review"))
+    rig.project = replace(rig.project, tasks=asks, workflows=flows | {"change": change})
+    ready(rig, "2")
+    worktree(rig, "1")
+    reply(rig, "1. Blue?", "1")
+    rig = replace_scheduler(rig)
+    for _ in range(2):
+        rig.tick()
+    assert states(rig) == {"1": "blocked", "2": "ready"} and rig.places == {"1": False}
+    asked = rig.runs["1"]["thread"]
+    rig.board.comment("1", "Blue")
+    to(rig, "1", "ready")
+    rig.tick()
+    assert states(rig) == {"1": "running", "2": "ready"} and rig.runs["1"]["thread"] == asked
+
+
 def test_two_waiting_builders_dont_block_each_other(rig):  # noqa: F811
     ready(rig, "2", "3")
     worktree(rig, "1")

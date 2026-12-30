@@ -4,7 +4,7 @@ Whoever builds something doesn't judge it. Another agent looks at it with fresh 
 cost.
 
 ```{picture} approve
-The repair shop's card in Approve. Its steps say: ready-check done, implement done, review sent the card back, implement in round 2 done.
+The repair shop's card in Approve. Its steps say: implement done, review sent the card back, implement in round 2 done.
 ```
 
 ## Why somebody else looks
@@ -38,13 +38,13 @@ A check that has used up its looks never holds up a card. The last word is yours
 
 Two questions decide it:
 
-1. **How unclear is it?** That decides how much happens before the build.
+1. **How unclear is it?** That decides whether it needs a spec before the build.
 2. **What would a mistake cost?** That decides how much happens after it.
 
 | | A mistake is easy to undo | A mistake would be costly |
 |---|---|---|
 | **Exactly clear** | `small`: only build it | `careful` |
-| **Clear, with small gaps** | `change`: ask, build, review | `careful`: also try it |
+| **Clear, with small gaps** | `change`: build, with questions if needed, and review | `careful`: also try it |
 | **A rough idea** | `spec`, then `change` | `spec`, then `careful` |
 
 After a spec, the example goes on with `change`. For the last case, change the card's label to `workflow::careful` before you approve

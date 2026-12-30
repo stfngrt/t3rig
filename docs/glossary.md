@@ -39,7 +39,7 @@ tag
 
 level
   How much planning and checking a card gets, by how unclear and how risky it is. In this repository
-  the {term}`lead` picks it and sets it as the card's `workflow::` label: small, build, change,
+  the {term}`lead` picks it and sets it as the card's `workflow::` label: small, change,
   careful, spec or plan. _Avoid:_ size. Not the {term}`access level`.
 
 step

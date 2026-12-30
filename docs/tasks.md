@@ -341,15 +341,15 @@ for a person, or an answer the host is still working out, such as whether there'
 stays in Approve, and t3rig looks again at the next poll.
 
 **A card keeps its {term}`place`** from when its builder starts until it's merged and live, closed, or moved
-to Done or to no column. So Approve counts towards `max_parallel`, and so does Needs answer after a
-build, also across a restart. With one place, the next card that builds starts from a default branch
-that has the last one in it: it doesn't start, not even its first check, until you've merged the one
+to Done or to no column. So Approve counts towards `max_parallel`, and so does Needs answer once
+its builder has started: after a build, and while the builder waits for answers to its questions. Both hold across a restart. With one place, the next card that builds starts from a default branch
+that has the last one in it: it doesn't start, not even a step before its build, until you've merged the one
 that waits. Both kinds of restart above begin at once, because the card has its place already. A merge
 request closed without merging doesn't free it. A built card that starts again with a workflow that builds nothing to merge gives its place up.
 
 **Specs and plans go on while a merge waits.** A workflow with `then`, or whose task `waits`, builds
 nothing to merge. Its cards keep no place, and start when fewer cards than `max_parallel` have an agent
-at work. One in Approve, or in Needs answer after a build, has none. They're taken in the order of Ready,
+at work. One in Approve, or in Needs answer once its builder has started, has none. They're taken in the order of Ready,
 past cards that build and still have to wait. While such an agent works, it counts towards
 `max_parallel`, so a card that builds waits for it too. Only a card that has its place already doesn't:
 if it goes back to its builder, both work at once.
@@ -508,7 +508,8 @@ otherwise approve work.
 ### Questions
 
 For a task with `talks: true`, a turn that completes without an ending line is a {term}`question
-round`. [How to answer](guide/questions.md) is in the guide. Its thread stays open, neither settled nor archived. t3rig posts the questions on the card with the thread's link, moves
+round`. [How to answer](guide/questions.md) is in the guide. A turn that ends while the agent's own background work, such as a test run,
+still goes on isn't one: T3 calls that thread waiting, and t3rig reads only the reply after it. The thread stays open, neither settled nor archived. t3rig posts the questions on the card with the thread's link, moves
 the card to Needs answer, and tells the lead.
 
 **t3rig tells the agent how to ask,** so the task's instructions don't have to. This is plain Markdown,
@@ -560,7 +561,8 @@ time in a round, it also says on the card which questions are open.
 question.
 
 This repeats until the agent ends with a line from the table. A conversation waiting for an answer
-before the build doesn't count towards `max_parallel`, and an answered one carries on at once. The
+before the build doesn't count towards `max_parallel`. A builder that waits for one does: its card keeps its
+{term}`place`. Either carries on at once when it's answered. The
 history gets one entry when the step ends. An empty turn still blocks the card, and so do
 `T3RIG BLOCKED` and a failed turn, unless a [usage limit](#usage-limits) stopped it. Closing the card or moving it to another column stops it.
 

@@ -3,7 +3,7 @@
 Open "Needs you". It lists everything that waits for you, with the most urgent first. If it's empty, you have nothing to do.
 
 ```{picture} needs-you
-The page "Needs you". Under "Holding up other cards" is a merge request that's ready. Under "The rest" is a card whose agent asks two questions, each with choices.
+The page "Needs you". Under "Holding up other cards" are a merge request that's ready and a card whose builder asks two questions, each with choices.
 ```
 
 The number beside "Needs you" in the menu is there on every page, so a glance is enough.
@@ -23,8 +23,8 @@ The number beside "Needs you" in the menu is there on every page, so a glance is
 
 ## What comes first
 
-**"Holding up other cards"** is at the top. A card that's built keeps its {term}`place` until you've merged it, and only a few
-cards have one at a time. So one answer there can set others going.
+**"Holding up other cards"** is at the top. A card keeps its {term}`place` from when its builder starts until you've merged it, also while the builder
+waits for your answers, and only a few cards have one at a time. So one answer there can set others going.
 
 Below come the others, with the longest wait first. At the very end are entries that only have to wait themselves, such as for
 tests that are running. They don't count in the number.

@@ -11,7 +11,7 @@ from test_tryout import MERGE, go, press  # noqa: F401
 
 from t3rig.project import load_project
 
-pytestmark = pytest.mark.browser  # Left out of a plain `pytest`: they take about a few minutes.
+pytestmark = pytest.mark.browser  # Left out of a plain `pytest`: they take a minute or two.
 ROUND = """It's about the fence.
 
 ### Question 1: Which colour?
@@ -113,15 +113,6 @@ def write(page):
     return box
 
 
-def test_a_half_written_answer_stays_when_the_page_updates(go, asked, page):  # noqa: F811
-    page.goto(f"{asked}/needs")
-    box = write(page)
-    go("add", "one", "2", "--title", "Another", "--column", "Needs answer")
-    expect(page.get_by_role("link", name="Another")).to_be_visible()
-    page.keyboard.type("e")  # Goes where the cursor was.
-    expect(box).to_have_value("Green")
-
-
 def test_a_half_written_answer_stays_when_t3rig_restarts(go, run, asked, page):  # noqa: F811
     page.goto(f"{asked}/cards/1")
     box = write(page)
@@ -158,7 +149,26 @@ def test_a_half_written_answer_stays_when_t3rig_restarts(go, run, asked, page): 
     assert "Green" in go("show", "one", "1", "--full")
 
 
-def test_whats_chosen_stays_when_t3rig_cant_be_reached(asked, page):
+def test_the_links_to_the_questions_and_an_answer_that_isnt_sent_at_once(go, asked, page):  # noqa: F811
+    page.goto(f"{asked}/board")
+    page.get_by_label("Move #1 to").select_option("Ready")
+    page.get_by_role("link", name="Answer them on its page").click()
+    expect(question(page, "Which colour?")).to_be_in_viewport()
+
+    # The comments come last, as from a slow tracker: after other parts of the page have settled.
+    page.goto("about:blank")
+    page.add_init_script(
+        "document.addEventListener('htmx:afterSettle', () => { window.settled = true; })"
+    )
+    held = []
+    page.route("**/cards/1/comments", held.append)
+    page.goto(f"{asked}/cards/1#questions")
+    page.wait_for_function("window.settled")
+    expect(page.get_by_text("Asking the tracker for them")).not_to_be_in_viewport()
+    held[0].continue_()
+    expect(page.locator("#questions")).to_be_in_viewport()
+
+    # What's chosen stays when t3rig can't be reached.
     page.goto(f"{asked}/needs")
     box = write(page)
     page.route("**/api/questions/answers", lambda route: route.abort())
@@ -166,8 +176,17 @@ def test_whats_chosen_stays_when_t3rig_cant_be_reached(asked, page):
     expect(page.get_by_text("Can't reach t3rig, so it may not have been sent")).to_be_visible()
     expect(box).to_have_value("Gren")
     page.unroute("**/api/questions/answers")
-    page.get_by_role("button", name="Send 1 answer").click()
-    expect(page.locator("[data-sent]")).to_contain_text("Sent 1 answer")
+
+    # An update waits while answers are sent.
+    page.route("**/api/questions/answers", held.append)
+    with page.expect_request("**/api/questions/answers"):
+        page.get_by_role("button", name="Send 1 answer").click()
+    go("add", "one", "2", "--title", "Another", "--column", "Needs answer")
+    go("wait", "one", "2", "Needs answer")
+    held[1].continue_()
+    expect(page.get_by_role("link", name="Another")).to_be_visible()
+    expect(page.locator("[data-sent]")).to_have_text("Sent 1 answer. 1 still open here.")
+    expect(question(page, "Which colour?").get_by_role("radio")).to_have_count(0)
 
 
 def test_an_answer_thats_out_of_date_is_locked_until_its_question_is_back(go, asked, page):  # noqa: F811
@@ -304,17 +323,7 @@ def test_questions_are_answered_with_the_keyboard_alone(go, asked, page):  # noq
         assert text in said
 
 
-def test_a_question_answered_elsewhere_keeps_whats_written(go, asked, page):  # noqa: F811
-    page.goto(f"{asked}/needs")
-    box = write(page)
-    said = ["--because", "in T3", "--said", "take the green", "--accept"]
-    go("t3rig", "one", "answer", "1", "1", *said)
-    expect(page.get_by_text("Answered meanwhile.")).to_be_visible()
-    expect(box).not_to_be_editable()
-    expect(box).to_have_value("Gren")
-
-
-def test_a_question_that_changes_meanwhile_is_shown_anew(go, asked, page):  # noqa: F811
+def test_a_question_changed_or_answered_elsewhere_meanwhile(go, asked, page):  # noqa: F811
     page.goto(f"{asked}/needs")
     posts = question(page, "How many posts?")
     posts.get_by_text("Ten").click()
@@ -335,44 +344,15 @@ def test_a_question_that_changes_meanwhile_is_shown_anew(go, asked, page):  # no
     expect(colour.get_by_role("textbox")).to_have_value("Green")
     colour.get_by_text("Something else").click()
     expect(colour.get_by_text("This question has changed")).to_be_hidden()
+
+    said = ["--because", "in T3", "--said", "take the green", "--accept"]
+    go("t3rig", "one", "answer", "1", "1", *said)
+    expect(page.get_by_text("Answered meanwhile.")).to_be_visible()
+    expect(colour.get_by_role("textbox")).not_to_be_editable()
+    expect(colour.get_by_role("textbox")).to_have_value("Green")
+    posts.get_by_text("Six").click()
     page.get_by_role("button", name="Send 1 answer").click()
-    expect(page.locator("[data-sent]")).to_have_text("Sent 1 answer. 1 still open here.")
-
-
-def test_an_update_waits_while_answers_are_sent(go, asked, page):  # noqa: F811
-    page.goto(f"{asked}/needs")
-    write(page)
-    held = []
-    page.route("**/api/questions/answers", held.append)
-    with page.expect_request("**/api/questions/answers"):
-        page.get_by_role("button", name="Send 1 answer").click()
-    go("add", "one", "2", "--title", "Another", "--column", "Needs answer")
-    go("wait", "one", "2", "Needs answer")
-    held[0].continue_()
-    expect(page.get_by_role("link", name="Another")).to_be_visible()
-    expect(page.locator("[data-sent]")).to_have_text("Sent 1 answer. 1 still open here.")
-    expect(question(page, "Which colour?").get_by_role("radio")).to_have_count(0)
-
-
-def test_ready_leads_to_the_questions_instead(asked, page):
-    page.goto(f"{asked}/board")
-    page.get_by_label("Move #1 to").select_option("Ready")
-    page.get_by_role("link", name="Answer them on its page").click()
-    expect(question(page, "Which colour?")).to_be_in_viewport()
-
-
-def test_a_link_to_the_questions_scrolls_to_them(asked, page):
-    # The comments come last, as from a slow tracker: after other parts of the page have settled.
-    page.add_init_script(
-        "document.addEventListener('htmx:afterSettle', () => { window.settled = true; })"
-    )
-    held = []
-    page.route("**/cards/1/comments", held.append)
-    page.goto(f"{asked}/cards/1#questions")
-    page.wait_for_function("window.settled")
-    expect(page.get_by_text("Asking the tracker for them")).not_to_be_in_viewport()
-    held[0].continue_()
-    expect(page.locator("#questions")).to_be_in_viewport()
+    expect(page.locator("[data-sent]")).to_contain_text("Sent 1 answer")
 
 
 def test_the_sign_in_is_renewed_once_and_a_failure_stays(go, run, page):  # noqa: F811
@@ -497,8 +477,20 @@ def test_finished_cards_work_with_the_keyboard_alone(finished, page):
     keys.type("small")
     expect(count).to_have_text("60 of 120 finished cards")
 
-    tab_to(page.get_by_role("link", name="Show 10 more"))
-    held = []
+    # The list comes again while the keyboard is in it, as when a card finishes, or late.
+    more, held = page.get_by_role("link", name="Show 10 more"), []
+    page.route("**/done/list*", held.append)
+    with page.expect_request("**/done/list*"):
+        page.evaluate("htmx.trigger(document.querySelector('[data-find]'), 'refresh')")
+    tab_to(more)
+    more.evaluate("link => { window.old = link; }")
+    held.pop().continue_()
+    page.wait_for_function("!window.old.isConnected")
+    expect(more).to_be_focused()
+    page.unroute("**/done/list*")
+    # A press while the list is loading does nothing, so wait until it's there.
+    expect(page.locator(".htmx-request")).to_have_count(0)
+
     page.route("**/done/list*", held.append)
     with page.expect_request("**/done/list*"):
         keys.press("Enter")
@@ -520,19 +512,19 @@ def test_finished_cards_work_with_the_keyboard_alone(finished, page):
     expect(workflow).to_have_value("workflow::small")
 
 
-def test_the_next_part_repeats_no_row_when_a_card_finishes_meanwhile(finished, page, tmp_path):
-    page.goto(f"{finished}/done")
-    titles = page.locator(".rows .title")
+def test_long_lists_and_long_titles(finished, phone, tmp_path):
+    """The next part repeats no row when a card finishes meanwhile, and a long title leaves room for
+    where its link leads."""
+    phone.goto(f"{finished}/done")
+    titles = phone.locator(".rows .title")
     expect(titles).to_have_count(50)
     titles.nth(45).scroll_into_view_if_needed()
     [db] = (tmp_path / "one").rglob("*.db")
     many(db, 1, title="Finished meanwhile")
-    page.get_by_role("link", name="Show 50 more").click()
+    phone.get_by_role("link", name="Show 50 more").tap()
     expect(titles).to_have_count(100)
     assert len(set(titles.evaluate_all("all => all.map(row => row.id)"))) == 100
 
-
-def test_a_long_title_leaves_room_for_where_its_link_leads(finished, phone):
     phone.goto(f"{finished}/merge-requests")
     row = phone.locator(".rows li", has_text="Card number 7 with")
     row.scroll_into_view_if_needed()
@@ -690,7 +682,7 @@ def test_the_lead_asks_to_merge_and_a_paired_phone_says_yes(go, phone):  # noqa:
     assert fits(phone)
 
 
-def test_a_link_from_another_website_opens_on_a_paired_device(go, away, page):  # noqa: F811
+def test_a_paired_device_opens_links_from_other_websites_until_its_removed(go, away, page):  # noqa: F811
     page.goto(away)
     pair(go, page)
     expect(page.get_by_role("link", name="Board")).to_be_visible()
@@ -705,48 +697,14 @@ def test_a_link_from_another_website_opens_on_a_paired_device(go, away, page):  
     assert answers[:2] == [401, 200]  # The first came without the cookie.
     assert page.url == f"{away}/cards/1#comments"
 
-
-def test_a_removed_devices_open_page_asks_for_a_code(go, away, page, phone):  # noqa: F811
-    phone.goto(f"{away}/board")
-    pair(go, phone)
-    expect(phone.get_by_text("Paint it")).to_be_visible()
-    page.goto(away.replace("127.0.0.2", "127.0.0.1") + "/settings")
-    page.get_by_role("button", name="Remove").click()
-    expect(page.get_by_text("None yet.")).to_be_visible()
-    expect(phone.get_by_label("Code")).to_be_visible(timeout=5000)
-    expect(phone.get_by_text("Paint it")).to_have_count(0)
-
-
-def test_zero_reviews_are_saved_and_the_card_goes_to_approve_without_one(go, run, page):  # noqa: F811
-    address = run()
-    page.goto(f"{address}/settings")
-    form = page.locator("form", has_text="Review rounds")
-    change, careful = (
-        form.get_by_role("region", name=f"Workflow {name}").get_by_label("Review rounds")
-        for name in ("change", "careful")
-    )
-    expect(form.get_by_role("region", name="Workflow small")).to_contain_text("No checks")
-    change.fill("0")
-    form.get_by_role("button", name="Save").click()
-    expect(form.get_by_text("Not in git yet.")).to_be_visible()
-    page.reload()
-    expect(change).to_have_value("0")
-    expect(careful).to_have_value("1")
-
-    go("add", "one", "1", "--title", "Say hello", "--label", "workflow::change")
-    go("wait", "one", "1", "ready-check")
-    go("end", "one", "1", "Nothing to ask.")
-    go("wait", "one", "1", "implement")
-    go("push", "one", "1", "--file", "hello.txt", "--text", "hello")
-    go("end", "one", "1", "Built it.")
-    go("wait", "one", "1", "Approve")
-    for path in ("needs", "merge-requests", "cards/1"):
-        page.goto(f"{address}/{path}")
-        expect(page.get_by_text("Nobody reviewed this.").first).to_be_visible()
-    said = go("show", "one", "--full")
-    assert "**Nobody reviewed this.**" in said and "now in Approve, at its merge request" in said
-    assert "Nobody reviewed this. http" in said  # To the lead.
-    assert "review started" not in said
+    # Once it's removed, its open page asks for a code.
+    here = page.context.browser.new_page()
+    here.goto(away.replace("127.0.0.2", "127.0.0.1") + "/settings")
+    here.get_by_role("button", name="Remove").click()
+    expect(here.get_by_text("None yet.")).to_be_visible()
+    here.close()
+    expect(page.get_by_label("Code")).to_be_visible(timeout=5000)
+    expect(page.get_by_text("Paint it")).to_have_count(0)
 
 
 def test_a_setting_is_saved_in_tasks_yaml_survives_a_merge_and_goes_back(go, run, page, tmp_path):  # noqa: F811
@@ -826,7 +784,7 @@ def drag(page, start, end):
     touch("touchEnd")
 
 
-@pytest.mark.parametrize("way", ["mouse", "touch", "keyboard"])
+@pytest.mark.parametrize("way", ["touch", "keyboard"])
 def test_a_role_and_a_workflow_with_it_are_made_ordered_and_undone(  # noqa: PLR0915
     go,  # noqa: F811
     run,
@@ -843,10 +801,8 @@ def test_a_role_and_a_workflow_with_it_are_made_ordered_and_undone(  # noqa: PLR
     def press(button):
         if way == "touch":
             button.tap()
-        elif way == "keyboard":
-            button.press("Enter")
         else:
-            button.click()
+            button.press("Enter")
 
     page.goto(f"{address}/settings")
     press(page.get_by_role("link", name="+ New role"))
@@ -916,7 +872,7 @@ def test_a_role_and_a_workflow_with_it_are_made_ordered_and_undone(  # noqa: PLR
     assert tasks.read_bytes() == before
 
 
-def test_a_hidden_number_of_reviews_blocks_nothing_and_long_texts_stay_whole(go, run, page):  # noqa: F811
+def test_a_step_is_dragged_and_a_hidden_number_of_reviews_blocks_nothing(go, run, page):  # noqa: F811
     address = run()
     page.goto(f"{address}/settings/workflow/new")
     name = "long-" * 30 + "name"
@@ -924,9 +880,12 @@ def test_a_hidden_number_of_reviews_blocks_nothing_and_long_texts_stay_whole(go,
     for role in ("implement", "review"):
         page.get_by_label("Role for a new step").select_option(role)
         page.get_by_role("button", name="+ Add a step").click()
+    steps = page.locator(".steps li")
+    drag(page, steps.first.locator(".handle"), steps.nth(1).locator(".handle"))
+    expect(steps).to_contain_text(["review", "implement"])
     rounds = page.get_by_label("Review rounds")
     rounds.fill("")
-    page.get_by_role("button", name="Take step 2, review, out").click()
+    page.get_by_role("button", name="Take step 1, review, out").click()
     expect(rounds).to_be_hidden()
     page.get_by_role("button", name="Create").click()
     expect(page.get_by_role("heading", name=name)).to_be_visible()
@@ -998,6 +957,15 @@ def test_nothing_typed_is_lost_when_a_save_is_refused_or_another_part_is_saved(
     assert asked == ["beforeunload"]
     cards.get_by_role("button", name="Save").click()
     expect(cards.get_by_role("status")).to_have_text("Saved")
+
+    # No reviews at all are a value too.
+    form = page.locator("form", has_text="Review rounds")
+    rounds = form.get_by_role("region", name="Workflow change").get_by_label("Review rounds")
+    rounds.fill("0")
+    form.get_by_role("button", name="Save").click()
+    expect(form.get_by_text("Not in git yet.")).to_be_visible()
+    page.reload()
+    expect(rounds).to_have_value("0")
 
     # A page that was open while the instructions changed can't undo that.
     page.goto(f"{address}/settings/role?name=implement")

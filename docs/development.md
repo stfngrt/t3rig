@@ -31,8 +31,25 @@ flock /tmp/t3rig-tests.lock nice uv run pytest -q tests/test_settings.py
 - **End your try-outs, servers and browsers** when you're done with them, and remove your own files from `/tmp`, which
   can be kept in memory.
 
+**What makes a test slow here,** and what to do instead:
+
+- **Starting a try-out, `t3rig` or a browser page** costs a second or more. Do it only for what needs the real program or
+  real scripts, and check everything that shares a start in one test. Otherwise call the code directly.
+- **A row in `parametrize` sets everything up again.** Add one only for another path through the code. For more values on
+  the same path, loop over them in one test.
+- **Waiting a fixed time.** Wait for what should happen, with a generous limit that only a failure reaches. In a try-out,
+  `go("wait", …)` has t3rig poll at once.
+- **A time that t3rig itself waits,** such as `CUT_SECONDS`: make it a name in the module, and shorten it in the test.
+- **Hours of polls.** Move the clock past the moment that matters, not through a whole day.
+- **A test nobody needs.** Ask what would go wrong if it broke. Keep it if work or an answer could be lost or doubled, or
+  if it's about going live, signing in, what agents may do, or a bug that happened. Leave out what another test covers,
+  exact wording that nobody relies on, and what checks Python, git or a stand-in.
+
+`tests/conftest.py` already shares templates, parsed files and an event loop between tests. `uv run pytest --durations=20`
+shows the slowest.
+
 **The browser tests** in `tests/test_browser.py` check the pages' own scripts in a real browser, on
-[try-outs](#trying-t3rig-out). They take a few minutes, so a plain `pytest` leaves them out.
+[try-outs](#trying-t3rig-out). They take a minute or two, so a plain `pytest` leaves them out.
 Install the browser once, and again after an update of `playwright` in `uv.lock`:
 
 ```sh
@@ -118,7 +135,7 @@ In a script, use a function instead of the alias: `tryout() { uv run python test
   `push one 1 --version .` puts this checkout's t3rig into the card's pull request, and once that's merged the service
   updates itself. With `--broken` that version never polls, so the one before comes back.
   With `--broken starting` it ends as it starts, before it moves any settings. The helper waits 10 seconds here
-  instead of a minute. `older-settings one '{"max_parallel": 2}'` writes the file in which older versions kept the
+  instead of a minute, and less for a broken version. `older-settings one '{"max_parallel": 2}'` writes the file in which older versions kept the
   page's settings. `systemctl`, `systemd-run` and `uv` are stand-ins: they never reach the real service.
 - **Nothing waits for good:** each command gives up after a limit and says where things are. A forgotten
   try-out stops itself after four hours; `stop` still removes its folder.

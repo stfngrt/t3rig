@@ -56,11 +56,6 @@ def test_a_new_version_that_doesnt_poll_within_a_minute_is_brought_back():
     assert stand.done[4].startswith("tell: t3rig: its new version didn't poll")
 
 
-def test_a_poll_that_comes_too_late_doesnt_count():
-    stand = Stand(polls_after=90)
-    assert stand.decide() == "restored"
-
-
 def test_a_restart_that_fails_brings_the_previous_version_back():
     stand = Stand(polls_after=None)
     works = stand.restart

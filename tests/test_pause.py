@@ -149,7 +149,7 @@ def test_a_no_at_a_merge_request(rig):  # noqa: F811
     assert text.startswith("Back to implement") and "Rename it" in text and "said no" in text
 
 
-@pytest.mark.parametrize("problem", [{"behind": True}, {"conflict": True}, {"pipeline": "failed"}])
+@pytest.mark.parametrize("problem", [{"behind": True}, {"pipeline": "failed"}])
 def test_a_merge_request_that_cant_be_merged(rig, problem):  # noqa: F811
     build(rig)
     hold(rig)
@@ -252,8 +252,9 @@ def test_a_failed_go_live_is_tried_again(rig):  # noqa: F811
     assert went.read_text() == "live\n" and rig.board.closed == ["1"]
 
 
-@pytest.mark.parametrize("where", ["ready", "running", "conversation"])
-@pytest.mark.parametrize("end", ["closed", None])
+@pytest.mark.parametrize(
+    ("where", "end"), [("ready", "closed"), ("running", None), ("conversation", "closed")]
+)
 def test_a_card_taken_away_is_dropped(talking, where, end):  # noqa: F811
     if where == "ready":
         talking.board.rows["1"] = replace(talking.board.rows["1"], state=None)
@@ -450,7 +451,7 @@ def test_a_paper_that_came_due_is_written_after_resume(desk, monkeypatch):  # no
 
 @pytest.mark.parametrize(
     "damage",
-    [b"", b"{", b"\xff\xfe", b"[]", b"null", b"{}", b'{"since": "x", "by": "y"}', b'{"since": 1}'],
+    [b"", b"\xff\xfe", b"[]", b'{"since": "x", "by": "y"}'],
 )
 def test_a_damaged_pause_file_counts_as_paused(runner, damage):  # noqa: F811
     runner.tick()

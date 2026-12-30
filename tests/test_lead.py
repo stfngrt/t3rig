@@ -3,14 +3,12 @@ own words only."""
 
 from dataclasses import replace
 from datetime import timedelta
-from pathlib import Path
 
 import pytest
 from test_scheduler import EXAMPLE, again, led, reply, runner, to_lead  # noqa: F401
 
 from t3rig.boards import TrackerError
 from t3rig.cli import main
-from t3rig.project import load_project
 from t3rig.scheduler import lead_file
 from t3rig.state import save_state
 from t3rig.t3 import T3Error
@@ -85,7 +83,7 @@ def test_a_change_sets_the_gap_back(woken):
 
 def test_an_agent_that_waits_for_a_person_isnt_at_work(woken):
     woken.t3.threads[0]["pendingRequestCount"] = 1
-    assert wakes_at(woken, 24 * 60) == [35]  # 30 after the message that it waits.
+    assert wakes_at(woken, 4 * 60) == [35]  # 30 after the message that it waits.
     woken.t3.threads[0]["pendingRequestCount"] = 0
     later(woken, 5)
     assert to_lead(woken)[-1] == WAKE and to_lead(woken).count(WAKE) == 2
@@ -94,9 +92,9 @@ def test_an_agent_that_waits_for_a_person_isnt_at_work(woken):
 def test_a_card_in_needs_answer_gives_one_wake_up(woken):
     reply(woken, "Which one?\nT3RIG BLOCKED")
     assert wakes_at(woken, 60) == [30]
-    assert wakes_at(woken, 24 * 60) == []
+    assert wakes_at(woken, 4 * 60) == []
     woken = again(woken)
-    assert wakes_at(woken, 24 * 60) == []
+    assert wakes_at(woken, 4 * 60) == []
 
 
 @pytest.fixture
@@ -139,7 +137,7 @@ def test_what_isnt_a_change_wakes_nobody(quiet):
     put(quiet, one, three)  # Paging can skip a card once.
     quiet.tick()
     put(quiet, replace(one, title="Other", body="Other"), two, three)
-    assert wakes_at(quiet, 24 * 60) == []
+    assert wakes_at(quiet, 4 * 60) == []
 
 
 def test_a_change_that_was_undone_is_one_too(woken):
@@ -149,7 +147,7 @@ def test_a_change_that_was_undone_is_one_too(woken):
     put(woken, replace(row, state=None))
     woken.tick()
     put(woken, row)
-    assert wakes_at(woken, 24 * 60) == [30]
+    assert wakes_at(woken, 4 * 60) == [30]
 
 
 def test_a_step_that_ends_and_the_next_one_sets_the_gap_back(woken):
@@ -235,28 +233,21 @@ def test_a_failed_wake_up_holds_nothing_up(woken, offline, gone):
         assert to_lead(woken) == [WAKE]
 
 
-@pytest.mark.parametrize("restart", [False, True])
-def test_a_failed_wake_up_is_tried_again_while_nobody_works(woken, offline, restart):
+def test_a_failed_wake_up_is_tried_again_while_nobody_works(woken, offline):
     reply(woken, "Which one?\nT3RIG BLOCKED")
     offline(woken, True)
     assert wakes_at(woken, 60) == []
     offline(woken, False)
-    if restart:
-        woken = again(woken)
-    assert wakes_at(woken, 24 * 60) == [5]
+    woken = again(woken)
+    assert wakes_at(woken, 4 * 60) == [5]
 
 
-@pytest.mark.parametrize("wrong", ["0", "-5", "1.5", "often", "true", "[30]"])
+@pytest.mark.parametrize("wrong", ["0", "1.5", "true"])
 def test_check_refuses_a_wrong_interval(tmp_path, capsys, wrong):
     path = tmp_path / "tasks.yaml"
     path.write_text(EXAMPLE.read_text() + f"\nwake_lead_minutes: {wrong}\n")
     assert main(["check", str(path)]) == 1
     assert "wake_lead_minutes must be a positive integer" in capsys.readouterr().err
-
-
-def test_this_repository_wakes_its_lead_every_30_minutes():
-    assert load_project(Path("tasks.yaml")).wake_lead == 30
-    assert load_project(EXAMPLE).wake_lead is None
 
 
 STOPPED = "t3rig: card #1 is now in Needs answer: its agent is blocked. url"

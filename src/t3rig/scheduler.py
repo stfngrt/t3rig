@@ -1984,6 +1984,8 @@ class Scheduler:
             said = unneeded(text)
             checks = {str(i): said[flow.steps[i]] for i in later if flow.steps[i] in said}
             run["unneeded"] = {"attempt": run["attempt"], "by": template.name, "checks": checks}
+        # A line about this check was about its look before this one.
+        run.get("unneeded", {}).get("checks", {}).pop(str(step), None)
         sha = None
         if self.project.worktrees:
             with suppress(TaskError):  # Without a commit, the check runs again.

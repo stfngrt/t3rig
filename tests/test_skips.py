@@ -298,6 +298,21 @@ def test_the_reviews_last_look_counts(tried, last, result):
     assert after(r) == result
 
 
+def test_a_line_ends_when_the_check_looks_itself(tried):
+    """It was about the commit before that look, so the check's own findings are looked at again."""
+    r = looking(tried, 2, FULL)
+    no(r, "src/app.py", "tests/test_a.py")
+    reply(r, "Wrong.\nT3RIG CHANGES")
+    reply(r, "Fixed.\nT3RIG DONE")
+    reply(r, f"Fine.\n{LINE}\nT3RIG DONE")
+    assert after(r) == "runs"
+    reply(r, "It breaks.\nT3RIG CHANGES")
+    r.tick()
+    commit(r, "tests/test_a.py", text="again\n")
+    reply(r, "Fixed.\nT3RIG DONE")
+    assert after(r) == "runs"
+
+
 def test_a_skip_counts_as_a_look_when_the_merge_request_gets_a_conflict(tried):
     r = tried
     no(r, "tests/test_a.py")

@@ -1,6 +1,6 @@
 name: CI
 
-# The merge rules on GitHub require `lint`, `format`, `test` and `docs` by name.
+# The merge rules on GitHub require `lint`, `format`, `test`, `browser` and `docs` by name.
 on:
   pull_request:
   push:
@@ -35,6 +35,15 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - run: uv sync --locked
       - run: uv run pytest -n auto --durations=20  # One worker for each processor.
+
+  browser:
+    runs-on: ubuntu-latest
+    env:
+      TMPDIR: /dev/shm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked
       - run: uv run playwright install --with-deps --only-shell chromium
       - run: uv run pytest -m browser -n auto --durations=20
 
@@ -52,7 +61,7 @@ jobs:
 
   pages:
     if: github.ref == 'refs/heads/main'
-    needs: [lint, format, test, docs]
+    needs: [lint, format, test, browser, docs]
     runs-on: ubuntu-latest
     permissions:
       pages: write

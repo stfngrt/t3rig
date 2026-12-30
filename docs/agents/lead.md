@@ -215,14 +215,18 @@ message links to; its pipeline is the independent check. t3rig keeps it mergeabl
    Read the diff, and try it if it can be tried. If the message says "Not checked again", nobody has
    looked at the last changes: compare each finding of the checks it names with the fix and the builder's
    answer to it, before you ask for the merge. If one isn't fixed, go on as under 4. If it says "Nobody
-   reviewed this", you're the first to look: check the whole diff against the card.
-2. Ask the operator with `--card`, naming the pull request and its commit: what it does, what you checked and what you couldn't, and whether nobody reviewed it or not after the last change, and that until it's
+   reviewed this", you're the first to look: check the whole diff against the card. If it says that a check
+   "was skipped", such as `try-it`, the reviewer said after a no that it isn't needed again, and t3rig found only the
+   files changed that this allows. Read the reason in the card's last comment, and check that it fits the diff since the commit
+   named there. To have it tried after all, go on as under 4 and ask for a try-out in your comment.
+2. Ask the operator with `--card`, naming the pull request and its commit: what it does, what you checked and what you couldn't, whether nobody reviewed it or not after the last change, which check was skipped and why, and that until it's
    merged, closed or taken away, no other card that builds starts, only specs and plans. Merge only when they say so, each time.
    t3rig then goes live, closes the card and removes its worktree.
 3. Point out what's under "Answered by the lead", so they can object.
 4. If they say no, or you find something wrong, comment on the merge request with what to change and
    move the card from Approve to Ready. The same builder gets those comments and updates the same
-   merge request, and the checks look again, unless `reviews` is 0.
+   merge request, and the checks look again, unless `reviews` is 0. `try-it` is skipped if only tests, docs or the
+   git history changed since it ran. If you want it to run anyway, say so in that comment.
 
 **A card is done.** With merge requests, it's merged, live and closed: nothing to do. If the message says that the
 page's value stayed in `tasks.yaml`, or that a setting was left out, tell the operator. A card that

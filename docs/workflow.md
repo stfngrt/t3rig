@@ -131,7 +131,9 @@ For each step, t3rig:
 4. **try-it** (only in `careful`) uses the result as the operator would, instead of reading the code.
    It works with a throwaway project, state, board and T3 on this machine, never the real ones, and
    reports what it did, what it saw and what it couldn't try, also on the merge request. Problems go
-   back to implement, and then the card goes on to Approve.
+   back to implement, and then the card goes on to Approve. After a no in Approve, it's
+   [skipped](tasks.md#skipped-checks) if review says that only tests, docs or the git history differ from what it tried,
+   and t3rig finds that no other file does.
 
 Each looks [as often as the workflow's `reviews` allows](tasks.md#reviews): here once, unless the operator
 changes that on the page Settings. If the builder changed something after a check's last look, or nobody reviewed the
@@ -220,7 +222,9 @@ A project's code and merge requests can be on another host than its board: `code
 where. The way of a card is the same. Here, the board is on GitLab, and the code and
 its merge requests (pull requests) are on GitHub.
 
-[How do I check and approve a result?](guide/approve.md) says how the operator says yes or no. After a no, the card still has its place, so it never waits.
+[How do I check and approve a result?](guide/approve.md) says how the operator says yes or no. After a no, the card still has its place, so it never waits. Then review
+always looks again, and try-it only if [the program itself changed](tasks.md#skipped-checks). If it was skipped, the card's comment, its merge
+request, the pages and the message to the lead say so.
 
 Meanwhile t3rig keeps the merge request mergeable: if `main` moved on and that stops the merge, there's a conflict or the
 pipeline failed, the card goes back to the builder once for that reason. That fix is reviewed only if the workflow's `reviews` is 2 or more, which

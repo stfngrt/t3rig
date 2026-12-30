@@ -208,6 +208,20 @@ tasks:
       means something else on GitHub.
       Compare those questions with the card: none is missing, and none of the lead's answers is
       given as the operator's.
+      If your message names checks that looked at the card before, such as `try-it`, decide whether each
+      is needed again, and in its form say so with a T3RIG SKIP line if it isn't:
+      - Only if nothing but tests, docs or the git history differs from the commit it looked at. Look at
+        the list of files yourself, and expect the fixes for your findings to stay within them too.
+      - Everything that changes how t3rig or its agents behave is the program: `src/`, `tasks.yaml`,
+        `pyproject.toml`, `AGENTS.md` and `docs/agents/`. If any of it differs, give no line. The same
+        goes for files that are neither tests nor docs, such as `uv.lock` and `.github/`.
+      - Name as little as possible, such as `tests/test_reviews.py` or `docs/tasks.md`. Never name `docs`
+        as a whole: that covers `docs/agents/`.
+      - Give no line if you're in doubt, or if the operator or the lead asked for a try-out in a comment.
+        Read those on the card and on the pull request, also on its lines and in its reviews:
+        `gh api --paginate repos/stfngrt/t3rig/pulls/<number>/comments` and the same with `/reviews`.
+      With a line, also say in your review on the pull request which check isn't needed and why, and that
+      it still runs if the fix touches anything else.
       Report everything now: the fixes may not be reviewed again. If the card was reviewed before,
       check whether those findings are fixed, what else changed since and what that broke.
       Post your review on the pull request too, in one go, with each problem on the line it's about:

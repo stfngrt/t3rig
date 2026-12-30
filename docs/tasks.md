@@ -101,7 +101,7 @@ which it is: questions to answer, with how many there are and which the agent ma
 incomplete, a waiting merge request still can't be merged after a fix, going live didn't finish, a
 text for its agent is too long for T3, or something went wrong. One about Approve
 links to the merge request. One about Approve, a spec to approve or Done says if [nobody reviewed the work, or
-not after the last change](#reviews). The messages hold only t3rig's
+not after the last change](#reviews), and one about Approve also which check [was skipped](#skipped-checks). The messages hold only t3rig's
 own words, with the card's reference and links: no text from a card, a comment, an agent or an
 error. The one with your answers to the lead's own questions is the exception: it has each question's title and your
 answer, word for word.
@@ -205,6 +205,7 @@ workflows:
 - **After your no** at the [merge request](#merge-requests), every count starts again, since the work is new.
   If the merge request can't be merged, the counts start again only from 2 up. With 1, a check that has looked
   doesn't look at that fix.
+- **After your no, a later check can be [skipped](#skipped-checks)** if what it looked at hasn't changed.
 - **A changed number counts from the next decision,** also for cards at work. A check that's already running
   finishes, and its findings are fixed. One that's next but hasn't started is left out if the number no longer
   allows it.
@@ -212,12 +213,40 @@ workflows:
   has only checks can't have 0.
 - **A `task::` label for a check** runs that check once, whatever the number.
 
+(skipped-checks)=
+**After your no, a later check may not be needed again,** such as a long try-out when only a test changed. The first
+check after the {term}`builder` always runs again, and only it can say so. t3rig tells it which later checks looked at
+the card before, and at which commit. It answers with a line right before its last one, for each check that isn't
+needed, with `T3RIG DONE` or `T3RIG CHANGES`:
+
+```text
+T3RIG SKIP try-it [tests/test_reviews.py, docs/tasks.md] Only a test and its docs changed.
+T3RIG DONE
+```
+
+In the brackets are the files and folders that may differ from that commit, from the repository's top folder. They're
+empty if only the git history changed. When to give the line is up to the check's instructions. This repository's
+`review` gives it only for tests, docs and the git history.
+
+- **t3rig compares the files itself,** just before the later check would start, so also after the fixes for the first
+  one's findings. It skips the check only if every file that differs is under a named path. A moved file counts with
+  its old and its new name.
+- **In every other case the check runs:** without a line, with one that can't be read or that names an unknown check or
+  path, with work that isn't committed, if the commit is unknown or gone, or if git fails. A commit is known only if
+  nothing was uncommitted when the check ended.
+- **The first time, no check can be skipped.** A line in any other step's reply or in a comment does nothing, and each
+  counts only until your next no.
+- **A skip counts as a look.** With `reviews: 1`, the check doesn't look at a later fix for a conflict or a failed
+  pipeline either, and t3rig then says "Not checked again" about it.
+
 **t3rig says when a review is missing,** wherever you decide:
 
 - **"Nobody reviewed this."** No check has looked at the card's work. You see that also in a workflow without
   checks. A check of a spec doesn't count for what's built from it.
 - **"Not checked again"**, with the check's name: the builder changed something after that check last looked.
   Compare the changes with its findings. Tell your builder in its instructions to answer each finding in its report.
+- **"try-it was skipped"**, with the check's name: it wasn't [needed again](#skipped-checks) after your no. The reason
+  that the other check gave is beside it, except in the message to the lead.
 
 It's in the card's comment and the message to the {term}`lead` when the card reaches Approve, waits for a spec's
 approval, or reaches Done with changes. While you decide, it's also on the card's page, in "Needs you" and on the page
@@ -285,6 +314,9 @@ access](permissions.md#who-reaches-agents). On GitHub those are the conversation
 the texts of submitted reviews. It gets those at every
 start, also one that isn't your no, so none is lost. Tell it in its
 instructions to update the same merge request and resolve the threads it dealt with.
+The checks then look again, except a later one if the first says that it [isn't needed](#skipped-checks) and t3rig finds only
+the files changed that this allows. t3rig writes nothing about that on the merge request, so have your check say it in its
+review there, as this repository's `review` does.
 
 **Waiting merge requests are kept mergeable.** If the default branch moved on, there's a conflict or
 its pipeline failed, the card goes back to the builder with that reason, once, and comes back to
@@ -454,7 +486,10 @@ The last line of an agent's reply decides what happens. t3rig tells the agent wh
 | `T3RIG BLOCKED` | The card needs you |
 | `T3RIG WAIT #12 #13` | A `waits` task pauses, and continues in a new thread when those cards are in Done. Keep them open until then |
 
-Anything else blocks the card, except for a task with `talks`. So does a failed run, except one that a
+Right before `T3RIG DONE` or `T3RIG CHANGES`, a check can say with a `T3RIG SKIP` line that a later check
+[isn't needed again](#skipped-checks). t3rig tells it when it can.
+
+Anything else as the last line blocks the card, except for a task with `talks`. So does a failed run, except one that a
 [usage limit](#usage-limits) stopped.
 
 Once a step has ended, t3rig settles its thread, so it's in T3's Settled list. A message brings it back

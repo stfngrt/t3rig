@@ -49,6 +49,8 @@ from t3rig.threads import (
 from t3rig.worktrees import (
     ahead,
     card_branch,
+    changed_only,
+    committed,
     contains,
     find_worktree,
     new_worktree,
@@ -67,6 +69,9 @@ MARKERS = (ORIGINAL, HANDOVER, QUESTIONS, OBJECTION)
 ANSWERED = "The answers to your questions"  # How the message with them starts,
 OBJECTED = "The operator sees an answer of the lead's differently"  # and one with an objection.
 UNSENT = "t3rig: the answers on this card weren't sent"  # How that comment starts.
+# How a check says that a later one isn't needed: its name, the paths that may differ, and why.
+SKIP = re.compile(r"T3RIG SKIP ([\w.-]+) \[([^\[\]]*)\] (\S.*)")
+MAX_REASON = 500  # Characters of that reason that t3rig shows.
 KEPT = 1000  # Characters that stay of an older comment when a step's message is too long.
 LEFT_OUT = "[Left out by t3rig: "  # In place of an older comment, before its link.
 SHORTENED = (  # Before a card's comments, if any were.
@@ -182,13 +187,49 @@ def tried(run: dict, request: MergeRequest) -> list[str]:
     ]
 
 
-def unreviewed(project: Project, records: list[dict[str, Any]], choice: str) -> str:
+def unneeded(text: str) -> dict[str, dict[str, Any]]:
+    """The later checks that a check's reply says aren't needed, by name, with the paths that may
+    differ and the reason. Only the lines right before the last one count. If one of those can't be
+    read, or two are about the same check, none does."""
+    found: dict[str, dict[str, Any]] = {}
+    for line in filter(None, map(str.strip, reversed(text.splitlines()[:-1]))):
+        if not line.startswith("T3RIG SKIP"):
+            break
+        match = SKIP.fullmatch(line)
+        if not match or match[1] in found:
+            return {}
+        paths = [path.strip() for path in match[2].split(",")] if match[2].strip() else []
+        found[match[1]] = {"paths": paths, "reason": cut(unmarked(match[3]), MAX_REASON)}
+    return found
+
+
+def offer(later: dict[str, str]) -> str:
+    """How a check can say that later ones, given with the commit each looked at, aren't needed."""
+    looked = "\n".join(f"- {name} looked at commit {sha}" for name, sha in later.items())
+    return (
+        f"These checks looked at this card before, and come after you:\n{looked}\n"
+        "Each runs again, unless you say that it isn't needed. Say so only if your instructions "
+        "tell you when, and that's so here. `git diff --name-only --no-renames <commit>` shows "
+        "what changed since. For each check that isn't needed, put a line in this form right "
+        "before your last line, also if you send the card back:\n"
+        f"T3RIG SKIP {next(iter(later))} [path/to/file, path/to/folder] the reason, in a sentence\n"
+        "In the brackets are the files and folders that may differ from that commit, from the "
+        "repository's top folder. Leave them empty if no file differs: []. t3rig compares the "
+        "files itself just before that check would start, and runs it if any other differs."
+    )
+
+
+def unreviewed(
+    project: Project, records: list[dict[str, Any]], choice: str
+) -> tuple[str, dict[str, str]]:
     """What the operator should know before they decide about a card's work: that no check has
     looked at it, or which checks looked before the builder's last change. "" if neither holds.
+    Also the checks that were skipped since that change, with why, which holds an agent's words.
     `records` are all of the card's steps, `choice` is the workflow or task that has just ended."""
     of_choice = [record for record in records if record["workflow"] == choice]
     choice_plans = planned(project, of_choice[-1] if of_choice else {"workflow": choice})
     stale: dict[str, bool] = {}  # The checks that looked, and whether the work changed since.
+    skipped: dict[str, str] = {}
     for record in records:
         name, workflow, result = record["task"], record["workflow"], record["result"]
         if workflow != choice and (planned(project, record) or choice_plans):
@@ -197,8 +238,11 @@ def unreviewed(project: Project, records: list[dict[str, Any]], choice: str) -> 
         if name not in project.tasks and (not facts or "check" not in facts):
             continue
         if facts["check"] if facts and "check" in facts else project.tasks[name].returns_to:
-            if result in {"done", "changes"}:
+            if result in {"done", "changes", "skipped"}:
                 stale[name] = False
+                skipped.pop(name, None)
+            if result == "skipped":
+                skipped[name] = record["text"]
         elif result == "done":
             flow = project.workflows.get((workflow or "").partition("::")[2])
             steps = facts["steps"] if facts else flow.steps if flow else ()
@@ -206,12 +250,14 @@ def unreviewed(project: Project, records: list[dict[str, Any]], choice: str) -> 
             for check in stale:
                 if not only_follows(steps, builder, name, check):
                     stale[check] = True
+                    skipped.pop(check, None)
     if not stale:
-        return "Nobody reviewed this."
+        return "Nobody reviewed this.", {}
     names = [check for check, changed in stale.items() if changed]
     if not names:
-        return ""
-    return f"Not checked again: the builder changed something after {' and '.join(names)} ran."
+        return "", skipped
+    changed = f"the builder changed something after {' and '.join(names)} ran"
+    return f"Not checked again: {changed}.", skipped
 
 
 def planned(project: Project, record: dict[str, Any]) -> bool:
@@ -233,13 +279,14 @@ def only_follows(steps: list[str] | tuple[str, ...], builder: str, name: str, ch
     return name in steps and check not in steps[steps.index(name) :]
 
 
-def in_comment(note: str) -> str:
+def in_comment(note: str, skipped: dict[str, str]) -> str:
     """What `unreviewed` gives, for the end of a card's comment."""
-    if not note:
-        return ""
-    head, colon, rest = note.partition(":")
-    more = " Compare the changes with the findings." if colon else ""
-    return f"\n\n**{head}{colon}**{rest}{more}"
+    said = ""
+    if note:
+        head, colon, rest = note.partition(":")
+        more = " Compare the changes with the findings." if colon else ""
+        said = f"\n\n**{head}{colon}**{rest}{more}"
+    return said + "".join(f"\n\n**{name} was skipped.** {why}" for name, why in skipped.items())
 
 
 def by_id(card_id: str) -> tuple[int, str]:
@@ -448,15 +495,17 @@ def prompt(
     told: str,
     branch: str | None = None,
     where: str = "",
+    later: dict[str, str] | None = None,
 ) -> str:
     """The task's prompt. `back` is the step it can send the card back to. With `branch`, the
     project's work waits at merge requests, so the agent may commit and push that branch and open
     its merge request, and nothing more. `where` names the merge request's host if it isn't the
-    board's. `told` is what `standing` gives."""
+    board's. `told` is what `standing` gives, and `later` is for `offer`."""
     pieces = [
         f"Task {template.name} for {card.ref} in {folder}.",
         told,
         closing(template, back, branch, where),
+        *([offer(later)] if later else []),
         f"{card.url}\n{card.title}\n{card.body}",
         *comments,
     ]
@@ -1273,7 +1322,8 @@ class Scheduler:
                 return news(card, template, folder, texts, changed, pushes, self.where, new)
             step = self.project.back_from(flow, run["step"], template.returns_to)
             back = None if step is None else flow.steps[step]
-            return prompt(card, template, folder, texts, back, told, pushes, self.where)
+            later = {flow.steps[i]: sha for i, sha in self.later_looks(run, flow).items()}
+            return prompt(card, template, folder, texts, back, told, pushes, self.where, later)
 
         ready = self.project.tracker.states["ready"]
         try:
@@ -1438,10 +1488,13 @@ class Scheduler:
 
     def leave_out(self, card: Card, run: dict, flow: Workflow) -> bool:
         """Go past checks that were next, but may not look any more, because someone changed
-        `reviews` since. Says whether there were any."""
+        `reviews` since, or past one that another check said isn't needed.
+        Says whether there were any."""
         first = run["step"]
-        if self.paused() or not self.pass_by(run, flow):
+        if self.paused():
             return False
+        if not self.pass_by(run, flow):
+            return self.skip(card, run, flow)
         to = None
         if "brief" in run:  # A check's findings, which this one was to deal with.
             to = self.fixer(run, flow, first)
@@ -1456,6 +1509,47 @@ class Scheduler:
             said += f" The findings go to {flow.steps[to]}."
         self.onward(card, run, flow, said)
         return True
+
+    def skip(self, card: Card, run: dict, flow: Workflow) -> bool:
+        """Go past the check that's next, if an earlier one said after the operator's no that it
+        isn't needed, and only files that this allows have changed since its last look. Says whether
+        it did. It counts as a look."""
+        step, said = run["step"], run.get("unneeded", {})
+        found = said.get("checks", {}).get(str(step))
+        sha = run.get("looked_at", {}).get(str(step))
+        # An older t3rig handles a no without dropping what was said before it.
+        if not found or not sha or said["attempt"] != run["attempt"] or "brief" in run:
+            return False
+        if not self.role(run).returns_to:
+            return False
+        try:
+            tree = find_worktree(self.project.cwd, card_branch(card.id))
+        except TaskError:
+            return False
+        if not tree or not changed_only(tree, sha, found["paths"]):
+            return False
+        name, by = flow.steps[step], said["by"]
+        self.record(card.id, run, "skipped", f"The reason that {by} gave: {found['reason']}")
+        run["checked"] = sorted([*run.get("checked", []), step])
+        run["step"] += 1
+        self.pass_by(run, flow)
+        since = f"nothing has changed outside the paths that {by} named"
+        since = since if found["paths"] else "no file has changed"
+        text = f"t3rig: skipped {name}. Since commit {sha[:10]}, which it looked at, {since}."
+        self.onward(card, run, flow, text)
+        return True
+
+    def later_looks(self, run: dict, flow: Workflow) -> dict[int, str]:
+        """The later checks that this step may say aren't needed, with the commit each looked at.
+        Only the first check after the builder may, and only after the operator's no."""
+        if run.get("fixing") != "no":
+            return {}
+        after = range(self.project.builder(flow) + 1, len(flow.steps))
+        checks = [i for i in after if self.project.returns_to(flow, flow.steps[i])]
+        if run["step"] not in checks[:1]:
+            return {}
+        looked = run.get("looked_at", {})
+        return {i: looked[str(i)] for i in checks[1:] if str(i) in looked}
 
     def fixer(self, run: dict, flow: Workflow, step: int) -> int | None:
         """The step that deals with findings sent back to this one: another if this is a check that
@@ -1842,12 +1936,12 @@ class Scheduler:
                 summary = f"t3rig · {template.name} · round {run['round']}\n\n"
                 summary += "The spec is in the description."
             self.record(card.id, run, "done", text)
-            self.looked(run, step, template)
+            self.looked(card, run, flow, template, text)
             run["step"] += 1
             self.pass_by(run, flow)
         elif outcome == "T3RIG CHANGES" and returns is not None:
             self.record(card.id, run, "changes", text)
-            self.looked(run, step, template)
+            self.looked(card, run, flow, template, text)
             back = self.fixer(run, flow, returns)
             if back is None:
                 self.finish(card, run, "blocked", f"{summary}\n\n{NO_FIXER}", "findings")
@@ -1878,10 +1972,26 @@ class Scheduler:
             return
         self.onward(card, run, flow, summary)
 
-    def looked(self, run: dict, step: int, template: Template) -> None:
+    def looked(self, card: Card, run: dict, flow: Workflow, template: Template, text: str) -> None:
         """This step has ended with a result. A check has used one of its looks: `checked` has its
-        step once for each. An older t3rig reads that too."""
+        step once for each. An older t3rig reads that too. `looked_at` has the commit of each
+        check's last look, and `unneeded` what the first check said last about later ones."""
+        step = run["step"]
         run["checked"] = sorted(run.get("checked", []) + [step] * bool(template.returns_to))
+        if not template.returns_to:
+            return
+        if later := self.later_looks(run, flow):
+            said = unneeded(text)
+            checks = {str(i): said[flow.steps[i]] for i in later if flow.steps[i] in said}
+            run["unneeded"] = {"attempt": run["attempt"], "by": template.name, "checks": checks}
+        sha = None
+        if self.project.worktrees:
+            with suppress(TaskError):  # Without a commit, the check runs again.
+                tree = find_worktree(self.project.cwd, card_branch(card.id))
+                sha = committed(tree) if tree else None
+        run.setdefault("looked_at", {}).pop(str(step), None)
+        if sha:
+            run["looked_at"][str(step)] = sha
 
     def go_back(self, run: dict, step: int) -> None:
         """Point the run at an earlier step, which goes on in its last thread. A run from a t3rig
@@ -1890,10 +2000,13 @@ class Scheduler:
         run.setdefault("threads", {}).setdefault(str(step), None)
 
     def note(self, card: Card, run: dict) -> str:
-        """`unreviewed`, for a card whose last step has ended. Kept for the lead's message."""
+        """`unreviewed`, for a card whose last step has ended. Kept for the lead's message, which
+        has only t3rig's own words, so without why a check was skipped."""
         records = self.history.read(cards=[card.id])
-        run["note"] = unreviewed(self.project, records, run["choice"])
-        return in_comment(run["note"])
+        note, skipped = unreviewed(self.project, records, run["choice"])
+        short = [f"{name} was skipped, and the card says why." for name in skipped]
+        run["note"] = " ".join([note, *short]).strip()
+        return in_comment(note, skipped)
 
     def changed(self, card: Card) -> bool:
         """Whether the card's worktree has work, or t3rig can't tell."""

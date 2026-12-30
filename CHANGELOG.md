@@ -160,6 +160,10 @@ the version is 0.x, a minor version can change behaviour.
   "Review limit reached". Where you decide, t3rig says "Nobody reviewed this" or "Not checked again" if that's so: in the
   card's comment, on its pages and to the lead. **`max_review_rounds` and `check_once` still work,** as `reviews: 1` if
   every check is in `check_once`, and else as the value of `max_review_rounds`. This repository uses 1.
+- **A check that isn't needed again after your no is skipped:** the first check after the builder can say so with a
+  `T3RIG SKIP` line that names the paths that may differ. t3rig compares the files itself and runs the check if any other
+  changed, or in any doubt. The card's comment and the pages say which check was skipped and why, and the lead hears
+  which. In this repository, a small correction to a `careful` card, such as in a test, no longer costs a second try-out.
 - **The same builder does the fixes:** a card that goes back to a step goes on in that step's thread, with
   only what's new, changed instructions included. Checks always get a new thread. If the old one can't be used,
   a new one starts and the card says why.

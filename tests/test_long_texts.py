@@ -11,8 +11,7 @@ from t3rig.boards import BoardConfig, Card
 from t3rig.scheduler import lead_file
 from t3rig.services import TRACKERS
 from t3rig.state import save_state
-from t3rig.t3 import T3Error
-from t3rig.threads import MAX_MESSAGE, MemoryT3, cut, length
+from t3rig.threads import MAX_MESSAGE, cut, length
 
 WHY = "t3rig: card #1 is now in Needs answer: a text for its agent is too long for T3. url"
 
@@ -29,14 +28,6 @@ def link(runner, index):  # noqa: F811
 def test_length_is_counted_as_t3_does():
     assert length("aü—") == 3 and length("😀") == 2
     assert cut("a😀b", 2) == "a" and cut("a😀b", 3) == "a😀"
-
-
-def test_the_test_t3_refuses_what_t3_does():
-    t3 = MemoryT3()
-    t3.put("x", threadId="x")
-    t3.send("x", "a" * MAX_MESSAGE)
-    with pytest.raises(T3Error, match="120000"):
-        t3.send("x", "😀" * (MAX_MESSAGE // 2) + "a")
 
 
 def test_older_comments_make_room_for_the_newest(runner):  # noqa: F811

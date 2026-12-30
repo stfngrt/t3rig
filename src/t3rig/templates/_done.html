@@ -11,7 +11,7 @@
     <p class="fact"><span>{{ card.said }}</span>
       <span>{{ card.workflow.partition("::")[2] or "no workflow" }}</span>
       <time datetime="{{ card.ended }}">{{ (card.ended|clock)[:5] }}</time>
-      {% if card.merge_request %}<a href="{{ card.merge_request.url }}">{{ ending(card.merge_request)|capitalize or "Merge request" }} on {{ host }} ↗</a>{% endif %}</p>
+      {% if card.merge_request %}<a id="request-{{ card.card }}" href="{{ card.merge_request.url }}">{{ ending(card.merge_request)|capitalize or "Merge request" }} on {{ host }} ↗</a>{% endif %}</p>
     {% if card.place %}<p class="place">In {{ card.place.where }}: {{ marked(card.place.pieces) }}</p>{% endif %}
   </li>
   {% endfor %}

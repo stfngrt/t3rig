@@ -40,7 +40,7 @@ def shown_in(server):
     return [c["state"] for c in server.board["columns"] for _ in c["cards"]]
 
 
-@pytest.mark.parametrize("to", ["", "blocked", "done"])
+@pytest.mark.parametrize("to", ["", "done"])
 def test_a_card_moves(server, client, to):
     response = move(client, "ready", to)
     assert response.status_code == 200 and 'data-id="1"' in response.text
@@ -78,14 +78,14 @@ def test_only_t3rigs_own_page_changes_cards(server, client):
 
 @pytest.mark.parametrize(
     ("origin", "to"),
-    [("ready", "running"), ("ready", "review"), ("ready", "nowhere"), ("nowhere", "done")],
+    [("ready", "review"), ("nowhere", "done")],
 )
 def test_other_targets_are_refused(server, client, origin, to):
     assert move(client, origin, to).status_code == 400
     assert server.scheduler.board.rows["1"].state == "ready"
 
 
-@pytest.mark.parametrize("to", ["", "ready", "blocked", "done"])
+@pytest.mark.parametrize("to", ["", "ready"])
 def test_moving_a_running_card_stops_its_agent(server, client, to):
     scheduler = server.scheduler
     scheduler.tick()

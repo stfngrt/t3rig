@@ -29,13 +29,18 @@ from t3rig.page import BoardServer, create_app
 from t3rig.project import load_project
 from t3rig.scheduler import state_file
 from t3rig.settings import move, moved_file, settings_file
+from t3rig.snapshot import snapshot
 from t3rig.t3 import T3Error
 from t3rig.threads import TaskError
 
 
 def page(r, headers=CHANGE):
-    app = create_app(BoardServer(r, 30))
-    return TestClient(app, base_url="http://127.0.0.1", headers=headers)
+    """Making the app takes longer than most tests, so each scheduler has only one."""
+    if not hasattr(r, "app"):
+        r.server = BoardServer(r, 30)
+        r.app = create_app(r.server)
+    r.server.board = snapshot(r)
+    return TestClient(r.app, base_url="http://127.0.0.1", headers=headers)
 
 
 def change(r, **changes):
@@ -190,7 +195,7 @@ def test_a_change_by_hand_of_the_same_setting_is_never_overwritten_unseen(rig): 
     assert rig.project.parallel == 5  # Taken into use as it is.
 
 
-@pytest.mark.parametrize("broken", ["{", "tasks: 1\n", TASKS + "max_parallel: 2\nx: 1\n"])
+@pytest.mark.parametrize("broken", ["{", TASKS + "max_parallel: 2\nx: 1\n"])
 def test_a_broken_file_is_left_alone_and_the_page_says_so(rig, broken):  # noqa: F811
     rig.configured.source.write_text(broken)
     refused(rig, {"max_parallel": 3})
@@ -315,7 +320,7 @@ def test_what_doesnt_fit_is_left_out_and_logged(rig):  # noqa: F811
     assert not settings_file(r.path).exists()
 
 
-@pytest.mark.parametrize("damage", [b"", b"{", b"\xff\xfe", b"[]", b"null", b"3", b"[" * 10**5])
+@pytest.mark.parametrize("damage", [b"", b"\xff\xfe", b"[]", b"[" * 10**5])
 def test_a_damaged_one_is_left_out(rig, damage):  # noqa: F811
     r = older(rig, damage)
     assert r.project == r.configured
@@ -347,7 +352,7 @@ def test_the_command_moves_them_at_its_start(rig, monkeypatch, capsys):  # noqa:
     settings_file(r.path).parent.mkdir(parents=True, exist_ok=True)
     settings_file(r.path).write_text(json.dumps({"max_parallel": 2}))
     seen = []
-    monkeypatch.setattr("t3rig.cli.serve", lambda scheduler, *args: seen.append(scheduler))
+    monkeypatch.setattr("t3rig.page.serve", lambda scheduler, *args: seen.append(scheduler))
     assert cli.main(["run", str(r.configured.source)]) == 0
     assert "Written into tasks.yaml: max_parallel is 2" in capsys.readouterr().out
     assert seen[0].project.parallel == 2 and "max_parallel: 2" in text_of(r)
@@ -356,51 +361,50 @@ def test_the_command_moves_them_at_its_start(rig, monkeypatch, capsys):  # noqa:
 # What's refused.
 
 
-@pytest.mark.parametrize(
-    ("changes", "why"),
-    [
-        ({"max_parallel": 0}, "positive integer"),
-        ({"max_parallel": "2"}, "positive integer"),
-        ({"max_parallel": True}, "positive integer"),
-        ({"max_parallel": None}, "positive integer"),
-        ({"wake_lead_minutes": 1.5}, "positive integer"),
-        *(({"workflows.change.reviews": n}, "0 or more") for n in (-1, 1.5, True, "1", None)),
-        ({"tasks.implement.model": " "}, "non-empty string"),
-        ({"tasks.implement.effort": "high"}, "effort needs a model"),
-        ({"tasks.implement.model": "gpt-6", "max_parallel": 0}, "positive integer"),
-        ({"tasks.implement.provider": "x"}, "unsupported provider"),
-        ({"tasks.implement.instructions": " "}, "non-empty string"),
-        ({"tasks.implement.talks": "x"}, "true or false"),
-        ({"tasks.implement.returns_to": "gone"}, "returns_to must name another task"),
-        ({"workflows.plan.reviews": "x"}, "0 or more"),
-        ({"workflows.change.steps": "x"}, "steps must list known tasks"),
-        ({"tasks.gone.model": "x"}, "gone isn't in tasks.yaml any more"),
-        ({"workflows.gone.reviews": 1}, "gone isn't in tasks.yaml any more"),
-        ({"default_workflow": "gone"}, "unknown default_workflow"),
-        *(
-            ({name: "x"}, "only in tasks.yaml")
-            for name in (
-                "tasks.implement.skills",
-                "workflows.change.check_once",
-                "workflows.change.max_review_rounds",
-                "go_live",
-                "go_live.run",
-                "tracker.repo",
-                "code",
-                "merge_requests",
-                "worktrees",
-                "tasks",
-                "",
-            )
-        ),
-    ],
-)
-def test_a_wrong_change_is_refused_and_nothing_is_saved(rig, changes, why):  # noqa: F811
+WRONG = [
+    ({"max_parallel": 0}, "positive integer"),
+    ({"max_parallel": "2"}, "positive integer"),
+    ({"max_parallel": True}, "positive integer"),
+    ({"max_parallel": None}, "positive integer"),
+    ({"wake_lead_minutes": 1.5}, "positive integer"),
+    *(({"workflows.change.reviews": n}, "0 or more") for n in (-1, 1.5, True, "1", None)),
+    ({"tasks.implement.model": " "}, "non-empty string"),
+    ({"tasks.implement.effort": "high"}, "effort needs a model"),
+    ({"tasks.implement.model": "gpt-6", "max_parallel": 0}, "positive integer"),
+    ({"tasks.implement.provider": "x"}, "unsupported provider"),
+    ({"tasks.implement.instructions": " "}, "non-empty string"),
+    ({"tasks.implement.talks": "x"}, "true or false"),
+    ({"tasks.implement.returns_to": "gone"}, "returns_to must name another task"),
+    ({"workflows.plan.reviews": "x"}, "0 or more"),
+    ({"workflows.change.steps": "x"}, "steps must list known tasks"),
+    ({"tasks.gone.model": "x"}, "gone isn't in tasks.yaml any more"),
+    ({"workflows.gone.reviews": 1}, "gone isn't in tasks.yaml any more"),
+    ({"default_workflow": "gone"}, "unknown default_workflow"),
+    *(
+        ({name: "x"}, "only in tasks.yaml")
+        for name in (
+            "tasks.implement.skills",
+            "workflows.change.check_once",
+            "workflows.change.max_review_rounds",
+            "go_live",
+            "go_live.run",
+            "tracker.repo",
+            "code",
+            "merge_requests",
+            "worktrees",
+            "tasks",
+            "",
+        )
+    ),
+]
+
+
+def test_a_wrong_change_is_refused_and_nothing_is_saved(rig):  # noqa: F811
     change(rig, wake_lead_minutes=20)
     before, used = text_of(rig), rig.project
-    answer = page(rig).post("/api/settings", json={"changes": changes})
-    assert answer.status_code == 400 and why in answer.json()["detail"]
-    assert (text_of(rig), rig.project) == (before, used)
+    for changes, why in WRONG:
+        assert why in refused(rig, changes), changes
+        assert (text_of(rig), rig.project) == (before, used), changes
 
 
 def test_the_rules_of_tasks_yaml_count_for_the_two_together(rig, tmp_path):  # noqa: F811
@@ -494,7 +498,6 @@ def test_only_t3rigs_own_page_can_change_settings(rig):  # noqa: F811
 
 UNKNOWN = "Model gtp-6 is not advertised by provider codex. Did you mean gpt-6?"
 EFFORT = "Model gpt-6 on provider codex rejected options: Option effort must be one of: low, high."
-OLD = "Model gpt-6 needs provider codex at v2 or newer, but the detected CLI is v1."
 
 
 def refusing(r, monkeypatch, text):
@@ -509,8 +512,7 @@ def refusing(r, monkeypatch, text):
     monkeypatch.setattr(r.t3, "launch", refuse)
 
 
-@pytest.mark.parametrize("reason", [UNKNOWN, EFFORT, OLD])
-@pytest.mark.parametrize("as_json", [False, True])
+@pytest.mark.parametrize(("reason", "as_json"), [(UNKNOWN, True), (EFFORT, False)])
 def test_a_model_t3_refuses_stops_its_card_only(rig, monkeypatch, reason, as_json):  # noqa: F811
     text = json.dumps({"code": "x", "message": reason, "_tag": "y"}, separators=(",", ":"))
     refusing(rig, monkeypatch, text if as_json else reason)

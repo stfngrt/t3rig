@@ -60,9 +60,12 @@ class Tracker:
         return row | {"number": int(card), "body": "", "html_url": f"url{card}", "labels": names}
 
 
-@pytest.fixture(params=["gitlab", "github"])
+both_hosts = pytest.mark.parametrize("tracker", ["gitlab", "github"], indirect=True)
+
+
+@pytest.fixture
 def tracker(request, monkeypatch):
-    tracker = Tracker(request.param)
+    tracker = Tracker(getattr(request, "param", "gitlab"))
     monkeypatch.setattr("t3rig.services.forge.run_json", tracker)
     return tracker
 
@@ -89,6 +92,7 @@ def finish(runner, card, text):
     runner.t3.put("t", threadId=thread, status="completed")
 
 
+@both_hosts
 def test_another_ready_card_still_starts(runner, tracker):
     runner.tick()  # Raises nothing, so it counts as a poll that worked.
     assert tracker.labels == {"1": {"Ready", "Done"}, "2": {"In progress"}}
@@ -96,6 +100,7 @@ def test_another_ready_card_still_starts(runner, tracker):
     assert poll_file(runner.path).exists() and runner.failing is None
 
 
+@both_hosts
 def test_running_work_is_kept_and_its_result_waits_for_one_label(runner, tracker):
     tracker.labels["1"] = {"Ready"}
     runner.tick()

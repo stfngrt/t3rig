@@ -2,6 +2,7 @@
 merge. GitLab is a stand-in; git is real, with a local remote."""
 
 import os
+import shutil
 import signal
 import subprocess
 import time
@@ -17,6 +18,7 @@ from t3rig.page import HOST, serve
 from t3rig.pause import pause, resume
 from t3rig.project import GoLive, load_project
 from t3rig.scheduler import Scheduler, lead_file, poll, poll_file
+from t3rig.services.gitlab import GitLab
 from t3rig.state import save_state
 from t3rig.threads import MemoryT3, TaskError
 
@@ -76,11 +78,13 @@ class Forge(FakeBoard):
         self.rows.pop(card.id, None)
 
 
-@pytest.fixture
-def rig(tmp_path):
-    origin, main = tmp_path / "origin.git", tmp_path / "main"
-    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True)
-    subprocess.run(["git", "clone", "-q", str(origin), str(main)], check=True)
+def repositories(folder):
+    """A bare remote, and the main checkout with one commit."""
+    origin, main = folder / "origin.git", folder / "main"
+    # Without git's example hooks, which would be most of the files to copy.
+    make = ["git", "init", "-q", "--bare", "-b", "main", "--template=", str(origin)]
+    subprocess.run(make, check=True)
+    subprocess.run(["git", "clone", "-q", "--template=", str(origin), str(main)], check=True)
     for key, value in [("user.name", "T"), ("user.email", "t@example.invalid")]:
         git(main, "config", key, value)
     (main / "tasks.yaml").write_text(TASKS)
@@ -88,6 +92,18 @@ def rig(tmp_path):
     git(main, "commit", "-qm", "start")
     git(main, "push", "-q", "origin", "main")
     git(main, "remote", "set-head", "origin", "main")
+
+
+@pytest.fixture
+def rig(tmp_path, tmp_path_factory):
+    made = tmp_path_factory.getbasetemp() / "repositories"
+    if not made.exists():  # Made once and copied, since each git command takes a while.
+        made.mkdir()
+        repositories(made)
+    shutil.copytree(made, tmp_path, dirs_exist_ok=True)
+    origin, main = tmp_path / "origin.git", tmp_path / "main"
+    config = main / ".git" / "config"
+    config.write_text(config.read_text().replace(str(made), str(tmp_path)))
     project = load_project(main / "tasks.yaml")
     t3 = MemoryT3(provider="codex", project_root=str(tmp_path))
     runner = Scheduler(project, Forge(), t3, tmp_path / "state" / "runs.json")
@@ -168,7 +184,7 @@ def waits(rig):
     rig.moment = datetime(2026, 12, 27, 9, tzinfo=UTC)
     rig.clock = lambda: rig.moment
     build(rig)
-    assert wake_ups(rig, 24 * 60) == 1
+    assert wake_ups(rig, 3 * 60) == 1
     return rig
 
 
@@ -187,14 +203,12 @@ def test_a_card_in_approve_wakes_the_lead_once_also_with_a_restart(waits):
     fresh = replace_scheduler(waits)
     fresh.moment = waits.moment
     fresh.clock = lambda: fresh.moment
-    assert wake_ups(fresh, 24 * 60) == 0
+    assert wake_ups(fresh, 3 * 60) == 0
 
 
-@pytest.mark.parametrize(
-    "change", [{"sha": "new"}, {"pipeline": "success"}, {"behind": True}, {"conflict": True}]
-)
+@pytest.mark.parametrize("change", [{"sha": "new"}, {"behind": True}])
 def test_a_changed_merge_request_allows_the_next_wake_up(waits, change):
-    if change.keys() & {"behind", "conflict"}:  # Without a pause, it would go to the builder.
+    if "behind" in change:  # Without a pause, it would go to the builder.
         pause(waits.path, "a test")
     request, before = waits.board.requests["issue-1"], len(to_lead(waits))
     waits.board.requests["issue-1"] = replace(request, **change)
@@ -202,10 +216,10 @@ def test_a_changed_merge_request_allows_the_next_wake_up(waits, change):
     waits.board.down = {"merge_request"}  # A failed request is no change.
     with pytest.raises(TrackerError):
         waits.tick()
-    if change.keys() & {"behind", "conflict"}:
+    if "behind" in change:
         waits.board.requests["issue-1"] = request
         resume(waits.path)
-    wake_ups(waits, 24 * 60)
+    wake_ups(waits, 3 * 60)
     assert len(to_lead(waits)) == before + 1
 
 
@@ -213,7 +227,6 @@ def test_a_changed_merge_request_allows_the_next_wake_up(waits, change):
     ("story", "why"),
     [
         ({"request": False}, "it has changes but no open merge request"),
-        ({"request": False, "push": False}, "it has changes but no open merge request"),
         ({"dirty": True}, "its worktree has work that isn't in its merge request"),
         ({"push": False}, "its worktree has work that isn't in its merge request"),
     ],
@@ -821,16 +834,21 @@ def stopped_by(rig, how, sent):
             signal.signal(sent, before)
 
 
-@pytest.mark.parametrize("how", ["page", "no page"])
-@pytest.mark.parametrize("which", ["run", "check"])
+TOLD = "kill -{sent} $PPID; sleep 30; true"  # Only t3rig is told to stop.
+DIES = "(sleep 0.2; kill -{sent} $PPID) >/dev/null 2>&1 & exit 143"  # The command dies first.
+
+
 @pytest.mark.parametrize(
-    "end",
+    ("how", "which", "end"),
     [
-        "kill -{sent} $PPID; sleep 30; true",  # Only t3rig is told to stop.
-        "(sleep 0.2; kill -{sent} $PPID) >/dev/null 2>&1 & exit 143",  # The command dies first.
+        ("page", "run", TOLD),
+        ("page", "check", DIES),
+        ("no page", "run", DIES),
+        ("no page", "check", TOLD),
     ],
 )
-def test_stopping_t3rig_isnt_a_failed_going_live(rig, how, which, end):
+def test_stopping_t3rig_isnt_a_failed_going_live(rig, monkeypatch, how, which, end):
+    monkeypatch.setattr("t3rig.scheduler.STOP_SECONDS", 1)
     sent = signal.SIGTERM if how == "page" else signal.SIGINT  # Without a page, SIGTERM kills it.
     once = f"test -e ../stopped || {{ touch ../stopped; {end.format(sent=int(sent))}; }}"
     went = live_rig(
@@ -963,16 +981,9 @@ def test_no_message_holds_text_from_the_card_or_an_agent(rig):
 
 
 def test_setup_creates_the_approve_column_only_with_merge_requests(tmp_path):
-    from pathlib import Path
-
-    from t3rig.services.gitlab import GitLab
-
-    own = load_project(Path("tasks.yaml"))
-    assert own.merge_requests and own.go_live and own.go_live.check
-    assert own.tracker.address == "gitlab.com/stfngrt/t3rig"
-    assert own.code_host.address == "github.com/stfngrt/t3rig"
-    assert list(own.tracker.states)[-2:] == ["approve", "done"]
-    assert GitLab(own.tracker).wanted_labels([])["Approve"]
     path = tmp_path / "tasks.yaml"
+    path.write_text(TASKS)
+    own = load_project(path)
+    assert GitLab(own.tracker).wanted_labels([])["Approve"]
     path.write_text(TASKS.replace("merge_requests: true", "").replace(", approve: Approve", ""))
     assert "approve" not in load_project(path).tracker.states

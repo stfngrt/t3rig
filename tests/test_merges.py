@@ -120,120 +120,118 @@ def approve(rig):  # noqa: F811
     return rig
 
 
-@pytest.mark.parametrize(
-    ("kind", "fields", "missing", "label", "then"),
-    [
-        ("gitlab", {}, 0, "Ready for you", "Its checks passed: merge it to approve"),
-        ("gitlab", {"headPipeline": None}, 0, "Ready for you", "It has no checks: merge it"),
-        (
-            "gitlab",
-            {"detailedMergeStatus": "CI_STILL_RUNNING", "headPipeline": {"status": "PENDING"}},
-            0,
-            "Tests running",
-            "Wait",
-        ),
-        (
-            "gitlab",
-            {"detailedMergeStatus": "CI_MUST_PASS", "headPipeline": {"status": "RUNNING"}},
-            0,
-            "Tests running",
-            "Wait",
-        ),
-        (
-            "gitlab",
-            {"headPipeline": {"status": "FAILED"}},
-            0,
-            "Tests failed",
-            "back to its builder",
-        ),
-        ("gitlab", {"detailedMergeStatus": "NEED_REBASE"}, 0, "Out of date", "back to its builder"),
-        ("gitlab", {"conflicts": True}, 0, "In conflict", "back to its builder"),
-        (
-            "gitlab",
-            {"detailedMergeStatus": "DISCUSSIONS_NOT_RESOLVED"},
-            0,
-            "Open comments",
-            "Resolve them, or move the card to Ready",
-        ),
-        (
-            "gitlab",
-            {"detailedMergeStatus": "DRAFT_STATUS", "mergeableDiscussionsState": False},
-            0,
-            "Open comments",
-            "Resolve them",
-        ),
-        ("gitlab", {"detailedMergeStatus": "NOT_APPROVED"}, 0, "Refused", "needs an approval"),
-        ("gitlab", {"detailedMergeStatus": "DRAFT_STATUS"}, 0, "Refused", "still a draft"),
-        (
-            "gitlab",
-            {"detailedMergeStatus": "CI_MUST_PASS", "headPipeline": {"status": "CANCELED"}},
-            0,
-            "Refused",
-            "pipeline has to pass",
-        ),
-        ("gitlab", {"detailedMergeStatus": "CHECKING"}, 0, "Unknown", "can't tell"),
-        ("gitlab", {"detailedMergeStatus": "SOMETHING_NEW"}, 0, "Unknown", "can't tell"),
-        ("gitlab", {"headPipeline": {"status": "MANUAL"}}, 0, "Unknown", "can't tell"),
-        ("github", {}, 0, "Ready for you", "merge it to approve"),
-        ("github", {"commits": checks("SUCCESS", "SKIPPED")}, 0, "Ready for you", "merge it"),
-        ("github", {"reviewThreads": OPEN_THREAD}, 0, "Ready for you", "merge it to approve"),
-        ("github", BLOCKED | {"commits": checks("SUCCESS", None)}, 0, "Tests running", "Wait"),
-        (
-            "github",
-            BLOCKED | {"commits": checks("FAILURE", None)},
-            0,
-            "Tests failed",
-            "back to its builder",
-        ),
-        ("github", {"mergeStateStatus": "BEHIND"}, 0, "Out of date", "back to its builder"),
-        ("github", BLOCKED, 2, "Out of date", "back to its builder"),
-        (
-            "github",
-            {"mergeStateStatus": "DIRTY", "mergeable": "CONFLICTING"},
-            0,
-            "In conflict",
-            "back to its builder",
-        ),
-        (
-            "github",
-            BLOCKED | {"reviewThreads": OPEN_THREAD, "baseRef": RESOLVE},
-            0,
-            "Open comments",
-            "Resolve them, or move the card to Ready",
-        ),
-        (
-            "github",
-            BLOCKED | {"reviewThreads": OPEN_THREAD, "baseRef": CLASSIC},
-            0,
-            "Open comments",
-            "Resolve them",
-        ),
-        ("github", BLOCKED | {"reviewDecision": "REVIEW_REQUIRED"}, 0, "Refused", "review"),
-        ("github", {"isDraft": True}, 0, "Refused", "still a draft"),
-        ("github", BLOCKED | {"commits": checks("CANCELLED")}, 0, "Refused", "without passing"),
-        ("github", BLOCKED, 0, "Refused", "without saying why"),
-        (
-            "github",
-            {"mergeStateStatus": "UNKNOWN", "mergeable": "UNKNOWN"},
-            0,
-            "Unknown",
-            "can't tell",
-        ),
-        ("github", {"mergeStateStatus": "SOMETHING_NEW"}, 0, "Unknown", "can't tell"),
-        ("github", {"commits": checks("SUCCESS", more=True)}, 0, "Unknown", "can't tell"),
-    ],
-)
-def test_each_state_is_shown_for_each_hosts_answer(
-    approve, monkeypatch, kind, fields, missing, label, then
-):
-    row = {"gitlab": GITLAB, "github": GITHUB}[kind] | fields
-    host = Host(monkeypatch, kind, row, missing=missing)
-    approve.code = host.adapter
-    approve.project = replace(approve.project, code=host.config)
-    found = shown(approve)["Card one"]
-    assert (found["label"], found["ref"]) == (label, "#1") and then in found["next"]
-    yours = label in {"Ready for you", "Open comments", "Refused"}
-    assert found["yours"] == yours
+ANSWERS = [
+    ("gitlab", {}, 0, "Ready for you", "Its checks passed: merge it to approve"),
+    ("gitlab", {"headPipeline": None}, 0, "Ready for you", "It has no checks: merge it"),
+    (
+        "gitlab",
+        {"detailedMergeStatus": "CI_STILL_RUNNING", "headPipeline": {"status": "PENDING"}},
+        0,
+        "Tests running",
+        "Wait",
+    ),
+    (
+        "gitlab",
+        {"detailedMergeStatus": "CI_MUST_PASS", "headPipeline": {"status": "RUNNING"}},
+        0,
+        "Tests running",
+        "Wait",
+    ),
+    (
+        "gitlab",
+        {"headPipeline": {"status": "FAILED"}},
+        0,
+        "Tests failed",
+        "back to its builder",
+    ),
+    ("gitlab", {"detailedMergeStatus": "NEED_REBASE"}, 0, "Out of date", "back to its builder"),
+    ("gitlab", {"conflicts": True}, 0, "In conflict", "back to its builder"),
+    (
+        "gitlab",
+        {"detailedMergeStatus": "DISCUSSIONS_NOT_RESOLVED"},
+        0,
+        "Open comments",
+        "Resolve them, or move the card to Ready",
+    ),
+    (
+        "gitlab",
+        {"detailedMergeStatus": "DRAFT_STATUS", "mergeableDiscussionsState": False},
+        0,
+        "Open comments",
+        "Resolve them",
+    ),
+    ("gitlab", {"detailedMergeStatus": "NOT_APPROVED"}, 0, "Refused", "needs an approval"),
+    ("gitlab", {"detailedMergeStatus": "DRAFT_STATUS"}, 0, "Refused", "still a draft"),
+    (
+        "gitlab",
+        {"detailedMergeStatus": "CI_MUST_PASS", "headPipeline": {"status": "CANCELED"}},
+        0,
+        "Refused",
+        "pipeline has to pass",
+    ),
+    ("gitlab", {"detailedMergeStatus": "CHECKING"}, 0, "Unknown", "can't tell"),
+    ("gitlab", {"detailedMergeStatus": "SOMETHING_NEW"}, 0, "Unknown", "can't tell"),
+    ("gitlab", {"headPipeline": {"status": "MANUAL"}}, 0, "Unknown", "can't tell"),
+    ("github", {}, 0, "Ready for you", "merge it to approve"),
+    ("github", {"commits": checks("SUCCESS", "SKIPPED")}, 0, "Ready for you", "merge it"),
+    ("github", {"reviewThreads": OPEN_THREAD}, 0, "Ready for you", "merge it to approve"),
+    ("github", BLOCKED | {"commits": checks("SUCCESS", None)}, 0, "Tests running", "Wait"),
+    (
+        "github",
+        BLOCKED | {"commits": checks("FAILURE", None)},
+        0,
+        "Tests failed",
+        "back to its builder",
+    ),
+    ("github", {"mergeStateStatus": "BEHIND"}, 0, "Out of date", "back to its builder"),
+    ("github", BLOCKED, 2, "Out of date", "back to its builder"),
+    (
+        "github",
+        {"mergeStateStatus": "DIRTY", "mergeable": "CONFLICTING"},
+        0,
+        "In conflict",
+        "back to its builder",
+    ),
+    (
+        "github",
+        BLOCKED | {"reviewThreads": OPEN_THREAD, "baseRef": RESOLVE},
+        0,
+        "Open comments",
+        "Resolve them, or move the card to Ready",
+    ),
+    (
+        "github",
+        BLOCKED | {"reviewThreads": OPEN_THREAD, "baseRef": CLASSIC},
+        0,
+        "Open comments",
+        "Resolve them",
+    ),
+    ("github", BLOCKED | {"reviewDecision": "REVIEW_REQUIRED"}, 0, "Refused", "review"),
+    ("github", {"isDraft": True}, 0, "Refused", "still a draft"),
+    ("github", BLOCKED | {"commits": checks("CANCELLED")}, 0, "Refused", "without passing"),
+    ("github", BLOCKED, 0, "Refused", "without saying why"),
+    (
+        "github",
+        {"mergeStateStatus": "UNKNOWN", "mergeable": "UNKNOWN"},
+        0,
+        "Unknown",
+        "can't tell",
+    ),
+    ("github", {"mergeStateStatus": "SOMETHING_NEW"}, 0, "Unknown", "can't tell"),
+    ("github", {"commits": checks("SUCCESS", more=True)}, 0, "Unknown", "can't tell"),
+]
+
+
+def test_each_state_is_shown_for_each_hosts_answer(approve, monkeypatch):
+    for kind, fields, missing, label, then in ANSWERS:
+        row = {"gitlab": GITLAB, "github": GITHUB}[kind] | fields
+        host = Host(monkeypatch, kind, row, missing=missing)
+        approve.code = host.adapter
+        approve.project = replace(approve.project, code=host.config)
+        found = shown(approve)["Card one"]
+        assert (found["label"], found["ref"]) == (label, "#1"), (kind, fields)
+        assert then in found["next"], (kind, fields)
+        assert found["yours"] == (label in {"Ready for you", "Open comments", "Refused"})
 
 
 @pytest.mark.parametrize("kind", ["gitlab", "github"])

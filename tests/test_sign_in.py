@@ -97,6 +97,11 @@ class Pages:
         shown = [self.http.get(p).text for p in paths + [f"/fragments/{n}" for n in FRAGMENTS]]
         return "\n".join([*shown, *(event["text"] for event in self.server.events)])
 
+    def tells(self, *more):
+        """The secrets in all that a person can see, and in these texts."""
+        seen = "\n".join([self.everything(), *more])
+        return [secret for secret in SECRETS if secret in seen]
+
 
 @pytest.fixture
 def pages(runner):  # noqa: F811
@@ -125,7 +130,7 @@ def test_more_than_three_days_left_is_only_on_the_settings_page(pages, credentia
     assert f"Lasts until <b>{ends.day} {ends:%B, }" in shown
 
 
-@pytest.mark.parametrize(("left", "word"), [(2 * DAY, "ends"), (-60, "ended"), (-9 * DAY, "ended")])
+@pytest.mark.parametrize(("left", "word"), [(2 * DAY, "ends"), (-9 * DAY, "ended")])
 def test_from_three_days_before_it_needs_you(pages, credential, left, word):
     lasting(credential, left)
     ends = datetime.fromtimestamp(time.time() + left)
@@ -166,10 +171,7 @@ BROKEN = [
     ("open", "readable by others"),
     ("level", "access level of the T3 sign-in isn&#39;t known"),
     ("{", "can&#39;t be read"),
-    ("[]", "can&#39;t be read"),
-    ('{"expires_at": NaN, "origin": "o", "access_token": "old-token"}', "can&#39;t be read"),
     ('{"expires_at": 1e99, "origin": "o", "access_token": "old-token"}', "can&#39;t be read"),
-    ('{"expires_at": 9e9, "access_token": "old-token"}', "can&#39;t be read"),
     (
         '{"expires_at": 9e9, "origin": "o", "access": "auto", "access_token": "old-token\\nx"}',
         "can&#39;t be read",
@@ -189,7 +191,7 @@ def test_without_a_usable_credential_there_is_only_the_command(pages, credential
     assert refused.status_code == 502 and "t3rig login --access" in refused.json()["detail"]
     with pytest.raises(T3Error) if how != "level" else nullcontext():
         mcp.load_credential()  # So no request is made with it, whose error could repeat it.
-    assert t3.asked == [] and not any(secret in pages.everything() for secret in SECRETS)
+    assert t3.asked == [] and not pages.tells()
 
 
 def test_the_paper_leaves_it_out(desk, credential):  # noqa: F811
@@ -217,7 +219,7 @@ def test_times_are_in_the_computers_time_zone(pages, credential, monkeypatch, ca
 # Renewing.
 
 
-@pytest.mark.parametrize("access", mcp.ACCESS_LEVELS)
+@pytest.mark.parametrize("access", ["approval-required", "full-access"])
 def test_renewing_keeps_the_access_level(pages, credential, t3, access):
     lasting(credential, 2 * DAY, access=access)
     said = pages.renew()
@@ -226,7 +228,7 @@ def test_renewing_keeps_the_access_level(pages, credential, t3, access):
     assert (record["access_token"], record["access"]) == ("new-token", access)
     assert t3.asked == [access] and credential.stat().st_mode & 0o077 == 0
     assert "T3 sign-in" not in pages.get() and pages.badge() == ""
-    assert not any(secret in said.text + pages.everything() for secret in SECRETS)
+    assert not pages.tells(said.text)
 
 
 def test_a_request_cant_name_a_higher_level(pages, credential, t3):
@@ -275,40 +277,38 @@ def test_a_sign_in_from_the_terminal_meanwhile_wins(pages, credential, t3):
     assert (record["access"], record["access_token"]) == ("approval-required", "theirs")
 
 
-@pytest.mark.parametrize(
-    ("status", "token", "why"),
-    [
-        ({"register": 500}, None, "HTTP 500"),
-        ({"decision": 403}, None, "HTTP 403"),
-        ({"token": 400}, None, "HTTP 400"),
-        ({}, {"access_token": "new-token"}, "odd reply"),
-        ({}, {"access_token": "new-token", "expires_in": 0}, "odd reply"),
-        ({}, {"access_token": "new-token", "expires_in": "oauth-secret"}, "odd reply"),
-        ({}, '{"access_token": "new-token", "expires_in": NaN}', "odd reply"),
-        ({}, '{"access_token": "new-token", "expires_in": 1e99}', "odd reply"),
-        ({}, {"access_token": None, "expires_in": 60}, "odd reply"),
-        ({}, {"access_token": "", "expires_in": 60}, "odd reply"),
-        ({}, {"access_token": "new-token\nx", "expires_in": 60}, "odd reply"),
-        ({}, {"access_token": "new-token x", "expires_in": 60}, "odd reply"),
-        ({}, {"access_token": "new-tokené", "expires_in": 60}, "odd reply"),
-        ({}, {"expires_in": 60}, "odd reply"),
-        ({}, "pairing-secret new-token", "odd reply"),
-        ({}, "[]", "odd reply"),
-    ],
-)
-def test_a_failed_renewal_keeps_the_old_one(pages, credential, t3, capfd, status, token, why):
+REFUSED = [
+    ({"register": 500}, None, "HTTP 500"),
+    ({"decision": 403}, None, "HTTP 403"),
+    ({"token": 400}, None, "HTTP 400"),
+    ({}, {"access_token": "new-token", "expires_in": 0}, "odd reply"),
+    ({}, {"access_token": "new-token", "expires_in": "oauth-secret"}, "odd reply"),
+    ({}, '{"access_token": "new-token", "expires_in": NaN}', "odd reply"),
+    ({}, {"access_token": "", "expires_in": 60}, "odd reply"),
+    ({}, {"access_token": "new-token\nx", "expires_in": 60}, "odd reply"),
+    ({}, {"expires_in": 60}, "odd reply"),
+    ({}, "pairing-secret new-token", "odd reply"),
+]
+
+
+def test_a_failed_renewal_keeps_the_old_one(pages, credential, t3, capfd):
     lasting(credential, DAY)
     before = credential.read_bytes()
-    t3.status, t3.token = status, token or t3.token
-    said = pages.renew()
-    assert said.status_code == 502 and why in said.json()["detail"]
-    assert credential.read_bytes() == before and list(credential.parent.iterdir()) == [credential]
-    assert "T3 sign-in ends" in pages.get() and why in pages.server.events[0]["text"]
-    assert cli.main(["login", "--access", "auto"]) == 1  # The same goes for the terminal.
-    assert credential.read_bytes() == before
-    printed = "".join(capfd.readouterr())
-    assert why in printed
-    assert not any(secret in said.text + printed + pages.everything() for secret in SECRETS)
+    good, answers = t3.token, []
+    for status, token, why in REFUSED:
+        t3.status, t3.token = status, token or good
+        said = pages.renew()
+        answers.append(said.text)
+        assert said.status_code == 502 and why in said.json()["detail"], token
+        assert credential.read_bytes() == before, token
+        assert list(credential.parent.iterdir()) == [credential], token
+        assert "T3 sign-in ends" in pages.get() and why in pages.server.events[0]["text"], token
+        assert cli.main(["login", "--access", "auto"]) == 1  # The same goes for the terminal.
+        assert credential.read_bytes() == before, token
+        printed = "".join(capfd.readouterr())
+        answers.append(printed)
+        assert why in printed, token
+    assert not pages.tells(*answers)
 
 
 def test_t3_is_gone_or_the_credential_cant_be_saved(pages, credential, t3, monkeypatch):

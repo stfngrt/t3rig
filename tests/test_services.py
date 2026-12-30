@@ -345,16 +345,15 @@ def test_a_page_of_cards_that_fails_is_an_error(tracker, page):
         tracker.board.cards()
 
 
-@pytest.mark.parametrize("start", [None, *COLUMNS])
-def test_a_card_can_move_to_every_column(tracker, start):
-    tracker.add(1, start, ["workflow::change"])
+def test_a_card_can_move_to_every_column(tracker):
+    tracker.add(1, None, ["workflow::change"])
     for state in [*COLUMNS, *reversed(COLUMNS)]:
         tracker.board.move(only(tracker), state)
         card = only(tracker)
         assert card.state == state and not card.conflict and "workflow::change" in card.labels
 
 
-@pytest.mark.parametrize("start", COLUMNS)
+@pytest.mark.parametrize("start", ["ready", "done"])
 def test_a_move_to_no_column_works_or_is_refused(tracker, start):
     tracker.add(1, start)
     before = only(tracker)

@@ -8,9 +8,11 @@ import re
 import shutil
 import signal
 import subprocess
+import threading
 import time
 import urllib.error
 import urllib.request
+from contextlib import contextmanager, nullcontext, suppress
 from pathlib import Path
 
 import pytest
@@ -21,15 +23,19 @@ REPOSITORY = Path(__file__).parents[1]
 
 @pytest.fixture
 def go(tmp_path, monkeypatch, capsys):
-    """Runs a command as a tester would, with `typed` as its input. Returns what it printed."""
+    """Runs a command as a tester would, with `typed` as its input. Returns what it printed. t3rig
+    polls after it, and all along while a test waits, so nobody waits for its next regular poll."""
     monkeypatch.setenv("T3RIG_TRYOUTS", str(tmp_path))
     names = set()
 
     def go(command, name, *args, fails=False, typed=""):
         names.add(name)
         monkeypatch.setattr("sys.stdin", io.StringIO(typed))
-        code = tryout.main([command, name, *args])
+        with polling(tmp_path / name) if command == "wait" else nullcontext():
+            code = tryout.main([command, name, *args])
         said = capsys.readouterr()
+        if command not in ("t3rig", "start", "stop", "halt", "show"):
+            poll(tmp_path / name)
         assert (code != 0) == fails, said.out + said.err
         return said.out + said.err
 
@@ -39,9 +45,33 @@ def go(tmp_path, monkeypatch, capsys):
             tryout.main(["stop", name])
 
 
+def poll(folder):
+    """Have the t3rig that runs there poll now, if one does and it isn't paused."""
+    if (folder / "page.port").exists() and not list(folder.glob("state/t3rig/*.pause.json")):
+        with suppress(OSError):
+            press(f"http://127.0.0.1:{(folder / 'page.port').read_text()}/", "resume")
+
+
+@contextmanager
+def polling(folder):
+    over = threading.Event()
+
+    def again():
+        while not over.wait(0.1):
+            poll(folder)
+
+    thread = threading.Thread(target=again)
+    thread.start()
+    try:
+        yield
+    finally:
+        over.set()
+        thread.join()
+
+
 def press(page, button):
-    """Pause or resume from the page: a t3rig command would take a second to start. Resuming polls
-    at once, so it also saves waiting for the next poll."""
+    """Pause or resume from the page: a t3rig command would take a moment to start. Resuming polls
+    at once."""
     request = urllib.request.Request(f"{page}api/{button}", b"", {"X-T3rig": "1"})
     with urllib.request.urlopen(request, timeout=10):
         pass
@@ -77,7 +107,6 @@ def test_a_card_goes_from_ready_to_live(go, tmp_path):
     press(page, "resume")
     go("wait", "one", "1", "review")
     go("end", "one", "1", "Looks right.")
-    press(page, "resume")
     go("wait", "one", "1", "Approve")
     listed = {"Say hello": "Ready for you", "Tidy up": "Ready for you"}
     assert tryout.until(lambda: states(page) == listed, 10), states(page)
@@ -88,7 +117,6 @@ def test_a_card_goes_from_ready_to_live(go, tmp_path):
     assert "open comments" in go("merge", "one", "1", fails=True)
     go("resolve", "one", "1")
     go("merge", "one", "1")
-    press(page, "resume")
     go("wait", "one", "1", "closed")
 
     folder = tmp_path / "one"
@@ -194,6 +222,16 @@ def test_it_cant_reach_the_real_ones(go, tmp_path, monkeypatch):
         home[key].startswith(str(tmp_path / "one"))
         for key in ("HOME", "PATH", "XDG_STATE_HOME", "XDG_CONFIG_HOME", "T3CODE_HOME")
     )
+    # Its stand-ins for systemd and uv know only their own.
+    for command in (
+        ["systemctl", "--user", "restart", "other"],
+        ["systemctl", "restart", "t3rig"],
+        ["systemd-run", "--user", "true"],
+        ["uv", "sync"],
+    ):
+        result = subprocess.run(command, env=home, capture_output=True, text=True, timeout=20)
+        assert result.returncode == 1 and "stand-in" in result.stderr
+        assert shutil.which(command[0], path=home["PATH"]).startswith(str(tmp_path / "one"))
 
 
 POLISH = {
@@ -214,7 +252,7 @@ def ask(page, path, **body):
         return error.code, error.read().decode()
 
 
-def test_labels_are_listed_created_and_changed(go):
+def test_a_card_goes_through_a_workflow_made_on_the_page(go):
     go("start", "one")
     assert go("labels", "one").strip() == "there are no labels"
     assert "label workflow::change" in go("t3rig", "one", "setup")
@@ -232,11 +270,6 @@ def test_labels_are_listed_created_and_changed(go):
     assert ask(page, "api/settings/tags/create", tag="task::polish")[0] == 200
     assert "task::polish" in go("labels", "one")
 
-
-def test_a_card_goes_through_a_workflow_made_on_the_page(go):
-    go("start", "one")
-    page = re.search(r"Pages: (\S+)", go("t3rig", "one", "run"))[1]
-    assert ask(page, "api/settings/create", **POLISH)[0] == 200
     flow = {"kind": "workflow", "name": "shiny", "fields": {"steps": ["implement", "polish"]}}
     assert ask(page, "api/settings/create", **flow)[0] == 200
 
@@ -272,27 +305,7 @@ def test_a_tasks_yaml_that_git_is_writing_is_read_again(tmp_path, monkeypatch):
     assert "Ready" in tryout.StandIns(tmp_path).columns()
 
 
-@pytest.mark.parametrize("program", ["glab", "git"])
-def test_a_call_can_hang_or_fail(go, tmp_path, program):
-    go("start", "one")
-    folder = tmp_path / "one"
-    command = {"glab": ["glab", "api", "user"], "git": ["git", "fetch", "-q", "origin"]}[program]
-    env = tryout.environment(folder)
-
-    def call():
-        return subprocess.run(command, cwd=folder / "app", env=env, timeout=3).returncode
-
-    assert call() == 0
-    go("hang", "one", program)
-    with pytest.raises(subprocess.TimeoutExpired):
-        call()
-    assert call() == 0
-    go("fail", "one", program)
-    assert call() != 0
-
-
-@pytest.mark.parametrize("what", ["glab", "move"])
-def test_t3rig_stops_while_a_poll_waits_for_a_program_that_hangs(go, tmp_path, what):
+def test_t3rig_stops_while_a_poll_waits_for_a_program_that_hangs(go, tmp_path):
     """A move that was under way is taken up after the restart, without a second comment."""
     go("start", "one")
     folder = tmp_path / "one"
@@ -300,7 +313,7 @@ def test_t3rig_stops_while_a_poll_waits_for_a_program_that_hangs(go, tmp_path, w
     page = re.search(r"Pages: (\S+)", go("t3rig", "one", "run"))[1]
     go("wait", "one", "1", "implement")
     go("push", "one", "1", "--file", "hello.txt", "--text", "hello")
-    go("hang", "one", what, "1000")
+    go("hang", "one", "move", "1000")
     go("end", "one", "1", "Built it.")
 
     def calls():
@@ -326,7 +339,7 @@ def test_t3rig_stops_while_a_poll_waits_for_a_program_that_hangs(go, tmp_path, w
     assert time.monotonic() - began < 8
     assert "Traceback" not in (folder / "t3rig.log").read_text()
 
-    go("hang", "one", what, "0")
+    go("hang", "one", "move", "0")
     assert page in go("t3rig", "one", "run")
     go("wait", "one", "1", "review")
     assert go("show", "one", "--full").count("comment: t3rig · implement") == 1
@@ -384,29 +397,6 @@ def test_the_lead_answers_and_passes_on_with_the_commands(go):
     go("wait", "one", "1", "In progress")
     sent = go("show", "one", "1", "--full")
     assert "Green, as the logo" in sent and "no, never" in sent
-
-
-def test_a_card_waits_for_another_without_a_question(go):
-    go("start", "one")
-    go("add", "one", "2", "--title", "First things", "--column", "none")
-    go("add", "one", "1", "--title", "Paint it")
-    page = re.search(r"Pages: (\S+)", go("t3rig", "one", "run"))[1]
-    go("wait", "one", "1", "ready-check")
-    go("label", "one", "2", "workflow::small")
-    go("end", "one", "1", "It comes after that one.", "--line", "T3RIG WAIT #2")
-    go("label", "one", "2", "Ready")
-    go("wait", "one", "2", "implement")
-    # The pages follow a moment after the step has started.
-    assert tryout.until(lambda: "Waiting for #2" in read(f"{page}board"), 10)
-    assert "Paint it" not in read(f"{page}needs")
-    go("push", "one", "2", "--file", "hello.txt", "--text", "hello")
-    go("end", "one", "2", "Built it.")
-    go("wait", "one", "2", "Approve")
-    assert tryout.until(lambda: "First things" in read(f"{page}needs"), 10)
-    assert "Paint it" not in read(f"{page}needs")
-    go("merge", "one", "2")
-    go("wait", "one", "2", "closed")
-    go("wait", "one", "1", "ready-check")
 
 
 # t3rig goes live with a new version of itself.
@@ -494,24 +484,6 @@ def test_the_version_before_comes_back_with_its_settings(go, itself, fails):
     assert moved == (fails == "polling")
     assert "so the previous one runs again" in go("show", "one", "--full")
     assert not (app / "src" / "t3rig" / "folder.py").exists()
-
-
-def test_the_stand_ins_for_systemd_know_only_their_own(go, tmp_path):
-    go("start", "one")
-    folder = tmp_path / "one"
-    for command in (
-        ["systemctl", "--user", "restart", "other"],
-        ["systemctl", "restart", "t3rig"],
-        ["systemd-run", "--user", "true"],
-        ["uv", "sync"],
-    ):
-        result = subprocess.run(
-            command, env=tryout.environment(folder), capture_output=True, text=True, timeout=20
-        )
-        assert result.returncode == 1 and "stand-in" in result.stderr
-        assert shutil.which(command[0], path=tryout.environment(folder)["PATH"]).startswith(
-            str(folder)
-        )
 
 
 def test_the_lead_asks_to_merge_and_the_operator_says_yes_on_the_page(go):

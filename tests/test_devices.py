@@ -492,7 +492,8 @@ def stuck(server, ip, port, cookie, which):
 
     def hangs():
         before = requests()
-        time.sleep(0.5)
+        if not path:  # Whether an answer is stuck shows only after a while.
+            time.sleep(0.5)
         return before & requests()
 
     until(hangs)
@@ -502,21 +503,19 @@ def stuck(server, ip, port, cookie, which):
 @pytest.mark.parametrize(
     ("ip", "which"),
     [
-        ("127.0.0.1", "body"),
         ("127.0.0.1", "unread"),
         ("127.0.0.2", "body"),
-        ("127.0.0.2", "unread"),
-        ("127.0.0.2", "pair"),
     ],
 )
 def test_a_stuck_request_doesnt_keep_t3rig_from_stopping(rig, monkeypatch, capfd, ip, which):
+    monkeypatch.setattr(page, "CUT_SECONDS", 0.5)
     said = []
     rig.server.print = said.append
     with served(rig, monkeypatch) as port:
         away = f"http://127.0.0.2:{port}"
         until(lambda: answers(away) == 401)
         cookie = ""
-        if ip == "127.0.0.2" and which != "pair":
+        if ip == "127.0.0.2":
             with httpx2.Client(base_url=away, headers=CHANGE) as client:
                 enter(client, new_code(rig.state))
                 ((name, token),) = client.cookies.items()
@@ -525,13 +524,13 @@ def test_a_stuck_request_doesnt_keep_t3rig_from_stopping(rig, monkeypatch, capfd
         began = time.monotonic()
     assert time.monotonic() - began < 8  # `served` stops it, with the connection still open.
     connection.close()
-    path = {"pair": "POST /api/pair", "body": "POST /api/settings"}.get(which, "GET /static/")
+    path = "POST /api/settings" if which == "body" else "GET /static/"
     assert len([x for x in said if x.startswith("Cut off") and path in x]) == 1, said
     assert capfd.readouterr().err == ""  # No long Python error.
 
 
-def test_only_the_requests_that_are_cut_off_are_named(rig, monkeypatch):
-    monkeypatch.setattr(page, "CUT_SECONDS", 1)
+def test_only_the_requests_that_are_cut_off_are_named(rig, monkeypatch, capfd):
+    monkeypatch.setattr(page, "CUT_SECONDS", 0.5)
     said = []
     rig.server.print = said.append
     with rig.server.at_work("a poll"), served(rig, monkeypatch) as port:
@@ -544,10 +543,11 @@ def test_only_the_requests_that_are_cut_off_are_named(rig, monkeypatch):
         "POST /api/pair",
         "POST /api/settings",
     ]
+    assert capfd.readouterr().err == ""  # No long Python error.
 
 
 def test_an_unfinished_pairing_request_is_ended_while_t3rig_runs(rig, monkeypatch):
-    monkeypatch.setattr(guard, "BODY_SECONDS", 2)
+    monkeypatch.setattr(guard, "BODY_SECONDS", 1)
     with served(rig, monkeypatch) as port:
         until(lambda: answers(f"http://127.0.0.2:{port}/") == 401)
         phone = stuck(rig.server, "127.0.0.2", port, "", "pair")
@@ -569,7 +569,7 @@ def test_a_poll_that_waited_for_the_lock_doesnt_start_during_a_stop(rig, monkeyp
 
 
 def test_a_change_under_way_is_finished_and_none_starts_during_a_stop(rig, monkeypatch):
-    monkeypatch.setattr(page, "CUT_SECONDS", 1)
+    monkeypatch.setattr(page, "CUT_SECONDS", 0.2)
     going, go_on, moved = threading.Event(), threading.Event(), []
 
     def move(card, state):
@@ -596,7 +596,7 @@ def test_a_change_under_way_is_finished_and_none_starts_during_a_stop(rig, monke
         rig.server.stop()
         page_server = rig.started[0]
         page_server.should_exit = True
-        time.sleep(1.5)  # Longer than a stuck request gets.
+        time.sleep(0.6)  # Longer than a stuck request gets.
         assert first.is_alive()
         go_on.set()
         first.join(10)

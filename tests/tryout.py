@@ -79,6 +79,7 @@ REPOSITORY = Path(__file__).resolve().parents[1]
 SERVICE = "t3rig"  # The only one that the stand-in for systemd knows. It's never the real one.
 RESTART_SECONDS = 10  # As in the real service: when systemd starts it again after a crash.
 HELPER_SECONDS = 10  # How long t3rig.update waits here for a new version's first poll.
+BROKEN_SECONDS = {"polling": 5, "starting": 1}  # For one that never does. It moves the settings.
 ITSELF = """\
 go_live: {run: uv run python -m t3rig.update start --service t3rig,
           check: uv run python -m t3rig.update status}
@@ -1195,7 +1196,12 @@ def system(name: str, folder: Path, args: list[str]) -> str:
     command = args[next(i for i, x in enumerate(args) if not x.startswith("--")) :]
     if command[1:4] != ["-m", "t3rig.update", "run"]:
         raise Refused(f"the stand-in for systemd-run doesn't know {args}")
-    detached(folder, [*command, f"--wait={HELPER_SECONDS}"], program(folder)[1])
+    source, wait = folder / "app" / "src" / "t3rig", HELPER_SECONDS
+    if (source / "cli.py").read_text() == NEVER_STARTS:
+        wait = BROKEN_SECONDS["starting"]
+    elif NEVER_POLLS in (source / "scheduler.py").read_text():
+        wait = BROKEN_SECONDS["polling"]
+    detached(folder, [*command, f"--wait={wait}"], program(folder)[1])
     return "started"
 
 

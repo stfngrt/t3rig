@@ -28,13 +28,15 @@ jobs:
 
   test:
     runs-on: ubuntu-latest
+    env:
+      TMPDIR: /dev/shm  # In memory: the tests make thousands of small files, databases and repositories.
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
       - run: uv sync --locked
-      - run: uv run pytest
+      - run: uv run pytest --durations=20
       - run: uv run playwright install --with-deps --only-shell chromium
-      - run: uv run pytest -m browser
+      - run: uv run pytest -m browser --durations=20
 
   docs:
     runs-on: ubuntu-latest

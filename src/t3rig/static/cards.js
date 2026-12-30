@@ -75,6 +75,12 @@
       list.append(...gone);
       next.prepend(list);
     }
+    // Pictures that are loaded stay, or the choices below them would jump at each update.
+    const pictures = [...region.querySelectorAll(".said img")];
+    for (const picture of next.querySelectorAll(".said img")) {
+      const same = pictures.findIndex((x) => x.src === picture.src && x.alt === picture.alt);
+      if (same >= 0) picture.replaceWith(...pictures.splice(same, 1));
+    }
     next.querySelectorAll("form.round").forEach(rounds.tally);
     const again = focused && rounds.placeOf(focused);
     region.replaceChildren(...next.childNodes);

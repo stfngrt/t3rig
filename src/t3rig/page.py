@@ -17,6 +17,7 @@ from contextlib import (
 )
 from contextvars import ContextVar
 from datetime import UTC, date, datetime, time
+from functools import partial
 from hashlib import sha256
 from mimetypes import guess_type
 from pathlib import Path
@@ -40,7 +41,7 @@ from t3rig.mcp import LOGIN, read_sign_in, renew
 from t3rig.moves import moves
 from t3rig.pause import pause, read_pause, resume, when
 from t3rig.scheduler import LOOK_SECONDS, QUESTIONS, Scheduler, now, unmarked
-from t3rig.services import CODE_HOSTS
+from t3rig.services import CODE_HOSTS, uploads
 from t3rig.settings import shown as brief
 from t3rig.settings_pages import pages
 from t3rig.snapshot import (
@@ -166,7 +167,9 @@ class BoardServer:
         self.templates.filters["when"] = when
         self.templates.filters["on"] = on
         self.templates.filters["waited"] = waited
-        self.templates.filters["markdown"] = markdown
+        self.templates.filters["markdown"] = partial(
+            markdown, uploads=uploads(scheduler.configured.tracker, scheduler.configured.code_host)
+        )
         self.templates.filters["in_line"] = in_line
         self.templates.filters["unmarked"] = unmarked
         self.templates.filters["many"] = many

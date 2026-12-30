@@ -8,8 +8,10 @@ from fastapi.testclient import TestClient
 from test_paper import TODAY, desk, finished, story, words, write  # noqa: F401
 from test_scheduler import reply, runner  # noqa: F401
 
-from t3rig.markdown import markdown
+from t3rig.boards import BoardConfig
+from t3rig.markdown import in_line, markdown
 from t3rig.page import BoardServer, create_app
+from t3rig.services import uploads
 
 REPLY = """## What I did
 
@@ -111,6 +113,73 @@ def test_an_image_is_a_link_to_it():
     assert ">https://example.org/a.png</a>" in markdown("![](https://example.org/a.png)", 4)
     # A link can't be inside a link.
     assert links("[![a](https://b.example/c.png)](https://d.example)") == ["https://d.example"]
+
+
+HASH = "0123456789abcdef" * 2
+UPLOAD = f"https://gitlab.com/-/project/12/uploads/{HASH}/a.png"
+ASSET = "https://github.com/user-attachments/assets/0f1e2d3c-aaaa-bbbb-cccc-0123456789ab"
+PLACES = uploads(BoardConfig("gitlab", "o/r", {}), BoardConfig("github", "o/r", {}))
+
+
+def test_an_upload_to_the_projects_own_services_is_shown():
+    named = f"https://gitlab.com/group/sub/app/uploads/{HASH}/%C3%BCber-1.png"
+    for address in (UPLOAD, named, ASSET):
+        link, image = Seen(markdown(f"![What it shows]({address})", 4, PLACES)).tags[1:]
+        assert link[0] == "a" and link[1]["href"] == image[1]["src"] == address
+        assert image[0] == "img" and image[1]["alt"] == "What it shows"
+        assert image[1]["referrerpolicy"] == "no-referrer" and image[1]["loading"] == "lazy"
+        assert "<img" not in in_line(f"![a]({address})")
+    assert f'alt="{UPLOAD}"' in markdown(f"![]({UPLOAD})", 4, PLACES)
+    # Inside a link, it's that link's.
+    linked = Seen(markdown(f"[![a]({UPLOAD})](https://d.example)", 4, PLACES))
+    assert linked.balanced and [tag for tag, _ in linked.tags] == ["p", "a", "img"]
+    # Another host in the settings is the only one then.
+    own = uploads(BoardConfig("gitlab", "o/r", {}, host="git.example.org:8443"), None)
+    assert "<img" not in markdown(f"![a]({UPLOAD}) ![a]({ASSET})", 4, own)
+    moved = UPLOAD.replace("gitlab.com", "git.example.org:8443")
+    assert "<img" in markdown(f"![a]({moved})", 4, own)
+
+
+def test_every_other_picture_stays_a_link():
+    path = UPLOAD.removeprefix("https://gitlab.com")
+    for address in (
+        f"https://evil.example{path}",
+        f"http://gitlab.com{path}",
+        f"https://gitlab.com.example.org{path}",
+        f"https://gitlab.com@example.org{path}",
+        f"https://me@gitlab.com{path}",
+        f"https://gitlab.com:8443{path}",
+        f"https://github.com{path}",
+        f"https://example.org\\@gitlab.com{path}",
+        f"{UPLOAD}?text=secret",
+        f"{UPLOAD}#x",
+        f"{UPLOAD}/../../x",
+        f"https://gitlab.com/-/project/12/uploads/{HASH}/..",
+        f"https://gitlab.com/-/project/12/uploads/{HASH}/%2e%2e%2fx",
+        f"https://gitlab.com/o/r/-/raw/main/uploads/{HASH}/a.png",
+        "https://gitlab.com/o/r/-/raw/main/a.png",
+        "https://github.com/o/r/raw/main/a.png",
+        "https://github.com/user-attachments/assets/../../o/r",
+        ASSET.replace("github.com", "gitlab.com"),
+    ):
+        html = markdown(f"![a]({address})", 4, PLACES)
+        assert "<img" not in html and "<a href=" in html, address
+    for address in ("data:image/png;base64,AA", f"//gitlab.com{path}", path):  # Not even links.
+        assert Seen(markdown(f"![a]({address})", 4, PLACES)).tags == [("p", {})], address
+
+
+def test_a_picture_brings_no_html_of_its_own():
+    for text in (
+        f'!["><script>x</script> onload="x]({UPLOAD} \'"><script>y</script> onerror="y\')',
+        f'![a" onerror="x]({UPLOAD} "t")',
+        f'![a]({UPLOAD}"onerror="x)',
+        f'![a](<{UPLOAD}" onerror=x>)',
+    ):
+        seen = Seen(markdown(text, 4, PLACES))
+        assert seen.balanced and {tag for tag, _ in seen.tags} <= {"p", "a", "img"}, text
+        names = {name for _, attrs in seen.tags for name in attrs}
+        allowed = {"href", "target", "rel", "draggable", "alt", "loading", "referrerpolicy", "src"}
+        assert names <= allowed, text
 
 
 def test_only_whole_addresses_become_links():

@@ -640,6 +640,75 @@ def test_a_paired_phone_does_what_the_page_here_does(go, away, phone):  # noqa: 
         assert fits(phone), path
 
 
+PICTURE = f"https://gitlab.com/-/project/1/uploads/{'ab' * 16}/"
+PICTURES = f"""It's about the shed.
+
+### Question 1: Which roof?
+For: operator, only you know the taste
+Recommended: Flat. Cheaper.
+Choices:
+- Flat
+- Steep
+
+![A flat roof]({PICTURE}wide.svg)
+
+![A steep roof, seen from the garden]({PICTURE}gone.png)"""
+
+
+def drawing(width, height):
+    size = f'width="{width}" height="{height}"'
+    shape = f'<rect {size} fill="#86b0f0"/><path d="M0 {height}L{width / 2} 0L{width} {height}z"/>'
+    return f'<svg xmlns="http://www.w3.org/2000/svg" {size}>{shape}</svg>'
+
+
+def test_a_questions_pictures_are_shown_fit_and_open_in_full_size(go, run, page, phone):  # noqa: F811
+    address = run()
+    asked = []
+
+    def gitlab(route):
+        asked.append(route.request)
+        if route.request.url.endswith("wide.svg"):
+            route.fulfill(content_type="image/svg+xml", body=drawing(2400, 1600))
+        else:
+            route.fulfill(status=404, body="")
+
+    go("add", "one", "1", "--title", "Build a shed")
+    go("wait", "one", "1", "ready-check")
+    go("end", "one", "1", PICTURES, "--line", "")
+    go("wait", "one", "1", "Needs answer")
+    go("t3rig", "one", "pass-on", "1", "1")
+    for device in (page, phone):
+        device.context.route("https://gitlab.com/**", gitlab)
+        for path in ("/needs", "/cards/1"):
+            device.goto(f"{address}{path}")
+            picture = device.get_by_role("img", name="A flat roof").first
+            expect(picture).to_have_js_property("naturalWidth", 2400)
+            shown = picture.bounding_box()
+            assert 100 < shown["height"] <= 288 and shown["width"] <= device.viewport_size["width"]
+            assert abs(shown["width"] / shown["height"] - 1.5) < 0.02 and fits(device)
+            # The one that's gone is still a link with its text.
+            gone = device.get_by_role("link", name="A steep roof, seen from the garden").first
+            expect(gone).to_have_attribute("href", f"{PICTURE}gone.png")
+            assert gone.bounding_box()["height"] > 10
+            if folder := os.environ.get("T3RIG_SHOTS"):
+                name = f"{path.split('/')[1]}-{device.viewport_size['width']}.png"
+                device.screenshot(path=f"{folder}/{name}")
+    assert asked and not any("referer" in request.headers for request in asked)
+
+    # An update of the page keeps the loaded picture, so the choices don't jump.
+    page.goto(f"{address}/needs")
+    page.evaluate("document.querySelector('.said img').kept = true")
+    go("add", "one", "2", "--title", "Another", "--column", "none")
+    go("t3rig", "one", "ask", typed=ROUND)
+    expect(page.get_by_role("group", name="Which colour?")).to_be_visible()
+    assert page.evaluate("document.querySelector('.said img').kept")
+    question(page, "Which roof?").get_by_text("Something else").click()
+    with page.context.expect_page() as opened:
+        page.get_by_role("img", name="A flat roof").click()
+    expect(opened.value).to_have_url(f"{PICTURE}wide.svg")
+    expect(question(page, "Which roof?").get_by_label("Your answer")).to_be_visible()
+
+
 def test_the_lead_asks_to_merge_and_a_paired_phone_says_yes(go, phone):  # noqa: F811
     go("start", "one")
     local = re.search(r"Pages: (\S+)/", go("t3rig", "one", "run", "--host", "127.0.0.2"))[1]

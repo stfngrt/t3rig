@@ -22,7 +22,8 @@ the version is 0.x, a minor version can change behaviour.
 - **Work the board from t3rig's own page:** drag cards, choose workflows and approve specs.
 - **Agents' texts are formatted on t3rig's pages:** why a card stopped, on the board and in "Needs you", and
   what each step said, in the paper, also in older ones. Headings, lists, tables, code and links are shown as
-  such instead of raw Markdown. HTML in a text is shown as text, and images as links.
+  such instead of raw Markdown. HTML in a text is shown as text, and images as links, except
+  pictures uploaded to the project's own tracker or code host: those are shown.
 - **A page for each card,** with its description, steps and comments, where you can answer it: send an answer,
   accept all recommended answers, approve a spec, or send a merge request back with changes. "Needs you" shows
   the questions with the same box. An answer to an outdated question is refused, and nothing is posted twice.

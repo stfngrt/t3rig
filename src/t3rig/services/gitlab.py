@@ -32,6 +32,12 @@ REFUSED = {  # Why GitLab doesn't allow a merge, for a person. Reasons with a fi
     "TITLE_NOT_MATCHING": "Its title doesn't follow the project's rule",
     "COMMITS_STATUS": "Its branch is gone or has no commits",
 }
+# The path of an uploaded file: by the project's number, or in older texts by its name.
+UPLOAD = re.compile(
+    r"(/-/project/[0-9]+|(/\w[\w.-]*){2,})/uploads/[0-9a-f]{32}/"
+    r"(?!\.+$)([\w.+-]|%[89A-F][0-9A-F])+",  # Escaped letters, but no escaped dot or slash.
+    re.ASCII,
+)
 
 
 class GitLab(forge.Forge):
@@ -286,4 +292,5 @@ SERVICE = Service(
     program="glab",
     sign_in=partial(forge.auth_login, "glab"),
     one_list=True,
+    is_upload=lambda path: UPLOAD.fullmatch(path) is not None,
 )

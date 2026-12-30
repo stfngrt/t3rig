@@ -15,7 +15,7 @@ Click a card for its own page. It keeps the whole story: how and when it ended, 
 said, your answers and the comments.
 
 ```{picture} finished
-The page of a finished card. It says that it's live since when, links to its merge request, and shows what the builder said last, the description and four steps.
+The page of a finished card. It says that it's live since when, links to its merge request, and shows what the builder said last, the description and three steps.
 ```
 
 It's a copy from the moment the card ended. What someone writes later is only in GitLab or GitHub.

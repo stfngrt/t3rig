@@ -18,6 +18,9 @@ GitHub.
 3. **See who looked at it.** The card's page lists the steps with what each one said. Two notes mean that you should look closer:
    - "Nobody reviewed this": no other agent has looked at the work.
    - "Not checked again": the builder changed something after the review. Compare the fix with what the review found.
+
+   After a no, it can also say that a check such as "try-it was skipped", with the reason: another check found that it
+   [isn't needed again](../tasks.md#skipped-checks).
 4. **Try it,** if it can be tried. No check knows what you had in mind.
 
 ## Say yes
@@ -35,6 +38,7 @@ The page of the card "Let customers cancel an appointment" in Approve, with the 
 
 Or comment on the merge request, also on single lines, and move the card to Ready. The builder still knows its
 work, and gets your comments. It changes the same merge request, the checks look again, unless their review rounds are set to 0, and the card comes back to you.
+A later check, such as a long try-out, can be left out if [what changed doesn't matter to it](../tasks.md#skipped-checks).
 
 To drop the work for good, close the card.
 

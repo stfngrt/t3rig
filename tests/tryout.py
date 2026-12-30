@@ -823,7 +823,22 @@ def answer(stand_ins: StandIns, path: str, body: dict[str, Any]) -> dict[str, An
         return {"error": f"the stand-ins failed: {error!r}"}
 
 
+def reserve(port: int | None) -> socket.socket:
+    """Take this port, or a free one, without listening on it. While this socket is open, the system
+    gives the port to no program that asks for a free one, and to no outgoing connection. t3rig can
+    still listen on it, since both sockets have SO_REUSEADDR."""
+    held = socket.socket()
+    try:
+        held.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        held.bind(("127.0.0.1", port or 0))
+    except BaseException:
+        held.close()
+        raise
+    return held
+
+
 def serve(folder: Path) -> None:
+    """Runs until the try-out ends, and so keeps the socket from `start` with the page's port."""
     stand_ins, lock = StandIns(folder), threading.Lock()
 
     class Handler(http.server.BaseHTTPRequestHandler):
@@ -988,8 +1003,8 @@ def start(
     except FileExistsError:
         raise Refused(f"there's already a try-out {name}; stop it or take another name") from None
     try:
-        with socket.create_server(("127.0.0.1", port or 0)) as free:
-            port = free.getsockname()[1]
+        held = reserve(port)
+        port = held.getsockname()[1]
         app, bin_ = folder / "app", folder / "bin"
         for new in (bin_, folder / "home", folder / "config" / "t3rig"):
             new.mkdir(parents=True)
@@ -1012,9 +1027,10 @@ def start(
         git(app, "push", "-q", "-u", "origin", "main")
         git(app, "remote", "set-head", "origin", "main")
         env, log = environment(folder), folder / "stand-ins.log"
-        with log.open("w") as out:
+        with log.open("w") as out, held:  # From here on, the stand-ins hold the port.
             subprocess.Popen(
                 [sys.executable, __file__, "serve", str(folder)],
+                pass_fds=[held.fileno()],
                 cwd=folder,
                 env=env,
                 stdin=subprocess.DEVNULL,

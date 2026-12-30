@@ -3,16 +3,18 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from memory_t3 import MemoryT3
 
 from t3rig.boards import Card, Comment, Label, TrackerError
 from t3rig.cli import main
 from t3rig.page import BoardServer
 from t3rig.project import load_project
-from t3rig.scheduler import HANDOVER, Scheduler, lead_file, poll, state_file, with_spec
+from t3rig.prompts import HANDOVER, with_spec
+from t3rig.scheduler import Scheduler, lead_file, poll, state_file
 from t3rig.services import TRACKERS
 from t3rig.state import load_state, save_state
 from t3rig.t3 import T3Error
-from t3rig.threads import MemoryT3, TaskError
+from t3rig.threads import TaskError
 
 EXAMPLE = Path("examples/tasks.yaml")
 
@@ -226,9 +228,6 @@ def test_config_and_isolation(tmp_path):
         ("waits: true", "waits: maybe"),
         ("returns_to: implement", "effort: high"),
         ("steps: [plan]", "steps: [plan]\n    then: project"),
-        ("steps: [plan]", "steps: [plan]\n    check_once: plan"),
-        ("steps: [plan]", "steps: [plan]\n    check_once: [plan]"),
-        ("steps: [plan]", "steps: [plan]\n    check_once: [review]"),
         ("steps: [plan]", "steps: [plan]\n    then: oops"),
     ]:
         path = tmp_path / "project.yaml"

@@ -12,7 +12,7 @@ from t3rig.project import load_project
 from t3rig.questions import FORM
 from t3rig.scheduler import Scheduler, lead_file
 from t3rig.snapshot import snapshot
-from t3rig.state import database, save_state
+from t3rig.state import save_state
 from t3rig.t3 import T3Error
 
 ASKED = "t3rig: card #1 is now in Needs answer: its agent asks questions. It asks 1 question. "
@@ -37,12 +37,6 @@ def turn(runner, text, status="completed"):  # noqa: F811
     runner.t3.say(thread(runner), text)
     runner.t3.put("test", threadId=thread(runner), status=status)
     runner.tick()
-
-
-def older(runner):  # noqa: F811
-    """Its open round is from a t3rig that didn't keep the questions one by one."""
-    with database(runner.path) as db:
-        db.execute("DELETE FROM questions")
 
 
 def rounds(runner, text):  # noqa: F811
@@ -97,28 +91,6 @@ def test_an_answer_on_the_card_goes_to_the_same_thread(talking):
     talking.tick()  # The thread still looks idle, with the old question last.
     assert len(rounds(talking, "1. Blue?")) == 1 and board.rows["1"].state == "running"
     assert [tid for tid, _ in t3.sent].count(thread(talking)) == 2  # The prompt and the answer.
-
-
-def test_ready_without_a_comment_accepts_an_older_rounds_recommendations(talking):
-    turn(talking, "1. Blue?")
-    older(talking)
-    to(talking, "ready")
-    talking.tick()
-    assert t3_said(talking) and "recommended answers" in t3_said(talking)
-    turn(talking, "2. Dark?")
-    older(talking)
-    talking.t3.put("test", threadId=thread(talking), status="running")  # Answered in T3 too.
-    sent = talking.t3.sent.copy()
-    to(talking, "ready")
-    talking.tick()
-    (told,) = talking.t3.sent[len(sent) :]
-    assert told[0] == "lead" and "were answered in T3" in told[1]
-    assert talking.board.rows["1"].state == "running"
-
-
-def t3_said(runner):  # noqa: F811
-    tid, text = runner.t3.sent[-1]
-    return text if tid == thread(runner) else ""
 
 
 def test_done_after_two_rounds_writes_the_spec(talking):
@@ -243,8 +215,8 @@ def test_other_prompts_are_unchanged(runner):  # noqa: F811
 
 
 def test_the_pages_show_a_waiting_conversation(talking):
+    lead_file(talking.path).unlink()  # So the questions are with the operator.
     turn(talking, "1. Blue?")
-    older(talking)
     server = BoardServer(talking, 30)
     server.refresh()
     link = talking.runs["1"]["link"]
@@ -252,9 +224,10 @@ def test_the_pages_show_a_waiting_conversation(talking):
     assert shown["talking"] and not shown["to_approve"] and "approve" not in shown["need"]
     assert link in server.fragment("board") and link in server.fragment("needs")
     client = TestClient(create_app(server), base_url="http://127.0.0.1", headers={"X-T3rig": "1"})
+    talking.board.comment("1", "Green")
     assert client.post("/api/cards/1/move", json={"from": "blocked", "to": "ready"}).is_success
     talking.tick()  # Dragged to Ready on the page: an answer too.
-    assert talking.board.rows["1"].state == "running" and "recommended" in talking.t3.sent[-1][1]
+    assert talking.board.rows["1"].state == "running" and "Green" in talking.t3.sent[-1][1]
 
 
 def test_talks_must_be_true_or_false(tmp_path):

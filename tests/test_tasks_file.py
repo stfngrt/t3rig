@@ -202,27 +202,6 @@ def test_what_it_looks_like():
     assert edit(flow, dict.fromkeys(new) | {"workflows.change.reviews": None}) == TASKS
 
 
-@pytest.mark.parametrize(
-    ("before", "after"),
-    [
-        ("    max_review_rounds: 3  # Enough.\n", "    reviews: 1  # Enough.\n"),
-        (
-            "    max_review_rounds: 3\n    # Once:\n    check_once: [review]  # Yes.\n",
-            "    reviews: 1\n    # Once:\n    # Yes.\n",
-        ),
-        ("    check_once:\n      - review\n", "    reviews: 1\n"),
-        ("    check_once:\n    - review\n    max_review_rounds: 3\n", "    reviews: 1\n"),
-    ],
-)
-def test_reviews_replaces_the_older_keys(before, after):
-    line = next(x for x in TEXTS["example"].splitlines(True) if x.startswith("    reviews: 2 "))
-    text = TEXTS["example"].replace(line, before)
-    assert before in text
-    assert edit(text, {"workflows.feature.reviews": 1}) == text.replace(before, after)
-    inside = TASKS.replace("review]}", "review], check_once: [review], max_review_rounds: 2}")
-    assert "review], reviews: 1}" in edit(inside, {"workflows.change.reviews": 1})
-
-
 @pytest.mark.parametrize("which", ["example", "flow"])  # A line each, and all in one line.
 def test_any_text_is_written_so_that_it_loads_the_same(which):
     for value in (

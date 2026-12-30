@@ -3,7 +3,8 @@
 import subprocess
 from datetime import UTC, datetime, timedelta
 
-from t3rig.state import save_state
+from t3rig import update
+from t3rig.state import load_state, save_state
 from t3rig.update import decide, polled, result_file, status
 
 
@@ -105,14 +106,27 @@ def test_the_check_says_what_the_helper_decided(tmp_path):
     assert not status(state, "1", "abc", sleep=lambda _: None)
 
 
+def test_a_much_older_t3rig_isnt_updated_by_itself(tmp_path, monkeypatch, capsys):
+    """What it kept isn't read any more. Nothing has changed or restarted then."""
+    state = tmp_path / "tasks.json"
+    save_state(result_file(state), {"card": "1"})
+    for name, value in {"CARD": "2", "BEFORE": "a", "AFTER": "b", "STATE": str(state)}.items():
+        monkeypatch.setenv(f"T3RIG_{name}", value)
+    monkeypatch.delenv("T3RIG_TASKS", raising=False)
+    monkeypatch.setattr("t3rig.update.subprocess.run", None)
+    assert update.main(["start", "--service", "x"]) == 1
+    assert "commit 7a21c62 first, or restart x by hand" in capsys.readouterr().err
+    assert load_state(result_file(state)) == {"card": "1"} and len(list(tmp_path.iterdir())) == 1
+
+
 def test_each_poll_says_when_it_worked(tmp_path):
     from dataclasses import replace
 
+    from memory_t3 import MemoryT3
     from test_scheduler import EXAMPLE, FakeBoard
 
     from t3rig.project import load_project
     from t3rig.scheduler import Scheduler
-    from t3rig.threads import MemoryT3
 
     project = replace(load_project(EXAMPLE), cwd=tmp_path, parallel=1, worktrees=False)
     runner = Scheduler(project, FakeBoard(), MemoryT3(provider="codex"), tmp_path / "runs.json")

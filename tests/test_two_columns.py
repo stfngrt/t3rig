@@ -7,6 +7,7 @@ from datetime import datetime
 
 import pytest
 from fastapi.testclient import TestClient
+from memory_t3 import MemoryT3
 from test_scheduler import EXAMPLE
 
 from t3rig.cli import main
@@ -16,7 +17,6 @@ from t3rig.project import load_project
 from t3rig.scheduler import Scheduler, lead_file, poll_file
 from t3rig.services import TRACKERS
 from t3rig.state import save_state
-from t3rig.threads import MemoryT3
 
 NOTE = "n two columns, Ready and Done: remove one of the labels in the tracker"  # In or in.
 

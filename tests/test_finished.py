@@ -19,10 +19,10 @@ from test_paper import TODAY, desk, finished, story, words, write  # noqa: F401
 
 from t3rig.boards import Card, Missing, TrackerError
 from t3rig.done import PART, cards, excerpt, folded, search
-from t3rig.finished import FEW, GONE, HOW, fill, keep_filling, put, rows
+from t3rig.finished import GONE, HOW, fill, keep_filling, put, rows
 from t3rig.page import BoardServer, create_app
 from t3rig.paper import read_edition, save_edition
-from t3rig.scheduler import ORIGINAL
+from t3rig.prompts import ORIGINAL
 from t3rig.state import INSERT_STEP, REPLACE_STEP, History, database, identify, row
 from t3rig.t3 import T3Error
 
@@ -153,6 +153,55 @@ def test_one_that_a_person_takes_away_is_kept(rig, column, how):  # noqa: F811
     assert kept(rig)["how"] == how
     found = cards(rig, {"1": column or ""})
     assert found["count"] >= 1 and HOW[how] in str(found)
+
+
+def test_one_without_steps_taken_off_the_board_isnt_kept(rig):  # noqa: F811
+    """Put back among the ideas, it never was more than that."""
+    rig.board.rows["2"] = replace(rig.board.rows["1"], id="2", state="blocked")
+    rig.tick()
+    rig.board.rows["2"] = replace(rig.board.rows["2"], state=None)
+    ticks(rig, 3)
+    assert kept(rig, "2") is None
+
+
+def lost_track(rig, **last):  # noqa: F811
+    """As if no poll since the card began had got as far as keeping how it looks."""
+    with database(rig.path) as db:
+        db.execute("DELETE FROM open_cards")
+    rig.runs.clear()
+    rig.history.add(step("1", **last))
+
+
+@pytest.mark.parametrize("noted", [True, False])
+def test_one_that_ended_while_the_polls_failed_is_kept_from_its_steps(rig, monkeypatch, noted):  # noqa: F811
+    rig.tick()
+    lost_track(rig)
+    rig.board.rows.clear()
+    if noted:
+        rig.ended["1"] = {"how": "live", "at": "2026-12-01T10:00:00+00:00", "request": URL}
+    rig.save()
+    rig = replace_scheduler(rig)  # noqa: F811
+    ticks(rig)
+    copy = kept(rig)
+    assert (copy["how"], copy["title"]) == ("live" if noted else "closed", "Old 1")
+    assert not rig.ended
+    now = Card("1", "Renamed", "The rest", "http://b/1", frozenset({"x"}), None)
+    monkeypatch.setattr(rig.board, "card", lambda card_id: now, raising=False)
+    fill(rig)
+    copy = kept(rig)
+    assert (copy["title"], copy["body"], copy["labels"]) == ("Renamed", "The rest", '["x"]')
+    ticks(rig, 3)
+    assert kept(rig) == copy
+
+
+@pytest.mark.parametrize("result, how", [("done", "done"), ("withdrawn", "moved")])
+def test_one_in_done_since_the_polls_failed_is_kept(rig, result, how):  # noqa: F811
+    rig.tick()
+    lost_track(rig, result=result)
+    rig.board.rows["1"] = replace(rig.board.rows["1"], state="done")
+    ticks(rig)
+    assert (kept(rig)["how"], kept(rig)["body"]) == (how, "Requirements")
+    assert kept(rig)["ended"] == "2026-12-01T10:00:00+00:00"
 
 
 def test_one_whose_agent_cant_be_stopped_yet_is_kept_once_it_has(rig, monkeypatch):  # noqa: F811
@@ -447,7 +496,7 @@ def test_filling_in_goes_on_while_the_polls_fail(lives, monkeypatch):  # noqa: F
     assert "Looks right" in kept(rig)["comments"]
 
 
-# Cards from before.
+# What's from before.
 
 BEFORE = (  # The tables as version 0.1.0 had them before finished cards were kept.
     """CREATE TABLE steps (id INTEGER PRIMARY KEY, identity TEXT UNIQUE, card TEXT, title TEXT,
@@ -473,20 +522,12 @@ def as_before(path):
         return found
 
 
-def test_an_older_database_is_filled_in_and_the_version_before_still_works_with_it(
-    rig,  # noqa: F811
-):
+def test_the_version_before_still_works_with_an_older_database(rig):  # noqa: F811
     path = rig.path.with_suffix(".db")
-    old = [
-        step("10"),
-        step("10", "Fine", task="review", thread="r"),
-        step("11", result="withdrawn"),
-    ]
-    old += [step(str(n), thread=f"n{n}") for n in range(12, 18)]
     with sqlite3.connect(path) as db:
         for statement in BEFORE:
             db.execute(statement)
-        for n, record in enumerate(old):
+        for n, record in enumerate([step("10"), step("11", result="withdrawn")]):
             values = [f"i{n}", *(record[name] for name in FIELDS)]
             marks = ", ?" * len(FIELDS)
             query = f"INSERT INTO steps (identity, {', '.join(FIELDS)}) VALUES (?{marks})"
@@ -494,38 +535,8 @@ def test_an_older_database_is_filled_in_and_the_version_before_still_works_with_
         db.execute("INSERT INTO papers VALUES ('2026-12-01', '{\"to\": \"x\"}')")
     db.close()
     before = as_before(path)
-    rig.closed["10"] = "10"
-    rig.board.rows.pop("1")
-    rig.board.rows["17"] = Card("17", "Still open", "b", "http://b/17", frozenset(), "done")
-    asked = []
-
-    def card(card_id):
-        asked.append(card_id)
-        if card_id == "12":
-            raise Missing("404")
-        return Card(card_id, f"Now {card_id}", "The rest", "http://b/new", frozenset({"x"}), None)
-
-    rig.board.card = card
-    serve_pages(rig, done("10", "issue-10", 9))
-    rig.tick()
-    assert kept(rig, "10") is None and kept(rig, "17")["how"] == "done"
-    rig.tick()
-    assert kept(rig, "10")["how"] == "merged"  # Without `go_live` in these settings.
-    assert kept(rig, "11")["how"] == "closed" and kept(rig, "13")["how"] == "unknown"
-    shown = BoardServer(rig, 30).page("done", found=cards(rig, {}))
-    assert "still filling in 8 cards" in shown and "Old 13" in shown
-    fill(rig)
-    assert len(asked) <= FEW
-    fill(rig)
-    assert sorted(asked) == ["10", "11", "12", "13", "14", "15", "16"]
-    assert kept(rig, "10")["ended"].startswith("2026-12-09")  # When it was merged.
-    assert (kept(rig, "13")["title"], kept(rig, "13")["body"]) == ("Now 13", "The rest")
-    assert kept(rig, "12")["problem"] == GONE and kept(rig, "12")["title"] == "Old 12"
-    pages = Pages(rig)
-    assert "It can’t be had" in pages.get("/cards/12") and "Built it" in pages.get("/cards/12")
-    assert "before t3rig kept copies" in pages.get("/cards/13")
-    assert not fill(rig) and "filling in" not in pages.http.get("/done").text
-
+    rig.board.rows.clear()
+    ticks(rig)
     assert as_before(path) == before
     with sqlite3.connect(path) as db:  # The version before goes on with the file.
         for statement in BEFORE:
@@ -537,7 +548,23 @@ def test_an_older_database_is_filled_in_and_the_version_before_still_works_with_
     db.close()
     rig = replace_scheduler(rig)  # noqa: F811
     ticks(rig)
-    assert kept(rig, "20")["title"] == "Meanwhile"  # And the newer one catches up.
+    assert rig.history.read(["20"])[0]["title"] == "Meanwhile"  # And the newer one reads it.
+
+
+def test_a_card_the_tracker_doesnt_have_any_more_isnt_asked_for_again(rig, monkeypatch):  # noqa: F811
+    def missing(card_id):
+        raise Missing("404")
+
+    add(rig, "12", said="Built it", comments=None, again="")
+    monkeypatch.setattr(rig.board, "comments", missing)
+    assert fill(rig) and not fill(rig) and kept(rig, "12")["problem"] == GONE
+    page = Pages(rig).get("/cards/12")
+    assert "They can’t be had" in page and "Built it" in page
+
+
+def test_a_copy_from_before_says_so(rig):  # noqa: F811
+    add(rig, "13", filled=1, how="unknown")
+    assert "before t3rig kept copies" in Pages(rig).get("/cards/13")
 
 
 def test_an_edition_and_the_steps_are_read_as_before(rig):  # noqa: F811

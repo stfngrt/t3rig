@@ -41,11 +41,11 @@ class SettingError(TaskError):
         self.setting = setting
 
 
-OLD_KEYS = ("max_review_rounds", "check_once")  # Of a workflow. `reviews` has replaced them.
 FLAGS = {"talks": False, "comments": True, "writes_spec": False, "waits": False}  # By default.
 ROLE_FIELDS = ("provider", "model", "effort", "mode", *FLAGS, "returns_to", "instructions")
 TASK_KEYS = {*ROLE_FIELDS, "skills"}
 FLOW_FIELDS = ("steps", "reviews", "then")
+REVIEWS = 2  # What a workflow has that says nothing.
 LOWEST = ACCESS_LEVELS[0]  # The `mode` of a task that names none.
 
 
@@ -70,7 +70,6 @@ class Workflow:
     steps: tuple[str, ...]
     reviews: int  # How often each of its checks may look at a card. With 0, none runs.
     then: str | None = None  # The workflow that follows, once a person approves.
-    old_rounds: bool = False  # `reviews` is from `max_review_rounds`, or from leaving that out.
     # Only for a card at work: what each of its steps returned to when it started, by task.
     returns: Mapping[str, str | None] = field(default_factory=dict, compare=False)
     # The same for the steps that could wait for other cards.
@@ -256,13 +255,6 @@ def check_reviews(value: Any, name: str, steps: tuple[str, ...], tasks: dict[str
     return value
 
 
-def reviews_of(flow: dict[str, Any], checks: list[str]) -> Any:
-    """What a workflow with these checks has as `reviews`, also from the keys before it."""
-    once = flow.get("check_once") or []
-    all_once = bool(once) and all(step in once for step in checks)
-    return flow.get("reviews", 1 if all_once else flow.get("max_review_rounds", 2))
-
-
 def check_effort(name: str, model: str | None, effort: str | None) -> None:
     if effort and not model:
         raise SettingError(f"{name}: effort needs a model", f"tasks.{name}.effort")
@@ -427,22 +419,15 @@ def parse_project(text: str, path: Path, there: Callable[[Path], bool] = Path.ex
     workflows = {}
     definitions = mapping(data["workflows"], "workflows") if "workflows" in data else {}
     for name, value in definitions.items():
-        flow = mapping(value, name, {"steps", "reviews", "then", *OLD_KEYS})
+        for old in ("max_review_rounds", "check_once"):
+            if isinstance(value, dict) and old in value:
+                raise TaskError(f"{name}: {old} doesn't count any more. Use reviews instead")
+        flow = mapping(value, name, set(FLOW_FIELDS))
         steps = check_steps(name, flow.get("steps"), tasks)
-        once = flow.get("check_once", [])
-        if not isinstance(once, list) or any(
-            not isinstance(s, str) or s not in steps or not tasks[s].returns_to for s in once
-        ):
-            raise TaskError(f"{name}: check_once must list steps that have returns_to")
-        if "reviews" in flow and (old := [key for key in OLD_KEYS if key in flow]):
-            raise TaskError(f"{name}: reviews replaces {' and '.join(old)}, so leave that out")
-        positive(flow.get("max_review_rounds", 2), "max_review_rounds")
-        checks = [s for s in steps if tasks[s].returns_to]
         workflows[name] = Workflow(
             steps,
-            check_reviews(reviews_of(flow, checks), name, steps, tasks),
+            check_reviews(flow.get("reviews", REVIEWS), name, steps, tasks),
             string(flow["then"], "then") if "then" in flow else None,
-            old_rounds="reviews" not in flow and not (once and set(checks) <= set(once)),
         )
     for name in (*tasks, *workflows):
         check_name(name)

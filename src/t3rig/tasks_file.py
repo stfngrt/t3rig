@@ -12,7 +12,7 @@ from typing import Any
 
 import yaml
 
-from t3rig.project import FLAGS, FLOW_FIELDS, LOWEST, OLD_KEYS, ROLE_FIELDS, reviews_of
+from t3rig.project import FLAGS, FLOW_FIELDS, LOWEST, REVIEWS, ROLE_FIELDS
 from t3rig.threads import TaskError
 from t3rig.worktrees import _git
 
@@ -70,7 +70,7 @@ def values(raw: dict[str, Any]) -> dict[str, Any]:
         for name, flow in raw.get("workflows", {}).items():
             found[f"workflows.{name}.steps"] = list(flow["steps"])
             found[f"workflows.{name}.then"] = text(flow.get("then"))
-            found[f"workflows.{name}.reviews"] = reviews_of(flow, checks_of(raw, name))
+            found[f"workflows.{name}.reviews"] = flow.get("reviews", REVIEWS)
         return found
     except (AttributeError, KeyError, TypeError) as error:
         raise TaskError("tasks.yaml can't be read: its tasks or workflows are damaged") from error
@@ -104,8 +104,6 @@ def written(raw: dict[str, Any], name: str) -> Any:
     found = raw
     for step in where:
         found = found[step]
-    if key == "reviews" and any(old in found for old in OLD_KEYS):
-        return values(raw).get(name)
     return found.get(key)
 
 
@@ -113,9 +111,7 @@ def by_hand(one: dict[str, Any], other: dict[str, Any]) -> list[str]:
     """What differs between two files apart from what the page can change: its settings, and which
     roles and workflows there are."""
     both = entries(one).keys() & entries(other).keys()
-    settings = {
-        (kind, x, key) for kind, x in both for key in (*ROLE_FIELDS, *FLOW_FIELDS, *OLD_KEYS)
-    }
+    settings = {(kind, x, key) for kind, x in both for key in (*ROLE_FIELDS, *FLOW_FIELDS)}
     settings |= {("max_parallel",), ("wake_lead_minutes",), ("default_workflow",)}
     flat = [flatten(raw) for raw in (one, other)]
     names = [
@@ -164,8 +160,7 @@ def edit(
             inside = inside.get(step) if isinstance(inside, dict) else None
         if not isinstance(inside, dict):
             raise TaskError(f"{name} isn't in tasks.yaml any more")
-        for old in (key, *(OLD_KEYS if key == "reviews" else ())):
-            inside.pop(old, None)
+        inside.pop(key, None)
         if changes[name] is not None:
             inside[key] = changes[name]
     expected = comparable(expected)
@@ -178,8 +173,7 @@ def edit(
                 new = without_entry(new, kind, name)
             for name in names:
                 *where, key = place(name)
-                older = OLD_KEYS if key == "reviews" else ()
-                new = with_key(new, where, key, changes[name], older, source)
+                new = with_key(new, where, key, changes[name], source)
             if comparable(data(new)) == expected:
                 return new
     what = [*names, *(name for _, name in (*add, *remove))]
@@ -224,24 +218,19 @@ def find(text: str, where: Iterable[str]) -> yaml.MappingNode:
     return node
 
 
-def with_key(
-    text: str, where: list[str], key: str, value: Any, older: tuple[str, ...], like: str = ""
-) -> str:
-    """The text with one key of the mapping at `where` set, or taken out for None. The `older` keys
-    go: the first one's line is used if there's none for `key`."""
+def with_key(text: str, where: list[str], key: str, value: Any, like: str = "") -> str:
+    """The text with one key of the mapping at `where` set, or taken out for None."""
     node = find(text, where)
-    same = [pair for pair in node.value if pair[0].value in (key, *older)]
+    same = [pair for pair in node.value if pair[0].value == key]
     if value is None or len(same) > 1:
         if not same:
             return text
-        return with_key(without(text, node, same[-1]), where, key, value, older, like)
+        return with_key(without(text, node, same[-1]), where, key, value, like)
     source = Source(like, where, key, value)
     if same:
         old_key, old = same[0]
         begin, end = old_key.start_mark.index, end_of(text, old_key, old)
         column = None if node.flow_style else old_key.start_mark.column
-        if old_key.value != key:
-            return f"{text[:begin]}{key}: {render(value)}{text[end:]}"
         if isinstance(old, yaml.SequenceNode) and not old.flow_style and not source.pair:
             return with_items(text, old, value)
         if (

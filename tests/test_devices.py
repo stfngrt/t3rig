@@ -134,7 +134,7 @@ def test_a_paired_device_can_do_everything(rig):
     assert client.get("/static/app.js").status_code == 200
     body = {"changes": {"wake_lead_minutes": 5}}
     assert client.post("/api/settings", json=body).status_code == 200
-    assert "\nwake_lead_minutes: 5\n" in rig.scheduler.configured.source.read_text()
+    assert "\nwake_lead_minutes: 5\n" in rig.scheduler.project.source.read_text()
     assert client.get("/api/pair").status_code == 204  # What the page for the code asks.
     assert rig.browser().get("/api/pair").status_code == 401
 

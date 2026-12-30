@@ -18,10 +18,9 @@
   {% if setting.gone %}
   <p class="note">It isn't in tasks.yaml any more. That counts from t3rig's next start.</p>
   {% elif setting.differs %}
-  <p class="note">tasks.yaml has another value: {{ shown(setting.file, unset) }}.{% if not unmoved %} That counts from t3rig's next start.
+  <p class="note">tasks.yaml has another value: {{ shown(setting.file, unset) }}. That counts from t3rig's next start.
     {% call button("Use " ~ shown(setting.file, unset) ~ " now", name, setting.file, "data-keep") %}Use {{ shown(setting.file, unset) }} now for {{ name }}{% endcall %}
-    {% call button("Keep " ~ shown(setting.value, unset), name, setting.value, "data-keep") %}Keep {{ shown(setting.value, unset) }} for {{ name }}{% endcall %}
-  {% endif %}</p>
+    {% call button("Keep " ~ shown(setting.value, unset), name, setting.value, "data-keep") %}Keep {{ shown(setting.value, unset) }} for {{ name }}{% endcall %}</p>
   {% endif %}
   {% if setting.uncommitted %}
   <p class="note">Not in git yet. In git: {{ shown(setting.git, unset) }}
@@ -66,7 +65,6 @@
 {% macro problems() %}
 <div data-fresh="problems">
 {% if problem %}<p class="error">Nothing can be saved here now. {{ problem }}</p>{% endif %}
-{% if unmoved %}<p class="error">What was changed here before isn't in tasks.yaml yet, but counts all the same. {{ unmoved }}. Saving a setting tries again.</p>{% endif %}
 </div>
 {% endmacro %}
 

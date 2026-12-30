@@ -133,13 +133,12 @@ In a script, use a function instead of the alias: `tryout() { uv run python test
   that, it has a step `ready-check`, which asks and waits before the build in `change` and `careful`, and the workflow `build`
   without it. Change that one, or start with another: `start --tasks <file>`. A card's worktree is there
   too, for git by hand, such as `git merge origin/main` when its pull request is behind.
-- **t3rig updates itself:** `start one --itself 2d5d045` makes a project that is t3rig at that commit, or with `.` as
+- **t3rig updates itself:** `start one --itself 7a21c62` makes a project that is t3rig at that commit, or with `.` as
   it is in this checkout. `service one start` runs it as systemd would, again after a crash, too.
   `push one 1 --version .` puts this checkout's t3rig into the card's pull request, and once that's merged the service
   updates itself. With `--broken` that version never polls, so the one before comes back.
-  With `--broken starting` it ends as it starts, before it moves any settings. The helper waits 10 seconds here
-  instead of a minute, and less for a broken version. `older-settings one '{"max_parallel": 2}'` writes the file in which older versions kept the
-  page's settings. `systemctl`, `systemd-run` and `uv` are stand-ins: they never reach the real service.
+  With `--broken starting` it ends as it starts. The helper waits 10 seconds here
+  instead of a minute, and less for a broken version. `systemctl`, `systemd-run` and `uv` are stand-ins: they never reach the real service.
 - **Nothing waits for good:** each command gives up after a limit and says where things are. A forgotten
   try-out stops itself after four hours; `stop` still removes its folder.
 - **It can't reach the real ones.** Its T3 sign-in and T3's address are in its own folder. It refuses port 8765, t3rig's real state folder and a `tasks.yaml` for

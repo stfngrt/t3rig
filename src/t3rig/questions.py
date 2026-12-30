@@ -298,7 +298,7 @@ def ask(
 
 
 def of_round(state: Path, card: str, attempt: str | None, turn: str | None) -> list[dict[str, Any]]:
-    """A round's questions, by number. None for a round that an older t3rig posted."""
+    """A round's questions, by number."""
     where = "card = ? AND attempt = ? AND turn = ? ORDER BY number"
     return _find(state, where, card, attempt, turn)
 

@@ -6,6 +6,7 @@ import re
 from dataclasses import replace
 
 import pytest
+from test_finished import step
 from test_merge_requests import (  # noqa: F401
     TASKS,
     git,
@@ -237,12 +238,26 @@ def test_a_card_from_an_older_t3rig_goes_on(rig):  # noqa: F811
     reviewing(r)
     reply(r, "Wrong.\nT3RIG CHANGES")
     state = json.loads(r.path.read_text())
-    assert state["runs"]["1"]["checked"] == [2]  # As it was with `check_once`.
+    assert state["runs"]["1"]["checked"] == [2]
     state["runs"]["1"] |= {"skipped": [], "free": 1}
     r.path.write_text(json.dumps(state))
     r = replace_scheduler(r)
     assert through(r) == ["review"] and said(r) == not_again("review")
     assert json.loads(r.path.read_text())["runs"]["1"]["checked"] == [2, 2]
+
+
+@pytest.mark.parametrize(
+    ("flow", "note"), [("workflow::change", not_again("review")), ("workflow::gone", NOBODY)]
+)
+def test_a_reopened_card_whose_first_steps_lack_facts_still_says_it(rig, flow, note):  # noqa: F811
+    """Steps are kept for good, also those from before t3rig kept `facts` with them."""
+    r = looking(rig, 0)
+    for task in ("implement", "review", "taken-out"):
+        r.history.add(step("1", workflow=flow, task=task, thread=f"old-{task}"))
+    assert through(r) == []
+    for _ in range(2):
+        r.tick()
+    assert states(r) == {"1": "approve"} and said(r) == note
 
 
 # Other workflows.
@@ -394,26 +409,18 @@ def load(tmp_path, extra, steps="[implement, review, audit]"):
         ("", 2),
         (", reviews: 0", 0),
         (", reviews: 5", 5),
-        (", check_once: [review, audit]", 1),
-        (", check_once: [review, audit], max_review_rounds: 4", 1),
-        (", check_once: [review], max_review_rounds: 4", 4),
-        (", check_once: [review]", 2),
-        (", check_once: []", 2),
-        (", max_review_rounds: 1", 1),
-        (", max_review_rounds: 3", 3),
     ],
 )
-def test_the_old_keys_become_one_number(tmp_path, extra, reviews):
+def test_how_often_checks_look(tmp_path, extra, reviews):
     assert load(tmp_path, extra) == reviews
 
 
 @pytest.mark.parametrize(
     ("extra", "why"),
     [
-        (", reviews: 1, max_review_rounds: 2", "reviews replaces max_review_rounds"),
-        (", reviews: 1, check_once: [review]", "reviews replaces check_once"),
+        (", max_review_rounds: 2", "change: max_review_rounds doesn't count .* Use reviews"),
+        (", reviews: 1, check_once: [review]", "change: check_once doesn't count .* Use reviews"),
         *((f", reviews: {n}", "0 or more") for n in ("-1", "1.5", "true", "null", "many")),
-        (", max_review_rounds: 0", "positive integer"),
     ],
 )
 def test_a_wrong_number_is_refused(tmp_path, extra, why):

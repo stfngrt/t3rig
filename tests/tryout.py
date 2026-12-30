@@ -34,8 +34,6 @@ from typing import Any
 from t3rig.cli import build_parser, typed_beside
 from t3rig.mcp import ACCESS_LEVELS
 from t3rig.project import Project, load_project
-from t3rig.scheduler import state_file
-from t3rig.settings import settings_file
 from t3rig.threads import MAX_MESSAGE, TaskError, is_busy, length
 
 REPO = "example/app"  # The only one the stand-ins know.
@@ -79,7 +77,7 @@ REPOSITORY = Path(__file__).resolve().parents[1]
 SERVICE = "t3rig"  # The only one that the stand-in for systemd knows. It's never the real one.
 RESTART_SECONDS = 10  # As in the real service: when systemd starts it again after a crash.
 HELPER_SECONDS = 10  # How long t3rig.update waits here for a new version's first poll.
-BROKEN_SECONDS = {"polling": 5, "starting": 1}  # For one that never does. It moves the settings.
+BROKEN_SECONDS = {"polling": 5, "starting": 1}  # For one that never does.
 ITSELF = """\
 go_live: {run: uv run python -m t3rig.update start --service t3rig,
           check: uv run python -m t3rig.update status}
@@ -1225,19 +1223,6 @@ FAILING = ("glab", "labels", "gh", "git", "t3", "send", "launch", "renewal")
 SERVICE_VERBS = ("start", "stop", "restart")
 
 
-def older_settings(folder: Path, text: str) -> str:
-    """Write the file in which an older t3rig kept what was changed on its Settings page."""
-    try:
-        json.loads(text)
-    except ValueError as error:
-        raise Refused(f"that isn't JSON: {error}") from None
-    name = state_file(load(folder / "app" / "tasks.yaml")).name
-    path = settings_file(folder / "state" / "t3rig" / name)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text)
-    return f"wrote {path}"
-
-
 def halt(folder: Path, hard: bool) -> str:
     pid = runner(folder)
     if pid is None:
@@ -1285,8 +1270,6 @@ def parser() -> argparse.ArgumentParser:
     )
     system = add("service", "Start or stop its t3rig as a service, which can update itself.")
     system.add_argument("what", choices=(*SERVICE_VERBS, "status"))
-    kept = add("older-settings", "Write the file that an older t3rig kept its settings in.")
-    kept.add_argument("text", help="JSON, such as '{\"max_parallel\": 2}'")
     run = add("t3rig", "Run a t3rig command in it. `run` without --once stays running.")
     run.add_argument("args", nargs=argparse.REMAINDER)
     stop = add("halt", "Stop the t3rig that runs in it, but not the try-out.")
@@ -1355,7 +1338,7 @@ def carry_out(command: str, name: str, **args: Any) -> tuple[str, int]:
     if command == "t3rig":
         said, code = t3rig(folder, args["args"])
         return said or (folder / "command.log").read_text().strip(), code
-    own = {"halt": halt, "wait": wait, "service": service, "older-settings": older_settings}
+    own = {"halt": halt, "wait": wait, "service": service}
     if command in own:
         return own[command](folder, **args), 0
     does = {

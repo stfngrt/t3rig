@@ -123,13 +123,13 @@ def test_a_role_and_a_workflow_from_beginning_to_end(board, restarted):
     remove(board, "role", "careful-ui")
     assert "look" not in used().tasks and "ui" not in used().workflows
     assert text_of(board) == TASKS
-    assert restart(board).project == load_project(board.configured.source)
+    assert restart(board).project == load_project(board.project.source)
 
 
 def test_a_copy_keeps_the_skills_and_leaves_the_original(board):
     (board.main / "ui.md").write_text("Look at the UI.")
     edit(board, "instructions: Review it.}", "skills: [ui.md], instructions: Review it.}")
-    board.configured = load_project(board.configured.source)
+    board.project = load_project(board.project.source)
     create(board, "role", "review-2", {}, like="review")
     one, two = (board.project.tasks[x] for x in ("review", "review-2"))
     assert replace(two, name="review") == one and len(two.skills) == 1
@@ -218,9 +218,9 @@ def test_a_check_whose_findings_nobody_could_fix_needs_a_yes_in_the_diagram(boar
 
 def test_an_old_fault_in_the_file_doesnt_stop_other_changes(board, capsys):
     """A check that returns to no earlier step was never refused in the file, and isn't now."""
-    path = board.configured.source
+    path = board.project.source
     path.write_text(TASKS + "  odd: {steps: [review, implement]}\n")
-    board.configured = load_project(path)
+    board.project = load_project(path)
     change(board, {"max_parallel": 2, "tasks.review.model": "gpt-6"})
     change(board, {"workflows.odd.reviews": 3})
     why = "odd: the check review returns to implement, which isn't an earlier step"
@@ -265,7 +265,7 @@ def test_a_role_goes_from_everything_that_names_it(board):
     assert "The workflow change loses this step" in said
     assert "The workflow small has no other step, so it's removed too" in said
     assert "Nothing follows the workflow spec any more, instead of small" in said
-    for project in (board.project, load_project(board.configured.source)):
+    for project in (board.project, load_project(board.project.source)):
         assert "implement" not in project.tasks and "small" not in project.workflows
         assert project.tasks["review"].returns_to is None
         assert project.workflows["change"].steps == ("ready-check", "review")
@@ -277,7 +277,7 @@ def test_a_role_goes_from_everything_that_names_it(board):
 
 
 def test_a_removed_role_and_all_that_went_with_it_come_back(board):
-    before = settings.settings(load_project(board.configured.source))
+    before = settings.settings(load_project(board.project.source))
     removed(board, "role", "implement")
     client = page(board)
     for kind, name in settings.view(board)["changes"]["removed"]:
@@ -289,7 +289,7 @@ def test_a_removed_role_and_all_that_went_with_it_come_back(board):
             body["agreed"] = answer.json()["agreed"]  # The check is back before its step is.
             answer = client.post("/api/settings/back", json=body)
         ok(answer)
-    now = load_project(board.configured.source)
+    now = load_project(board.project.source)
     assert settings.settings(now) == before == settings.settings(board.project)
 
 
@@ -368,16 +368,6 @@ def test_nothing_is_removed_before_the_board_is_read(rig):  # noqa: F811
     assert "hasn't read the board yet" in no(rig, "/api/settings/remove", body)
 
 
-def test_a_card_from_an_older_t3rig_goes_on_without_its_workflow(rig):  # noqa: F811
-    rig.tick()
-    (run,) = rig.runs.values()
-    for key in ("returns", "waits", "follows", "reviews"):
-        del run[key]
-    rig.complete()  # As the first poll does before anything can be removed.
-    removed(rig, "workflow", "change")
-    assert rig.flow(run).steps == ("ready-check", "implement", "review")
-
-
 def test_two_workflows_that_follow_each_other_come_back_together(board):
     edit(
         board,
@@ -385,7 +375,7 @@ def test_two_workflows_that_follow_each_other_come_back_together(board):
         "  plan: {steps: [plan], then: next}\n  next: {steps: [plan], then: plan}",
     )
     git(board.main, "commit", "-qam", "Two that follow each other")
-    board.configured = load_project(board.configured.source)
+    board.project = load_project(board.project.source)
     before = text_of(board)
     removed(board, "role", "plan")
     ok(page(board).post("/api/settings/restore", json={"kind": "role", "name": "plan"}))
@@ -424,10 +414,10 @@ def test_a_card_at_work_goes_on_until_it_needs_what_was_removed(rig):  # noqa: F
 
 
 def test_the_last_workflow_can_go_and_a_new_one_come(board):
-    path = board.configured.source
+    path = board.project.source
     text = "".join(x for x in TASKS.splitlines(True) if "default_workflow" not in x)
     path.write_text(text)
-    board.configured = load_project(path)
+    board.project = load_project(path)
     remove(board, "workflow", "change")
     remove(board, "workflow", "plan")
     assert "workflows" not in text_of(board)
@@ -564,7 +554,7 @@ def test_a_role_that_a_card_needs_and_thats_gone_stops_the_card(rig):  # noqa: F
     rig.tick()
     text = text_of(rig)
     text = re.sub(r"(?m)^  review: .*\n", "", text)
-    rig.configured.source.write_text(text.replace(", review]", "]"))
+    rig.project.source.write_text(text.replace(", review]", "]"))
     r = restart(rig)
     r.main = rig.main
     reply(r, "Fine.\nT3RIG DONE")
@@ -573,22 +563,6 @@ def test_a_role_that_a_card_needs_and_thats_gone_stops_the_card(rig):  # noqa: F
     assert states(r) == {"1": "blocked"}
     assert "the role review is gone from tasks.yaml" in r.board.notes["1"][-1]
     assert "a role that it needs is gone" in to_lead(r)[-1]
-
-
-def test_a_run_from_an_older_t3rig_takes_what_it_lacks_from_the_workflow_now(rig):  # noqa: F811
-    worktree(rig)
-    rig.tick()
-    kept = ("follows", "reviews", "returns", "untagged", "role")
-    for key in kept:
-        del rig.runs["1"][key]
-    rig.save()
-    rig.t3.put("t", threadId=rig.runs["1"]["thread"], status="running")
-    r = restart(rig)
-    r.tick()
-    assert r.runs["1"]["reviews"] == 2 and r.runs["1"]["returns"]["review"] == "implement"
-    change(r, {"workflows.change.steps": ["implement"]})
-    reply(r, "Fine.\nT3RIG DONE")
-    assert states(r) == {"1": "running"}
 
 
 def test_a_finished_spec_waits_for_its_yes_after_its_workflow_changed(rig):  # noqa: F811
@@ -631,7 +605,7 @@ def test_a_mode_goes_up_to_the_level_of_the_sign_in(board, credential):
 
 def test_a_mode_thats_above_the_level_already_stops_only_its_copy(board, credential):
     edit(board, "implement: {provider: codex", "implement: {provider: codex, mode: full-access")
-    board.configured = load_project(board.configured.source)
+    board.project = load_project(board.project.source)
     change(board, {"tasks.implement.model": "gpt-6", "max_parallel": 2})
     assert "more than the T3 sign-in" in no(board, NEW, new("role", "x", {}, like="implement"))
     create(board, "role", "x", {"mode": "auto"}, like="implement")
@@ -644,9 +618,9 @@ def paired(board):
     text = text.replace(
         "workflows:\n", "  extra: {provider: codex, mode: auto, instructions: X.}\nworkflows:\n"
     )
-    board.configured.source.write_text(text)
+    board.project.source.write_text(text)
     git(board.main, "commit", "-qam", "modes")
-    board.configured = load_project(board.configured.source)
+    board.project = load_project(board.project.source)
     phone = Paired(board).paired()
     phone.headers.update(CHANGE)
     return SimpleNamespace(rig=board, phone=phone)
@@ -762,7 +736,7 @@ def test_each_change_is_listed_and_goes_back(board):
     ok(client.post("/api/settings/restore", json={"kind": "workflow", "name": "plan"}))
     remove(board, "role", "ui")
     text = text_of(board)
-    assert load_project(board.configured.source).workflows["change"].reviews == 2
+    assert load_project(board.project.source).workflows["change"].reviews == 2
     change(board, {"workflows.change.reviews": 2})
     assert text == TASKS.replace("review]}", "review], reviews: 2}")
     assert "Not in git yet (" not in client.get("/settings").text

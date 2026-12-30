@@ -160,7 +160,7 @@ uv run python tests/pictures.py
 ```
 
 - **Run it when a change to a page shows on one of them,** then look at each picture before you commit it: nothing cut off, nothing private, no
-  error on it. It isn't part of the tests or of GitHub's checks.
+  error on it. Compare it with its text on every page that uses it, too (`git grep -A1 "{picture}"`). It isn't part of the tests or of GitHub's checks.
 - **They show `examples/start.yaml`,** the file that [the guide](guide/start.md) has people copy.
 - **Together they may take 3 MB,** since they're in git. The command fails above that.
 - **To use one,** write its name and a text for people who can't see it: a `picture` block, which `docs/conf.py` turns into the light and

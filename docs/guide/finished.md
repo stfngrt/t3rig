@@ -18,7 +18,8 @@ said, your answers and the comments.
 The page of a finished card. It says that it's live since when, links to its merge request, and shows what the builder said last, the description, three steps and three decisions.
 ```
 
-It's a copy from the moment the card ended. What someone writes later is only in GitLab or GitHub.
+It's a copy from the moment the card ended. What someone writes on the card later is only in GitLab or GitHub. Its [decisions](../tasks.md#decisions)
+are always the newest, also those the lead writes down later.
 
 ## Read the paper
 

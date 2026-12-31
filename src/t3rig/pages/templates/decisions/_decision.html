@@ -24,7 +24,8 @@
 {% if d.replaced_by %}<p class="turned">Replaced by <a href="/decisions/{{ d.replaced_by }}">D{{ d.replaced_by }}</a></p>{% endif %}
 {% if d.replaces %}<p class="turned">Replaces <a href="/decisions/{{ d.replaces }}">D{{ d.replaces }}</a></p>{% endif %}
 {% if "://" in d.asked %}<p>{{ d.asked|in_line }}</p>{% endif %}
-{% if d.said %}<blockquote class="words">{{ d.said }}</blockquote>{% endif %}
+{% if d.body %}<details class="change" data-fold="about-{{ d.id }}"><summary>More about the question</summary><div class="said">{{ d.body|markdown(4) }}</div></details>{% endif %}
+{% if d.said %}<blockquote class="words">{{ d.said|in_line }}</blockquote>{% endif %}
 {% if d.long %}<div class="said">{{ d.long|markdown(4) }}</div>{% endif %}
 {% if d.because %}<p><span class="label">Because</span> {{ d.because|in_line }}</p>{% endif %}
 {% if d.options %}

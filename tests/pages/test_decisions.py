@@ -25,7 +25,7 @@ from tests.work.test_asking import (  # noqa: F401
     operator_says,
     pages,
 )
-from tests.work.test_lead_asks import t3rig  # noqa: F401
+from tests.work.test_lead_asks import says, t3rig  # noqa: F401
 from tests.work.test_merge_requests import build, rig  # noqa: F401
 from tests.work.test_scheduler import runner, speccing  # noqa: F401
 from tests.work.test_talks import talking, turn  # noqa: F401
@@ -161,6 +161,50 @@ def test_going_live_again_decides_nothing_but_a_no_does(rig):  # noqa: F811
     assert len(every(rig)) == 2
 
 
+def test_a_replaced_answer_takes_no_objection(pages, five):  # noqa: F811
+    first = now(five)[0]["id"]
+    assert decide(five, replaces=1) == 2
+    page = pages.get("/cards/1")
+    assert f'data-object="{first}"' not in page and "Replaced by" in page
+    path = f"/api/questions/{first}/objection"
+    refused(pages.http.post(path, json={"text": "No"}), 400, "D2 has replaced this answer")
+    assert len(every(five)) == 2
+    with database(five.path) as db:  # An older t3rig still takes one.
+        db.execute("UPDATE questions SET objection = 'No', objected = '2027' WHERE id = ?", [first])
+    decisions.fill(five.path)
+    assert [d["replaced_by"] for d in every(five)] == [2, 3, None]
+
+
+def test_an_answer_to_the_lead_links_to_its_thread(t3rig, talking):  # noqa: F811
+    end = "https://t3/threads/env/"
+    with database(talking.path) as db:
+        db.execute("INSERT INTO steps (thread, link) VALUES ('mcp:1', ?)", [f"{end}mcp%3A1"])
+    t3rig("ask", typed="### Question 1: Which name?\nRecommended: Board\nChoices:\n- Board\n- Desk")
+    [[row]] = questions.lead_open(talking.path)
+    with database(talking.path) as db:
+        db.execute("UPDATE questions SET thread = 'mcp:2'")
+    says(talking, row, "Board")
+    assert every(talking)[0]["thread"] == f"{end}mcp%3A2"
+
+
+def test_the_text_of_a_question_is_kept_with_its_answer(t3rig, talking):  # noqa: F811
+    turn(talking, "### Question 1: Matte?\nRecommended: Yes\n\nOnly if it's **raining**.")
+    says(talking, now(talking)[0], None, "Yes, see https://x.invalid/1")
+    assert "raining" in t3rig("decisions", "D1") and "D1," in t3rig("decisions", "raining")
+    assert "<strong>raining</strong>" in Pages(talking).get("/decisions/1")
+
+
+def test_a_long_question_not_in_the_form_is_kept_whole(t3rig, talking):  # noqa: F811
+    turn(talking, f"Shall I? {'Well. ' * 80}Only if it's raining.")
+    [row] = now(talking)
+    says(talking, row, None, "Yes")
+    assert (
+        row["whole"]
+        and "raining" in t3rig("decisions", "D1")
+        and "D1," in t3rig("decisions", "raining")
+    )
+
+
 # What was there before.
 
 
@@ -210,8 +254,27 @@ def test_correct_and_remove(pages, five):  # noqa: F811
     )
     with pytest.raises(TaskError, match="D2 was removed"):
         decide(five, question=ids[1])
+    with pytest.raises(TaskError, match="D3 was removed"):  # The same command once more.
+        decide(five, "Another")
     assert decide(five) == 4
-    assert pages.http.get("/decisions/9").status_code == 404
+    for number in (9, 0, -1, 2**63, 10**40):
+        assert pages.http.get(f"/decisions/{number}").status_code == 404
+
+
+def test_two_cant_replace_each_other(five):  # noqa: F811
+    ids = [row["id"] for row in now(five)]
+    questions.settle(five.path, ids[1:3], "t3", five.clock())
+    for replaces in (1, 2):
+        with pytest.raises(TaskError, match="D1 can only replace an earlier"):
+            decide(five, question=ids[1], replaces=replaces)
+    assert decide(five, question=ids[2], replaces=1) == 2
+    assert [d["replaced_by"] for d in every(five)] == [2, None]
+
+
+def test_many_decisions_are_read_quickly(five):  # noqa: F811
+    with database(five.path) as db:
+        plan = str(db.execute(f"EXPLAIN QUERY PLAN {decisions.EVERY}").fetchall())
+    assert "decisions_by_replaced" in plan
 
 
 def test_the_commands(t3rig, talking):  # noqa: F811
@@ -223,6 +286,7 @@ def test_the_commands(t3rig, talking):  # noqa: F811
     for args, why in {
         ("--replaces", "D1"): "replaced by D2 already",
         ("--replaces", "D8"): "no decision D8",
+        ("--replaces", f"D{2**63}"): "no decision",
         ("--replaces", "blue"): "such as D12",
         ("--card", "99"): "no card #99",
         ("--question", "99"): "no question",
@@ -271,7 +335,8 @@ def test_nothing_in_a_decision_acts_on_a_page(five):  # noqa: F811
     bad = f"<script>x</script>[a](javascript:x) {HOSTILE}"
     lead_says(five, 1, bad, bad)
     questions.object_to(five.path, now(five)[0]["id"], bad, five.clock())
-    decide(five, bad, bad, because=bad, card=("1", bad))
+    decide(five, bad, f"{bad} https://x.invalid/said", because=bad, card=("1", bad))
+    assert 'href="https://x.invalid/said"' in Pages(five).get("/decisions/3")
     pages = Pages(five)  # noqa: F811
     for path in ("/decisions", "/decisions/1", "/cards/1"):
         html = pages.get(path)

@@ -932,10 +932,10 @@ is never used again. `/decisions/12` opens one, and a card's page lists its own.
 
 - **Trying again to go live** is no decision, and neither are other moves, or moves and merges on GitLab or GitHub.
 - **Only what the lead wrote down** can be corrected or removed, on the page. The agents acted on the rest, so a new
-  decision replaces it. The old one stays, struck through, with links both ways.
-- **The search** finds decisions that have all your words in the question, the answer, your words, the reason or the card's title, and numbers such as
+  decision replaces it, and only an earlier one. The old one stays, struck through, with links both ways.
+- **The search** finds decisions that have all your words in the question and the text below it, the answer, your words, the reason or the card's title, and numbers such as
   D12 and #64. As on "Done", the address holds the search.
-- **The page follows new decisions,** but not while one is open there, so nothing you're writing is lost.
+- **The page follows new decisions,** but not while one is open there or has a text you haven't sent, so nothing you're writing is lost.
 - **Answers from before** t3rig kept decisions get their numbers when it starts.
 
 (finished-cards)=

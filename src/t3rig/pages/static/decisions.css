@@ -11,6 +11,7 @@
 
 .decided { background: var(--surface); border: 1px solid var(--line); border-radius: var(--round); overflow: hidden; }
 .decisions-page .day { margin: 24px 0 8px; padding: 0; border: 0; }
+.decided:not(:has(li)), .day:has(+ .decided:not(:has(li))) { display: none; } /* The last of a day was removed. */
 .decision + .decision { border-top: 1px solid var(--line); }
 .decision summary { list-style: none; }
 .decision summary::-webkit-details-marker { display: none; }

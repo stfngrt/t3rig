@@ -24,6 +24,12 @@
   document.addEventListener("click", (event) => {
     const form = event.target.closest("[data-remove]")?.form;
     if (!form || !confirm(`Remove D${form.dataset.correct}? What it says is gone for good. Its number stays used.`)) return;
-    change(form, "remove", {}, () => location.reload()); // Its own page then says that it's removed.
+    change(form, "remove", {}, (row) => {
+      if (!document.querySelector("[data-list]")) return location.reload(); // Its own page says that it's removed.
+      const next = row.nextElementSibling ?? row.previousElementSibling;
+      row.remove(); // The other rows stay as they are: something may be written there.
+      next?.querySelector("summary").focus({ preventScroll: true });
+      document.dispatchEvent(new Event("decisions:removed"));
+    });
   });
 }

@@ -401,8 +401,8 @@ mark { padding: 0 1px; background: var(--amber); color: var(--bg); border-radius
 }
 @media (max-width: 900px) {
   body { grid-template-columns: minmax(0, 1fr); align-content: start; }
-  .rail { position: static; height: auto; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 0; }
-  .rail a { padding-inline: 1px; font-size: min(.75rem, 3vw); } /* All of them fit beside each other, also with larger text. */
+  .rail { position: static; height: auto; display: flex; flex-wrap: wrap; gap: 0; }
+  .rail a { flex: 1 0 min-content; padding-inline: 1px; } /* With larger text, what has no room beside the others goes below. */
   .badge { right: calc(50% - 28px); }
   .side { position: static; height: auto; width: auto; order: 3; border: 0; border-top: 1px solid var(--line); }
   main { padding: 16px 16px 32px; }

@@ -50,6 +50,7 @@
   {% if q.reason %}<div class="said fact">{{ ("Because: " ~ q.reason)|markdown(5) }}</div>{% endif %}
   {% if q.said %}<div class="said fact">{{ ("Your words, as the lead gives them: " ~ q.said)|markdown(5) }}</div>{% endif %}
   {% if q.objection %}<div class="said">{{ ("**You see it differently:** " ~ q.objection)|markdown(5) }}</div>
+  {% elif q.replaced_by %}<p class="fact">Replaced by <a href="/decisions/{{ q.replaced_by }}">D{{ q.replaced_by }}</a></p>
   {% elif q.answered_by == "lead" %}
   <details data-fold="differ-{{ key }}-{{ q.id }}"><summary>I see it differently</summary>
     <form class="answer" data-object="{{ q.id }}" data-round="{{ key }}-{{ q.id }}" autocomplete="off">

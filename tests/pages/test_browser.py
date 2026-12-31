@@ -575,6 +575,56 @@ def test_an_open_list_follows_when_a_card_finishes(go, run, page):  # noqa: F811
     expect(page.locator("#count")).to_have_text("1 finished card")
 
 
+def test_decisions_are_looked_up_corrected_and_replaced(go, asked, page):  # noqa: F811
+    go("t3rig", "one", "answer", "1", "3", "--because", "docs/tools.md", "--accept")
+    go("t3rig", "one", "decide", "Paint it gren", "--said", "paint it green")
+    page.goto(f"{asked}/needs")
+    page.get_by_role("link", name="Decisions", exact=True).click()
+    rows, first, second = page.locator(".decision"), page.locator("#D1"), page.locator("#D2")
+    expect(rows).to_have_count(2)
+    page.wait_for_load_state()  # The rows are there before the script that filters them.
+    page.get_by_text("Answered for me").click()
+    expect(rows).to_have_count(1)
+    assert page.url.endswith("/decisions?by=lead")
+    page.get_by_text("All", exact=False).first.click()
+    expect(rows).to_have_count(2)
+
+    # What's open or being written stays while others are decided, and the list follows after that.
+    first.locator("summary").first.click()
+    first.get_by_text("I see it differently").click()
+    first.get_by_role("textbox").fill("Round, plea")
+    old = page.locator("[data-mark]").get_attribute("data-mark")
+    go("t3rig", "one", "decide", "Two coats", "--said", "two coats")
+    page.wait_for_function(
+        "old => document.querySelector('[data-mark]').dataset.mark !== old", arg=old
+    )
+    expect(first.get_by_role("textbox")).to_have_value("Round, plea")
+    first.get_by_role("textbox").fill("Round, please")
+    first.get_by_role("button", name="Send").click()
+    expect(first.get_by_role("status")).to_contain_text("Sent. It goes on the card")
+    first.locator("summary").first.click()
+    expect(rows).to_have_count(4)
+    expect(page.locator("#D4")).to_contain_text("Round, please")
+    expect(first).to_have_class(re.compile("replaced"))
+    expect(page.locator("#count-me")).to_have_text("3")
+
+    second.locator("summary").first.click()
+    second.get_by_text("Correct or remove").click()
+    second.get_by_label("What was decided").fill("Paint it green")
+    second.get_by_role("button", name="Save").click()
+    expect(second.locator(".what")).to_have_text("Paint it green")
+    expect(second.locator("summary").first).to_be_focused()
+    second.get_by_text("Correct or remove").click()
+    page.once("dialog", lambda dialog: dialog.dismiss())
+    second.get_by_role("button", name="Remove D2").click()
+    expect(rows).to_have_count(4)
+    page.once("dialog", lambda dialog: dialog.accept())
+    second.get_by_role("button", name="Remove D2").click()
+    expect(rows).to_have_count(3)
+    page.goto(f"{asked}/decisions/2")
+    expect(page.get_by_text("D2 was removed")).to_be_visible()
+
+
 # Paired devices. 127.0.0.2 stands for the network address: it needs pairing, as any other.
 
 
@@ -644,6 +694,8 @@ def test_a_paired_phone_does_what_the_page_here_does(go, away, phone):  # noqa: 
         "/settings/tags",
         "/merge-requests",
         "/done",
+        "/decisions",
+        "/decisions/1",
         "/archive",
     ):
         phone.goto(f"{away}{path}")
@@ -958,7 +1010,11 @@ def test_no_page_is_wider_than_a_phone_and_no_text_scrolls_in_a_box(go, asked, p
     told = phone.url.removeprefix(asked)
     [db] = (tmp_path / "one").rglob("*.db")
     many(db, 7, "Card number {} " + "with-a-long-name-" * 9)
+    go("t3rig", "one", "answer", "1", "3", "--because", "x" * 90, "--said", "x", "--accept")
+    long = f"See https://github.invalid/{'long/' * 30}pull/7 about {'one_long_name_' * 9}"
+    go("t3rig", "one", "decide", long, "--said", long, "--card", "2")
     paths = ["/", "/board", "/needs", "/cards/1", "/cards/7", "/cards/999", "/merge-requests"]
+    paths += ["/decisions", "/decisions/1", "/decisions/2", "/cards/2"]
     paths += ["/done", "/archive", "/settings", "/settings/changes", "/settings/tags"]
     paths += ["/settings/role?name=implement", "/settings/workflow?name=change", told]
     for path in paths:
@@ -1009,14 +1065,19 @@ TONES = "".join(f'<p class="kicker tone-{n}">Tone</p>' for n in range(4))
 TONES += '<p class="needs-line"><a href="/">Needs</a></p><p class="risk">Risk</p>'
 
 
-def test_every_theme_can_be_read_with_any_main_colour(asked, page, tmp_path):
+def test_every_theme_can_be_read_with_any_main_colour(go, asked, page, tmp_path):  # noqa: F811
     [db] = (tmp_path / "one").rglob("*.db")
     many(db, 7)
-    paths = ["/", "/board", "/needs", "/cards/1", "/cards/7", "/settings"]
+    go("t3rig", "one", "answer", "1", "3", "--because", "docs/tools.md", "--accept")
+    for more in ([], ["--replaces", "D2"]):
+        go("t3rig", "one", "decide", "Two coats", "--said", "two", "--because", "rain", *more)
+    paths = ["/", "/board", "/needs", "/cards/1", "/cards/7", "/decisions", "/settings"]
     for path in [*paths, "/settings/workflow?name=change"]:
         page.goto(f"{asked}{path}")
         if "workflow" in path:
             expect(page.locator(".diagram .step").first).to_be_visible()
+        if path == "/decisions":
+            page.evaluate("document.querySelectorAll('details').forEach((x) => { x.open = true; })")
         if path == "/":
             page.evaluate(
                 "more => document.querySelector('.sheet').insertAdjacentHTML('beforeend', more)",

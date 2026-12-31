@@ -1094,7 +1094,7 @@ def t3rig(folder: Path, args: list[str]) -> tuple[str, int]:
         given = sys.stdin.read()
     typed.write_text(given)
     command, env = program(folder)
-    if wanted.command in ("lead", "ask", "withdraw"):
+    if wanted.command in ("lead", "ask", "withdraw", "decide"):
         env |= {"T3CODE_THREAD_ID": "lead"}
     began = log.stat().st_size if stays and log.exists() else 0
     with log.open("a" if stays else "w") as out, typed.open() as stdin:

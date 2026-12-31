@@ -30,18 +30,20 @@ Both count for all the questions that are still open.
 ## What the lead answered for you
 
 If you have [a lead](lead.md), it gets each question first. It answers what the code, the docs or your own words already
-settle, and passes the rest on to you. Its answers of the last 7 days are at the bottom of
-"Needs you", under "Answered for you". Older ones are only on each card's own page.
+settle, and passes the rest on to you. Its answers are on the page "Decisions", under "Answered for me".
 
 ```{picture} lead-answered
-The list "Answered for you", with one question, the lead's answer and its reason. "I see it differently" is open, with a box for what you'd say instead.
+The page "Decisions" with the filter "Answered for me". One decision is open, with the question, the lead's answer and its reason. "I see it differently" is open too, with a box for what you'd say instead.
 ```
 
 If you don't agree, press "I see it differently" and write what you'd say instead. The lead always gets it, and so does the
-agent, if it's still at it. You can do this later too, on the card's page, even when the card is finished.
+agent, if it's still at it. It becomes a decision of yours that replaces the lead's. You can do this later too, even when the card is finished.
 
-## Look up an old answer
+## Look up what was decided
 
-The card's page keeps all its questions, with who answered each one: you, the lead, in T3 or in a comment.
+"Decisions" has every answer and approval of yours, and what the lead answered for you, the newest first. Each has a number that
+stays, such as D12, so you can name it to anyone. Search for words, a number or a card, such as #64.
 
-**To look something up:** [questions in every detail](../tasks.md#questions). **Why it works this way:** {doc}`../ideas/lead`.
+The card's page has its own decisions, and all its questions with who answered each one: you, the lead, in T3 or in a comment.
+
+**To look something up:** [questions](../tasks.md#questions) and [decisions](../tasks.md#decisions) in every detail. **Why it works this way:** {doc}`../ideas/lead`.

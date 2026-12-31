@@ -553,7 +553,7 @@ each question, its answer and who gave it, and gives the agent the same text.
 questions. If the card was moved in the tracker without a comment, t3rig moves it back each time. The first
 time in a round, it also says on the card which questions are open.
 
-**"I see it differently"** below an answer of the lead's posts your words on the card as your comment. They never count as an answer to another
+**"I see it differently"** below an answer of the lead's posts your words on the card as your comment, and is a [decision](#decisions) of yours that replaces the lead's. They never count as an answer to another
 question.
 
 This repeats until the agent ends with a line from the table. A conversation waiting for an answer
@@ -592,6 +592,8 @@ answers once it runs.
 | `t3rig pass-on <card> <question>` | Gives it to you. A note for you comes from stdin. `--recommend <text>` gives the lead's own recommendation |
 | `t3rig ask [--card <card>]` | Asks you [a round of the lead's own](#lead-asks), from stdin, and prints an id for each question |
 | `t3rig withdraw <id>` | Takes back a question of the lead's own that isn't answered yet |
+| `t3rig decide "<what>" --said "<your words>"` | Writes down what you [decided](#decisions) in T3, and prints its number. `--question <id>` fills in an answer you gave in T3 or in a comment, and `--replaces D12` names the decision it replaces |
+| `t3rig decisions [<words>] [--card <card>]` | Lists the [decisions](#decisions) with these words, the newest first, and `t3rig decisions D12` shows all of one |
 
 ```sh
 echo "Green, as in the logo." | t3rig answer 12 1 --because "docs/look.md"
@@ -608,7 +610,7 @@ t3rig pass-on 12 2 --choice "Yes: anyone can see it" --choice "No: only you" < /
 - **`--accept` takes no text.** With one on stdin it's refused, so that the text isn't lost.
 - **`ask` takes the form that [agents use](#questions),** and nothing else: every question needs two to four choices and
   a recommendation that is one of them. The card can be any open one that isn't in Done.
-- **`ask` and `withdraw` work only in the lead's own T3 thread.** That prevents mistakes. It doesn't stop an agent that
+- **`ask`, `withdraw` and `decide` work only in the lead's own T3 thread.** That prevents mistakes. It doesn't stop an agent that
   pretends to be the lead.
 
 (usage-limits)=
@@ -792,7 +794,7 @@ stays changed.
 ## The pages
 
 `t3rig run` serves the paper, the board, what needs you, with `merge_requests` the [merge
-requests](#merge-request-states), the [finished cards](#finished-cards), a [page for each card](#card-pages), the archive and the [settings](#settings) at
+requests](#merge-request-states), the [decisions](#decisions), the [finished cards](#finished-cards), a [page for each card](#card-pages), the archive and the [settings](#settings) at
 <http://127.0.0.1:8765/>. They update by themselves, except the settings, which show how they were when the
 page was loaded. The board page shows failed polls from the first one, with their error. "Needs you" and the paper don't. Each card on the board shows what the tracker can't: its steps, with links
 to their threads. The Ready column is the queue in its order, and its first card says what it waits for,
@@ -815,8 +817,8 @@ doesn't know that, no time is shown.
 **Questions** are asked one by one, [as described above](#questions), under their card. The number at the top of the page counts the
 questions that are with you, and the one beside "Needs you" counts cards. A round of the [lead's own](#lead-asks) that's about no card
 counts there as one, and the board's summary and the paper name it too. A card whose questions are all with the
-lead is in neither. Below the cards are two folded lists: "With the lead", where you can answer without waiting,
-and "Answered for you", with all the lead's answers of the last 7 days.
+lead is in neither. Below the cards is a folded list, "With the lead", where you can answer without waiting. What's answered is on
+the page [Decisions](#decisions).
 
 What agents and other people wrote is shown as formatted Markdown: cards' descriptions, comments and
 questions, "Why it stopped" on the board, "What it said" in "Needs you", and what each step said, under a
@@ -911,6 +913,30 @@ as a comment, as you wrote it, and moves the card to Ready:
   something was posted, and then the program's own error. Your text stays in the box.
 - **The comment counts as yours,** so a text that starts with `t3rig:` or `t3rig ·`, or has a 🤖 line at the
   top or bottom, is refused. t3rig's own hidden markers are taken out.
+
+(decisions)=
+### Decisions
+
+The page "Decisions" has what you decided and what the lead answered for you, in one row of numbers. A number such as D12 stays and
+is never used again. `/decisions/12` opens one, and a card's page lists its own.
+
+| What happens | The decision |
+|---|---|
+| You answer a question on the pages, or the lead answers one for you | The answer, with its question and choices |
+| You answer in T3 or in a comment | Has its number at once, and says that its words are missing until the lead writes them down |
+| "I see it differently" | Your text, which replaces the lead's answer |
+| You approve a spec on the pages | "Approved" |
+| You move a card to Ready on the pages | "Approved" from no column or for a spec, "Sent back" from Approve, "Go on" from Needs answer, "Start again" from any other |
+| You write to a stopped card, or send one back with changes | Your text |
+| You decide something else in T3 | What the lead [writes down](#lead-commands) |
+
+- **Trying again to go live** is no decision, and neither are other moves, or moves and merges on GitLab or GitHub.
+- **Only what the lead wrote down** can be corrected or removed, on the page. The agents acted on the rest, so a new
+  decision replaces it. The old one stays, struck through, with links both ways.
+- **The search** finds decisions that have all your words in the question, the answer, your words, the reason or the card's title, and numbers such as
+  D12 and #64. As on "Done", the address holds the search.
+- **The page follows new decisions,** but not while one is open there, so nothing you're writing is lost.
+- **Answers from before** t3rig kept decisions get their numbers when it starts.
 
 (finished-cards)=
 ### Finished cards

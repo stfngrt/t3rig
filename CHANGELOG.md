@@ -54,6 +54,10 @@ the version is 0.x, a minor version can change behaviour.
   marked "From the lead", with choices like an agent's. Your answers go to its thread, once all of a round are there, and
   t3rig keeps them word for word. New commands: `t3rig ask`, `t3rig withdraw` and `t3rig questions --id`. If an update
   fails, the version before ends the lead's open questions, which then have to be asked again.
+- **The new page "Decisions"** has everything you decided and what the lead answered for you, each with a number that stays, such
+  as D12. Answers and approvals on the pages are recorded by themselves, also those from before, and the lead writes down what you decide
+  in T3 with `t3rig decide`. `t3rig decisions` looks them up. "Answered for you" has moved there from "Needs you". The version before
+  still works with the database.
 - **`t3rig answer --accept` refuses a text on stdin** instead of dropping it.
 - **A running t3rig keeps its own pages while it goes live,** instead of reading those of the version it's about to start.
 - **Moving a card to Ready no longer accepts the recommended answers.** While a question is open, t3rig's pages refuse it, and a

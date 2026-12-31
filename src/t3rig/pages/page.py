@@ -15,7 +15,7 @@ from urllib.parse import urlencode
 from jinja2 import Environment, PackageLoader
 
 from t3rig.config.settings import shown as brief
-from t3rig.pages import done, merges, paper
+from t3rig.pages import decisions, done, merges, paper
 from t3rig.pages.devices import Devices
 from t3rig.pages.markdown import in_line, markdown
 from t3rig.pages.snapshot import (
@@ -32,6 +32,7 @@ from t3rig.pages.snapshot import (
 )
 from t3rig.services import CODE_HOSTS, uploads
 from t3rig.services.boards import card_ref
+from t3rig.store import decisions as kept_decisions
 from t3rig.store import finished
 from t3rig.store.state import load_state, save_state
 from t3rig.t3.mcp import LOGIN, read_sign_in, renew
@@ -58,6 +59,7 @@ FRAGMENTS = {  # The parts of the pages that update by themselves, with their te
     "filling_cards": "done",
     "filling_requests": "merges",
     "asks": "needs",
+    "filling_decisions": "decisions",
 }
 MARKS = {"done": "✓", "changes": "↩", "blocked": "!", "waiting": "…", "withdrawn": "×"}
 MARKS |= {"skipped": "»"}  # A check that wasn't needed again.
@@ -330,9 +332,11 @@ class BoardServer:
             await asyncio.sleep(self.interval)
 
     async def watch_answers(self) -> None:
-        """Poll as soon as someone answered, passed on or objected, here or with a command."""
+        """Poll as soon as someone answered, passed on or objected, here or with a command. What
+        the lead only wrote down is just shown."""
         path = self.scheduler.path
         seen = await asyncio.to_thread(questions.mark, path)
+        decided = await asyncio.to_thread(kept_decisions.mark, path)
         while True:
             await asyncio.sleep(LOOK_SECONDS)
             with suppress(TaskError):  # The next poll says what's wrong with the database.
@@ -340,6 +344,10 @@ class BoardServer:
                 if newest != seen:
                     seen = newest
                     self.poll_soon()
+                newest = await asyncio.to_thread(kept_decisions.mark, path)
+                if newest != decided:
+                    decided = newest
+                    await self.notify()
 
     async def keep_filling(self) -> None:
         while True:
@@ -409,11 +417,6 @@ class BoardServer:
         open_ = self.columns().get(card_id, "done") != "done" or card_id in self.scheduler.runs
         return None if open_ else done.card(self.scheduler, card_id)
 
-    def for_you(self) -> list[dict[str, Any]]:
-        """What the lead answered in the last 7 days, the newest first."""
-        since = questions.week(self.scheduler.clock())
-        return [questions.view(row) for row in questions.by_lead(self.scheduler.path, since)]
-
     def rounds(self, card_id: str, but: list[Any] | None = None) -> list[list[dict[str, Any]]]:
         """A card's question rounds, the newest first, without the one its agent waits at (`but`)
         and the lead's that are still open."""
@@ -437,6 +440,7 @@ class BoardServer:
             "request": next(iter(rows), None),
             "default": self.scheduler.project.default,
             "earlier": self.rounds(card_id, card and card["asked"]),
+            "decisions": decisions.of_card(self.scheduler.path, card_id),
             "finished": self.copy(card_id) is not None,
         }
 
@@ -471,9 +475,11 @@ class BoardServer:
             writing=self.writing,
             written=self.written,
             paper_error=self.paper_error,
-            for_you=self.for_you() if name == "needs" else [],
             filling=done.filling(self.scheduler, self.columns())
-            if name.startswith("filling")
+            if name in ("filling_cards", "filling_requests")
+            else None,
+            decided=kept_decisions.mark(self.scheduler.path)
+            if name == "filling_decisions"
             else None,
             fill_error=self.fill_error,
             has_today=today in paper.editions(self.scheduler.path)[:1],
@@ -522,7 +528,9 @@ class BoardServer:
         """A card's page. It loads the comments by itself, so a slow tracker doesn't hold it up. A
         finished one's page has them already. None if t3rig knows no such card."""
         if copy := self.copy(card_id):
-            return self.page("card", "finished", copy=copy, earlier=self.rounds(card_id))
+            decided = decisions.of_card(self.scheduler.path, card_id)
+            earlier = self.rounds(card_id)
+            return self.page("card", "finished", copy=copy, earlier=earlier, decisions=decided)
         if card_id not in self.columns():
             return None
         return self.page("card", card=self.fragment("card", card_id), card_id=card_id)
@@ -536,6 +544,20 @@ class BoardServer:
     def ended_requests(self, **asked: Any) -> dict[str, Any]:
         pages = done.kept(self.scheduler.path).keys() | self.columns().keys()
         return done.requests(self.scheduler, pages, **asked)
+
+    def decisions(self, **asked: Any) -> dict[str, Any]:
+        return decisions.shown(self.scheduler.path, **asked)
+
+    def decision(self, number: int) -> tuple[str, bool]:
+        """A decision's own page, and whether there's one with this number."""
+        found = decisions.one(self.scheduler.path, number)
+        html = self.page("decisions", "decision", decision=found, number=number)
+        return html, found is not None
+
+    def decision_row(self, number: int) -> str:
+        """A decision in the list, opened."""
+        found = decisions.one(self.scheduler.path, number)
+        return self.templates.get_template("decisions/_decision.html").module.row(found, True)
 
     def rows(self, template: str, found: dict[str, Any]) -> str:
         """The part of a list that a page asks for by itself, with the new number of hits."""

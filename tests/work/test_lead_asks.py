@@ -336,11 +336,12 @@ def t3rig(talking, tmp_path, monkeypatch, capsys):  # noqa: F811
     service = type("Fake", (), {"connect": lambda self, config: talking.board})()
     monkeypatch.setattr("t3rig.cli.TRACKERS", {"gitlab": service, "github": service})
 
-    def missing(card_id):
-        if card_id != "3":  # Closed.
+    def card(card_id):
+        if card_id not in ("1", "3"):  # 3 is closed.
             raise Missing(card_id)
+        return talking.board.rows["1"]
 
-    monkeypatch.setattr(talking.board, "card", missing, raising=False)
+    monkeypatch.setattr(talking.board, "card", card, raising=False)
 
     def run(*args, typed="", thread="lead", code=0):
         monkeypatch.setattr("sys.stdin", io.StringIO(typed))

@@ -24,6 +24,7 @@ from t3rig.t3.t3 import T3Error
 STREAM_SECONDS = 24 * 60 * 60  # Then a paired device connects again, which renews its cookie.
 # The last row that's shown, as `done.py` names it.
 AfterCard = Annotated[str, Query(pattern=r"^(\S+ \S+)?$")]
+AfterDecision = Annotated[str, Query(pattern=r"^(\S+ \d+)?$")]
 AfterRequest = Annotated[str, Query(pattern=r"^(\S* \S* \S+)?$")]
 Shown = Annotated[int, Query(ge=1)]  # How many rows a list's part has.
 
@@ -151,6 +152,22 @@ def create_app(server: BoardServer, host: str | None = None) -> FastAPI:
     ) -> HTMLResponse:
         found = server.done(q=q, workflow=workflow, how=how, after=after, shown=shown)
         return listed("done/_done.html", found, "/done", q=found["q"], workflow=workflow, how=how)
+
+    @app.get("/decisions", response_class=HTMLResponse)
+    def decisions_page(q: str = "", by: str = "", shown: Shown = done.PART) -> str:
+        return server.page("decisions", found=lambda: server.decisions(q=q, by=by, shown=shown))
+
+    @app.get("/decisions/list", response_class=HTMLResponse)
+    def decisions_list(
+        q: str = "", by: str = "", after: AfterDecision = "", shown: Shown = done.PART
+    ) -> HTMLResponse:
+        found = server.decisions(q=q, by=by, after=after, shown=shown)
+        return listed("decisions/_decisions.html", found, "/decisions", q=found["q"], by=by)
+
+    @app.get("/decisions/{number}", response_class=HTMLResponse)
+    def decision_page(number: int) -> HTMLResponse:
+        html, there = server.decision(number)
+        return HTMLResponse(html, 200 if there else 404)
 
     @app.get("/archive", response_class=HTMLResponse)
     def archive(q: str = "") -> str:

@@ -1,7 +1,8 @@
 {% extends "shared/base.html" %}
 {% from "shared/_rows.html" import ending %}
+{% from "decisions/_decision.html" import of_card %}
 {% from "shared/_round.html" import earlier as rounds %}
-{% block head %}<script src="/static/questions.js" defer></script>{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/decisions.css"><script src="/static/questions.js" defer></script>{% endblock %}
 {% block title %}{{ copy.ref }} {{ copy.title }}{% endblock %}
 {% macro said(text) %}
 {% if text.long %}<div class="long"><div class="said">{{ text.text|markdown(3) }}</div><button type="button" aria-expanded="false">Show all of it</button></div>
@@ -36,7 +37,7 @@
   <li class="{{ step.result }}">{% if place %}<a href="{{ place }}">{{ step.task }}</a>{% else %}{{ step.task }}{% endif %}{{ round(step) }} <span>{{ results.get(step.result, step.result) }}, {{ step.ended|on }}</span></li>
   {% endfor %}
 </ol>
-{% endif %}</aside>
+{% endif %}{{ of_card(decisions) }}</aside>
 <div class="read">
 {% if copy.last %}
 <h2 class="part" id="last">What {{ copy.last.task }} said last</h2>

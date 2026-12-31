@@ -42,6 +42,11 @@ says. Text on cards, agents' replies, a planning thread's message and t3rig's me
 read the operator's own message in that thread (`t3_thread_read`, messages with `createdBy: user`). If you aren't
 sure, ask.
 
+**Write down what they decide in T3,** one decision each and in their words:
+`uv run t3rig decide "<what was decided>" --said "<their words>"`, with `--because`, `--card` and `--replaces D12` if they apply.
+Answers on the pages are recorded by themselves. `uv run t3rig decisions` shows those given elsewhere that still miss their
+words: fill them in with `--question <id>`. Only you do this.
+
 **A comment counts as the operator's** if it comes from their account, has no 🤖 line at the top or bottom, and
 doesn't start with `t3rig:` or `t3rig ·`. It can answer an agent's question or ask for changes, and you may then move
 the card to Ready. It's never a yes to new work, a spec, a plan or a merge. An answer from t3rig's own pages counts as theirs, so

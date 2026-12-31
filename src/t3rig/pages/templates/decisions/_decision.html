@@ -1,17 +1,17 @@
-{# One decision. `short` leaves only the end of an address of the project, such as pull/72. `d.what` is what was decided, and `d.asked` the question it answers, if any. #}
+{# One decision. `short` leaves only the end of an address of the project, such as pull/72. See `_view` in pages/decisions.py for the rest. #}
 {% macro row(d, open=False) %}
-<li id="D{{ d.id }}" class="decision by-{{ d.by }}{% if d.replaced_by %} replaced{% endif %}">
+<li id="D{{ d.id }}" class="decision by-{{ d.whose }}{% if d.replaced_by %} replaced{% endif %}">
 <details{% if open %} open{% endif %} data-fold="decision-{{ d.id }}">
   <summary>
     <span class="number">D{{ d.id }}</span>
     <span class="what">
       {% if d.asked %}<span class="asked">{{ d.asked|short }}</span>{% endif %}
-      {% if d.what %}<b>{{ d.what|short }}</b>{% else %}<b class="missing">Answered in T3. The lead hasn’t written it down yet</b>{% endif %}
+      {% if d.what %}<b>{{ d.what|short }}</b>{% else %}<b class="missing">{{ d.missing }}. The lead hasn’t written it down yet</b>{% endif %}
     </span>
     <span class="about">
-      {% if d.by == "lead" %}<span class="whose-tag">The lead, for you</span>{% endif %}
+      {% if d.whose == "lead" %}<span class="whose-tag">The lead, for you</span>{% endif %}
       {% if d.replaced_by %}<span>Replaced by D{{ d.replaced_by }}</span>{% endif %}
-      {% if d.card %}<span>#{{ d.card }}</span>{% endif %}
+      {% if d.card %}<span>{{ d.ref }}</span>{% endif %}
       <time datetime="{{ d.ended }}">{{ (d.ended|clock)[:5] }}</time>
     </span>
   </summary>
@@ -23,6 +23,7 @@
 {% macro body(d) %}
 {% if d.replaced_by %}<p class="turned">Replaced by <a href="/decisions/{{ d.replaced_by }}">D{{ d.replaced_by }}</a></p>{% endif %}
 {% if d.replaces %}<p class="turned">Replaces <a href="/decisions/{{ d.replaces }}">D{{ d.replaces }}</a></p>{% endif %}
+{% if "://" in d.asked %}<p>{{ d.asked|in_line }}</p>{% endif %}
 {% if d.said %}<blockquote class="words">{{ d.said }}</blockquote>{% endif %}
 {% if d.long %}<div class="said">{{ d.long|markdown(4) }}</div>{% endif %}
 {% if d.because %}<p><span class="label">Because</span> {{ d.because|in_line }}</p>{% endif %}
@@ -34,11 +35,11 @@
 {% endif %}
 <p class="fact links">
   <span>{{ d.how }}, {{ d.ended|on }}</span>
-  {% if d.card %}<a href="/cards/{{ d.card }}">#{{ d.card }} {{ d.card_title }}</a>{% endif %}
-  {% if d.link %}<a href="{{ d.link }}">Open the thread</a>{% endif %}
+  {% if d.card %}<a href="/cards/{{ d.card }}">{{ d.ref }} {{ d.card_title }}</a>{% endif %}
+  {% if d.thread %}<a href="{{ d.thread }}">Open the thread</a>{% endif %}
   <a href="/decisions/{{ d.id }}">Link to D{{ d.id }}</a>
 </p>
-{% if d.by == "lead" %}
+{% if d.whose == "lead" and not d.replaced_by %}
 <details class="change"><summary>I see it differently</summary>
   <form class="answer" data-object="{{ d.question }}" autocomplete="off">
     <label>What you’d say instead<textarea name="text" rows="3" autocomplete="off"></textarea></label>
@@ -57,11 +58,11 @@
 {% endmacro %}
 
 {# On a card's page: only the numbers and what was decided. #}
-{% macro of_card(decisions, card) %}
+{% macro of_card(decisions) %}
 {% if decisions %}
 <h2 class="part">Decisions</h2>
 <ul class="card-decisions">{% for d in decisions %}
-  <li><a href="/decisions/{{ d.id }}"><span class="number">D{{ d.id }}</span> {% if d.asked %}<span class="asked">{{ d.asked|short }}</span>{% endif %}<span class="taken">{{ d.what|short or "Answered in T3" }}</span></a>{% if d.by == "lead" %}<small>The lead, for you</small>{% endif %}</li>
+  <li{% if d.replaced_by %} class="replaced"{% endif %}><a href="/decisions/{{ d.id }}"><span class="number">D{{ d.id }}</span> {% if d.asked %}<span class="asked">{{ d.asked|short }}</span>{% endif %}<span class="taken">{{ d.what|short or d.missing }}</span></a>{% if d.whose == "lead" %}<small>The lead, for you</small>{% endif %}</li>
 {% endfor %}</ul>
 {% endif %}
 {% endmacro %}

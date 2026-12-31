@@ -439,7 +439,7 @@ def test_needs_you_shows_only_the_operators_questions(pages):
     assert "Only you can answer this: only they may say so." in mine
     assert "Large?" not in mine.partition("The lead answered")[0] and "Large?" in rest
     assert "The lead answered 1 other<" in mine and "docs/x.md" in mine
-    assert "Answered for you, last 7 days: 1" in rest and "checked" not in page
+    assert "Answered for you" not in page and "checked" not in page
     assert pages.card()["need"] == "Its agent asks you 2 questions"
 
 
@@ -494,7 +494,9 @@ def test_an_objection_on_the_page(pages, five):
     assert pages.http.post(f"/api/questions/{first}/objection", json=say).is_success
     refused(pages.http.post(f"/api/questions/{first}/objection", json={"text": " "}), 400, "Write")
     refused(pages.http.post("/api/questions/999/objection", json=say), 400, "no such")
-    assert "You see it differently:</strong> Rather not" in pages.get("/needs")
+    assert "You see it differently:</strong> Rather not" in pages.get(
+        "/needs"
+    )  # Its round is still open.
 
 
 def test_a_cards_page_keeps_every_round(pages, five):

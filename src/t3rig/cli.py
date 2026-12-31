@@ -16,12 +16,14 @@ from t3rig import __version__
 from t3rig.checkout.folder import finish_all
 from t3rig.checkout.worktrees import origin
 from t3rig.config.project import Project, load_project
+from t3rig.pages import decisions
 from t3rig.pages.devices import new_code
 from t3rig.pages.guard import HOST
 from t3rig.pages.merges import look_up
 from t3rig.pages.paper import gather, publish
 from t3rig.services import CODE_HOSTS, TRACKERS, repo_address
 from t3rig.services.boards import Board, Missing, TrackerError, card_ref
+from t3rig.store import decisions as kept_decisions
 from t3rig.store.finished import fill, keep_filling, look
 from t3rig.store.state import load_state, running, save_state, single_runner, state_folder
 from t3rig.t3.mcp import ACCESS_LEVELS, login
@@ -80,6 +82,10 @@ def build_parser() -> argparse.ArgumentParser:
         "counts as the lead's answer, whoever runs this.",
         "pass-on": "Give an agent's question to the operator, with a note from stdin if there's "
         "something to add.",
+        "decisions": "Show what the operator decided and what the lead answered for them, the "
+        "newest first.",
+        "decide": "Write down what the operator decided in T3. Only the lead's T3 thread can do "
+        "this.",
     }
     for name, text in asking.items():
         command = commands.add_parser(name, help=text, description=text)
@@ -89,6 +95,21 @@ def build_parser() -> argparse.ArgumentParser:
             which.add_argument("card", help=about, nargs="?")
             text = "show the whole round that this question is in, open or not"
             which.add_argument("--id", type=int, help=text)
+        elif name == "decisions":
+            text = "words that each one has, or one's number, such as D12, for all of it"
+            command.add_argument("words", nargs="*", help=text)
+            command.add_argument("--card", help=f"only those about this card: {about}")
+        elif name == "decide":
+            command.add_argument("what", help="what was decided, in one sentence")
+            command.add_argument("--said", required=True, help="the operator's own words")
+            command.add_argument("--because", default="", help="why, if they said so")
+            command.add_argument("--card", help=f"what it's about: {about}")
+            command.add_argument("--thread", help="the link to the thread where they said it")
+            text = "the id of the question that this answers, if that was done in T3 or in a "
+            text += "comment: `t3rig decisions` shows it"
+            command.add_argument("--question", type=int, help=text)
+            text = "the number of the decision that this one replaces, such as D12"
+            command.add_argument("--replaces", help=text)
         elif name == "ask":
             command.add_argument("--card", help=f"what they're about: {about}")
         elif name == "withdraw":
@@ -260,6 +281,31 @@ def _ask(args: argparse.Namespace, path: Path, board: Board) -> None:
     print('The operator sees this on "Needs you". The answers come to this thread.')
 
 
+def _decide(args: argparse.Namespace, path: Path, board: Board) -> None:
+    _leads(path)
+    replaces, card = None, None
+    if args.replaces and (replaces := decisions.number(args.replaces)) is None:
+        raise TaskError("--replaces needs a decision's number, such as D12")
+    if args.card:
+        card_id = args.card.removeprefix("#")
+        try:
+            card = card_id, board.card(card_id).title
+        except Missing:
+            raise TaskError(f"there's no card {card_ref(card_id)}") from None
+    said = (unmarked(args.what), unmarked(args.said), unmarked(args.because))
+    about = (card, args.thread, args.question, replaces)
+    print(f"D{kept_decisions.write(path, datetime.now().astimezone(), *said, *about)}")
+
+
+def _decisions(args: argparse.Namespace, path: Path) -> None:
+    number = decisions.number(args.words[0]) if len(args.words) == 1 else None
+    if number is not None:
+        print(decisions.in_full(path, number))
+        return
+    card = args.card.removeprefix("#") if args.card else None
+    print(decisions.listed(decisions.search(path, " ".join(args.words), card)) or "None found.")
+
+
 def _question(args: argparse.Namespace, path: Path) -> dict[str, Any]:
     """The open question of an agent's with this number. A card has at most one round of them."""
     card = args.card.removeprefix("#")
@@ -332,6 +378,10 @@ def _run(args: argparse.Namespace) -> None:
         _pair(project)
     elif args.command == "questions":
         _questions(args, state_file(project))
+    elif args.command == "decide":
+        _decide(args, state_file(project), board)
+    elif args.command == "decisions":
+        _decisions(args, state_file(project))
     elif args.command == "ask":
         _ask(args, state_file(project), board)
     elif args.command == "withdraw":
@@ -372,6 +422,7 @@ def _run(args: argparse.Namespace) -> None:
             raise TaskError("interval must be positive")
         path = state_file(project)
         with single_runner(path):
+            kept_decisions.fill(path)
             scheduler = Scheduler(project, board, T3Code(), path, code=code_host(project, board))
             if scheduler.paused():
                 print("t3rig is paused, so nothing new starts until `t3rig resume`.", flush=True)

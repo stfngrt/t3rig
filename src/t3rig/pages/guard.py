@@ -19,7 +19,9 @@ HOST = "127.0.0.1"
 LOCAL = (HOST, "::1")  # Only this computer reaches these.
 LOCAL_NAMES = (HOST, "localhost", "[::1]")
 PAIR = "/api/pair"
-OPEN = ("/static/page.css", "/static/pair.js")  # All that the page for the code loads.
+OPEN = tuple(  # All that the page for the code loads.
+    f"/static/{name}" for name in ("themes.css", "page.css", "figtree.woff2", "pair.js")
+)
 READS = ("GET", "HEAD")
 MAX_BODY = 1000  # Bytes, for a code.
 BODY_SECONDS = 10  # For all of it, as anyone on the network can send one.
@@ -40,7 +42,7 @@ class Guard:
         app: ASGIApp,
         devices: Devices,
         cookie: str,
-        code_page: str,
+        code_page: Callable[[], str],
         host: str | None,
         opened: Callable[..., AbstractContextManager[None]],
     ) -> None:
@@ -111,7 +113,7 @@ class Guard:
         if path in OPEN and request.method in READS:
             await self.app(request.scope, request.receive, send)
             return None
-        return HTMLResponse(self.code_page, 401, headers={"Cache-Control": "no-store"})
+        return HTMLResponse(self.code_page(), 401, headers={"Cache-Control": "no-store"})
 
     def set_cookie(self, headers: MutableHeaders, token: str) -> None:
         answer = Response()

@@ -194,3 +194,7 @@ the version is 0.x, a minor version can change behaviour.
   GitLab.
 - **A user guide with pictures:** the docs start with the questions of someone who uses t3rig, and then explain the ideas
   behind it. `examples/start.yaml` is the file to copy for a first project.
+- **The pages have a new look, and you choose it:** a calmer layout, with the paper as a sheet of newspaper, and six themes in
+  light and dark. The Settings page has the theme, your own main colour, light or dark, the board's layout and the text size, in
+  `tasks.yaml` as `theme`, `main_color`, `light_or_dark`, `board_layout` and `text_size`. Long texts on a finished card's page
+  start as they're written, and no text scrolls in a box of its own.

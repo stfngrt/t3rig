@@ -65,6 +65,30 @@ document.addEventListener("htmx:sseError", async () => {
   if (response?.status === 401) location.reload();
 });
 
+// A long text of a finished card opens in full and folds again. While it's folded, the keyboard skips what's cut
+// off or faded out: the mask in page.css begins at 55%.
+const skipFolded = (long) => {
+  const said = long.querySelector(":scope > .said"), box = said.getBoundingClientRect();
+  const end = long.classList.contains("open") ? Infinity : box.top + box.height * 0.55;
+  said.querySelectorAll("a, pre, table").forEach((x) => {
+    if (x.getBoundingClientRect().bottom > end) x.tabIndex = -1;
+    else x.removeAttribute("tabindex");
+  });
+};
+document.addEventListener("click", (event) => {
+  const button = event.target.closest(".long > button"), long = button?.parentElement;
+  if (!long) return;
+  const open = long.classList.toggle("open");
+  button.textContent = open ? "Fold it again" : "Show all of it";
+  button.setAttribute("aria-expanded", open);
+  skipFolded(long);
+  if (!open) long.scrollIntoView({ block: "nearest" });
+});
+const resized = new ResizeObserver((entries) => entries.forEach((x) => skipFolded(x.target.parentElement)));
+document.addEventListener("DOMContentLoaded", () => {
+  document.querySelectorAll(".long > .said").forEach((said) => resized.observe(said)); // Calls it at the start too.
+});
+
 // A new paper has been written: show it, unless an older one is being read.
 document.addEventListener("htmx:sseBeforeMessage", (event) => {
   if (event.target.getAttribute("sse-swap") !== "writing") return;

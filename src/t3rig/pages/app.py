@@ -79,7 +79,7 @@ def create_app(server: BoardServer, host: str | None = None) -> FastAPI:
         Guard,
         devices=server.devices,
         cookie=cookie_name(server.scheduler.path),
-        code_page=server.templates.get_template("pair/pair.html").render(),
+        code_page=server.templates.get_template("pair/pair.html").render,
         host=host,
         opened=server.at_work,
     )

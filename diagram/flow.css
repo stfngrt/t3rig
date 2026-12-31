@@ -42,7 +42,7 @@
   .menu button { background: none; border: 0; text-align: left; }
   .menu button:hover { background: var(--raised); }
 
-  .react-flow { --xy-background-color: transparent; }
+  .react-flow { color-scheme: inherit; --xy-background-color: transparent; } /* Light or dark as the page, not as the device. */
   .react-flow__handle { width: 2px; min-width: 0; height: 2px; min-height: 0; border: 0; opacity: 0; }
   .react-flow__node:not(.dragging) { transition: transform .12s; }
   .react-flow__controls { box-shadow: none; }

@@ -657,6 +657,7 @@ written into `tasks.yaml`, the one place for settings.
 | On the page | In `tasks.yaml` |
 |---|---|
 | **Cards:** how many are worked on at once, when the lead is woken, and the workflow of cards without a tag | `max_parallel`, `wake_lead_minutes`, `default_workflow` |
+| **Look:** [how the pages look](#look) | `theme`, `main_color`, `light_or_dark`, `board_layout`, `text_size` |
 | **Workflows:** their steps, how often [each check may look](#reviews), and what follows after your yes | `workflows.<workflow>`: `steps`, `reviews`, `then` |
 | **{term}`Roles <role>`:** their instructions, provider, model, effort, what they may do, and the rarer settings | `tasks.<role>`: every key but `skills`, which is only shown |
 
@@ -679,6 +680,22 @@ renew it at that level, and the [paired devices](#paired-devices), if t3rig has 
   reason. Correct the setting, then move the card to Ready.
 - **If the file can't be changed,** the page says why and nothing is saved: it's read-only or broken, or the value is shared
   through a YAML anchor. Then change it by hand.
+
+(look)=
+### How the pages look
+
+All of these can be left out. They count for every device, and an open page takes a change once it's loaded again.
+
+| In `tasks.yaml` | Values, the first by default | What it does |
+|---|---|---|
+| `theme` | `harbour`, `pine`, `plum`, `graphite`, `clay`, `rosewood` | The colours, each in light and dark |
+| `main_color` | the theme's own, or a colour such as `"#2b4c80"`, in quotes | Colours links, buttons and the bar on the left. Its hue counts, and its lightness is set so that text stays readable |
+| `light_or_dark` | `device`, `light`, `dark` | `device` follows what each device is set to |
+| `board_layout` | `row`, `band` | `band` puts Needs answer and Approve above the other columns, except on a phone |
+| `text_size` | `normal`, `large`, `larger` | The size of all text |
+
+The colours of columns and states mean the same in every theme: amber always needs you, and red has failed. The
+[paper](#the-daily-paper) keeps its own.
 
 (roles-and-workflows)=
 ### Roles and workflows

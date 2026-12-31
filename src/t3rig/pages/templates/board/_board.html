@@ -1,6 +1,6 @@
 {# The same targets as in moves.py, which refuses any other. #}
 {% set targets = ["", "ready", "blocked", "done"] %}
-{% for column in board.columns %}
+{% macro lane(column) %}
 {# A card in two columns can only be put right in the tracker. #}
 {% set movable = column.state != "conflict" %}
 <section class="column" aria-label="{{ column.name }}" data-state="{{ column.state }}"{% if column.state in targets %} data-drop{% endif %}>
@@ -60,4 +60,8 @@
     <p class="none">No cards</p>
   </div>
 </section>
-{% endfor %}
+{% endmacro %}
+{% if look().board_layout == "band" %}
+<div class="band">{% for column in board.columns if column.state in ["blocked", "approve"] %}{{ lane(column) }}{% endfor %}</div>
+<div class="lanes">{% for column in board.columns if column.state not in ["blocked", "approve"] %}{{ lane(column) }}{% endfor %}</div>
+{% else %}{% for column in board.columns %}{{ lane(column) }}{% endfor %}{% endif %}

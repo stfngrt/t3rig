@@ -58,8 +58,8 @@
         }
       }
       const lost = rounds.keepRound(old, unit, next);
-      const part = unit?.querySelector("h2.part"); // On a card's page, a long description follows.
-      if (lost.length && part) part.before(...lost);
+      const act = unit?.querySelector(".act"); // On a card's page, a long description follows.
+      if (lost.length && act) act.append(...lost);
       else if (lost.length && unit) unit.append(...lost);
       else if (lost.length) {
         const [title, rest] = [old.querySelector("h1, h2, h3"), document.createElement("li")];

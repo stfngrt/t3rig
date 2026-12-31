@@ -21,7 +21,6 @@ PART = 50  # How many rows are loaded at a time,
 MOST = 5000  # and at most at once.
 LONGEST_SEARCH = 200
 BEFORE, AFTER = 50, 110  # Characters around a word that was found.
-EXCERPT = 280  # Characters of a long text that are shown before it's opened.
 LONG = 1200  # A text with more is folded, and so is one with more lines than this.
 LINES = 16
 ENDED = "state IN ('merged', 'closed', 'unknown')"
@@ -62,12 +61,9 @@ def one_line(text: str) -> str:
 
 
 def folded(text: str) -> dict[str, Any]:
-    """A text for a page, with an `excerpt` if it's long enough to be folded."""
+    """A text for a page, and whether it's `long` enough to be folded."""
     text = unmarked(text).strip()
-    long = len(text) > LONG or text.count("\n") >= LINES
-    plain = one_line(text) if long else ""
-    cut = plain if len(plain) <= EXCERPT else plain[:EXCERPT].rsplit(" ", 1)[0] + "…"
-    return {"text": text, "excerpt": cut}
+    return {"text": text, "long": len(text) > LONG or text.count("\n") >= LINES}
 
 
 # The search.

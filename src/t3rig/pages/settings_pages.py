@@ -24,6 +24,11 @@ LABELS = {  # What the pages call each setting.
     "max_parallel": "Cards worked on at once",
     "wake_lead_minutes": "Wake the lead after this many quiet minutes",
     "default_workflow": "Workflow of cards without a tag",
+    "theme": "Theme",
+    "main_color": "Main colour",
+    "light_or_dark": "Light or dark",
+    "board_layout": "Board",
+    "text_size": "Text size",
     "provider": "Provider",
     "model": "Model",
     "effort": "Effort",
@@ -37,6 +42,19 @@ LABELS = {  # What the pages call each setting.
     "steps": "Steps",
     "reviews": "Review rounds",
     "then": "After your yes",
+}
+LOOKS = {  # What the values of the look are called.
+    "theme": {
+        "harbour": "Harbour, navy",
+        "pine": "Pine, green",
+        "plum": "Plum, purple",
+        "graphite": "Graphite, grey",
+        "clay": "Clay, brown",
+        "rosewood": "Rosewood, wine red",
+    },
+    "light_or_dark": {"device": "as the device is set", "light": "light", "dark": "dark"},
+    "board_layout": {"row": "all columns in a row", "band": "what needs you on top"},
+    "text_size": {"normal": "normal", "large": "large", "larger": "larger"},
 }
 PROVIDERS = {
     "claude-code": ("Claude Code", "Claude does the work, in T3."),
@@ -225,7 +243,7 @@ def pages(server: "BoardServer") -> APIRouter:
 
     @router.get("/settings", response_class=HTMLResponse)
     def settings_page(request: Request) -> str:
-        shown = {"devices": server.devices.listed(), "network": server.network}
+        shown = {"devices": server.devices.listed(), "network": server.network, "looks": LOOKS}
         found = view(server, raises(request))
         lines = {name: line(server.scheduler.project, x) for name, x in found["workflows"].items()}
         return server.page("settings", **found, **shown, lines=lines, sign_in=read_sign_in())

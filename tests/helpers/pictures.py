@@ -23,7 +23,7 @@ NAME = "guide-pictures"
 MARGIN = 10
 MOST_BYTES = 3_000_000  # All of them together, since they're in git.
 NETWORK = "127.0.0.2"  # Stands for this computer's address on the network.
-WIDE, USUAL = 2100, 960  # For the board, whose columns then all fit, and for the other pages.
+WIDE, USUAL = 1500, 960  # For the board, whose columns then all fit, and for the other pages.
 # Signs that the browser's fonts may not have, such as on a server. Without this they'd be boxes.
 SIGNS = """() => {
   const paths = {"✓": "M2 9l4 4 8-10", "↩": "M6 3L2 7l4 4M2 7h8a3.5 3.5 0 0 1 0 7H7", "↗": "M3 13L13 3M5 3h8v8"};
@@ -200,6 +200,8 @@ class Camera:
         page.get_by_label("Code").fill(re.search(r"\n\n +(\S+)\n", said)[1])
         page.get_by_role("button", name="Pair").click()
         page.locator("fieldset").first.wait_for()
+        page.wait_for_load_state()  # Which puts the page back to its top.
+        page.locator("li", has=page.locator("fieldset")).first.evaluate("x => x.scrollIntoView()")
         self.shoot(page, "phone")
         page.close()
 
@@ -290,7 +292,7 @@ def day(camera: Camera) -> None:
     paper(camera)
     settle()
     camera.take("done", "/done", ".rows li")
-    camera.take("finished", "/cards/12", ".outcome", parts=["header.top", ".way"])
+    camera.take("finished", "/cards/12", ".outcome", parts=["header.top", ".read"])
     do("t3rig", "pause")
     camera.take("paused", "/board", ".paused", parts=[".paused", "header.top .summary"])
 

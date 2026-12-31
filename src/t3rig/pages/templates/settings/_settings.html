@@ -52,6 +52,17 @@
 </div>
 {% endmacro %}
 
+{% macro choice(name, label, words) %}
+<div class="{{ marked(name) }}">
+  <label>{{ label }}
+    <select {{ named(name) }}>
+      {% for value, word in words.items() %}<option value="{{ value }}"{% if value == settings[name].value %} selected{% endif %}>{{ word }}</option>{% endfor %}
+    </select>
+  </label>
+  {{ notes(name) }}
+</div>
+{% endmacro %}
+
 {% macro suggestions() %}
 {% for name, values in suggested.items() %}
 <datalist id="{{ name }}">{% for value in values %}<option value="{{ value }}"></option>{% endfor %}</datalist>

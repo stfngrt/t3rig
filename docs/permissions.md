@@ -61,7 +61,7 @@ they still arrive.
   a paired device. So the point above weighs more there: an agent that posts an answer on the pages could say yes as you.
   In this repository, publishing and what agents may do are asked only in T3.
 - `For: operator` in an agent's question is a hint, not a permission. The lead's command refuses to answer such a question
-  without your words, but t3rig can't check that you said them. "Answered for you" shows them to you.
+  without your words, but t3rig can't check that you said them. The page "Decisions" shows them to you.
 - Anyone who can use the pages, paired devices too, can change the [settings on the page](tasks.md#settings), which t3rig
   writes into `tasks.yaml`: what roles are told, which ones a card goes through, and what they may do. `skills`, `merge_requests` and `go_live`
   can't be changed there.

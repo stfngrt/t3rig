@@ -1,5 +1,5 @@
 {% from "shared/_answer.html" import answer, unreviewed %}
-{% from "shared/_round.html" import ask, current, given %}
+{% from "shared/_round.html" import ask, current %}
 {% set ready = board.columns|selectattr("state", "equalto", "ready")|map(attribute="name")|first %}
 {% if listing_error and needing|selectattr("merge_request")|list %}
 <p class="error">Can't reach {{ board.merge_requests.host }}.{% if board.merge_requests.at %} The merge requests' states are from {{ board.merge_requests.at|ago }}.{% endif %}</p>
@@ -44,11 +44,5 @@
   <li data-unit="lead-{{ card.id }}"><h3><a href="/cards/{{ card.id }}">{{ card.title }}</a> <small>{{ card.round.step }}</small></h3>{{ ask(card.id, card.round.lead, "lead") }}</li>
   {% endfor %}
 </ul>
-</details>
-{% endif %}
-{% if for_you %}
-<details class="apart" data-fold="for-you" data-unit="for-you"><summary>Answered for you, last 7 days: {{ for_you|length }}</summary>
-<p class="fact">The lead’s answers on all cards, the newest first.</p>
-<ul class="given">{% for q in for_you %}{{ given(q, "week", True) }}{% endfor %}</ul>
 </details>
 {% endif %}

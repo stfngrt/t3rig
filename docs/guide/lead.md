@@ -37,7 +37,7 @@ them on t3rig's pages.
 
 ## When you disagree
 
-What it answered in your place in the last 7 days is under "Answered for you" on "Needs you". Older answers are on each card's page. [Press "I see it differently"](questions.md#what-the-lead-answered-for-you)
+What it answered in your place is on the page "Decisions", under "Answered for me". [Press "I see it differently"](questions.md#what-the-lead-answered-for-you)
 to correct it.
 
 **To look something up:** [when the lead gets a message](../tasks.md#a-lead) and [its commands](../tasks.md#lead-commands).

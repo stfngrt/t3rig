@@ -1,0 +1,13 @@
+{% extends "shared/base.html" %}
+{% from "decisions/_decision.html" import row %}
+{% block title %}D{{ number }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/decisions.css"><script src="/static/questions.js" defer></script><script src="/static/decisions.js" defer></script>{% endblock %}
+{% block main %}
+<div class="list-page decisions-page">
+<header class="top"><h1>D{{ number }}</h1></header>
+{% if not decision %}<p>There’s no decision with this number.</p>
+{% elif decision.removed %}<p>D{{ number }} was removed on {{ decision.removed|on }}.</p>
+{% else %}<ul class="decided">{{ row(decision, True) }}</ul>{% endif %}
+<p class="links"><a href="/decisions">All decisions</a></p>
+</div>
+{% endblock %}

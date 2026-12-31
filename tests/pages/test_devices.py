@@ -23,6 +23,7 @@ from t3rig.pages.devices import CODE_SECONDS, UNUSED_SECONDS, Devices, describe,
 from t3rig.pages.guard import cookie_name
 from t3rig.pages.page import BoardServer
 from t3rig.pages.serving import page_file, serve
+from t3rig.store import decisions
 from t3rig.store.state import running, save_state, single_runner
 from t3rig.t3.threads import TaskError
 from t3rig.work.scheduler import state_file
@@ -139,6 +140,15 @@ def test_a_paired_device_can_do_everything(rig):
     body = {"changes": {"wake_lead_minutes": 5}}
     assert client.post("/api/settings", json=body).status_code == 200
     assert "\nwake_lead_minutes: 5\n" in rig.scheduler.project.source.read_text()
+    for what in ("Blue", "Green"):
+        decisions.write(rig.state, rig.scheduler.clock(), what, "yes")
+    assert client.post("/api/decisions/1/correct", json={"text": "Red"}).status_code == 200
+    assert client.post("/api/decisions/2/remove").status_code == 200
+    page = client.get("/decisions").text
+    assert "<b>Red</b>" in page and "Green" not in page
+    move = {"from": "running", "to": "ready"}
+    assert client.post("/api/cards/1/move", json=move).status_code == 200
+    assert "On iPhone, Safari" in client.get("/decisions/3").text
     assert client.get("/api/pair").status_code == 204  # What the page for the code asks.
     assert rig.browser().get("/api/pair").status_code == 401
 

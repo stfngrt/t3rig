@@ -1,4 +1,5 @@
 {% from "shared/_answer.html" import answer, unreviewed %}
+{% from "decisions/_decision.html" import of_card %}
 {% from "shared/_round.html" import ask, current, earlier as rounds %}
 {% set ready = board.columns|selectattr("state", "equalto", "ready")|map(attribute="name")|first %}
 {% set results = {"done": "done", "changes": "sent the card back", "blocked": "stopped", "waiting": "waits for other cards", "withdrawn": "withdrawn", "current": ("waits for your answer" if card.need and (not card.round or card.round.mine or card.needs_input) else "waits for an answer") if card and card.talking else "at work", "next": "comes next"} %}
@@ -45,7 +46,7 @@
     {%- if step.round > 1 %} (round {{ step.round }}){% endif %} <span>{{ "later" if step.result == "next" and loop.previtem and loop.previtem.result == "next" else results.get(step.result, step.result) }}</span></li>
   {% endfor %}
 </ol>
-{% endif %}</aside>
+{% endif %}{{ of_card(decisions) }}</aside>
 <div class="read">
 {% if earlier %}
 <h2 class="part">Earlier questions</h2>

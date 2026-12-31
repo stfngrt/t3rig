@@ -93,6 +93,14 @@ SCHEMA = (
     # The lead's own rounds whose answers it hasn't got yet. `placed` is whether the card was ever
     # seen in a column, and `sending` where the message was about to go.
     "CREATE TABLE IF NOT EXISTS lead_rounds (turn TEXT PRIMARY KEY, placed INTEGER, sending TEXT)",
+    # See decisions.py. A number is never used again. `question` is the one it answers, and
+    # `objection` the one whose answer the operator objected to: what was said is in `questions`.
+    # `about` is what it was about, if neither. `written` is when the lead wrote it down, and
+    # `command` stands for the command that did.
+    """CREATE TABLE IF NOT EXISTS decisions (id INTEGER PRIMARY KEY AUTOINCREMENT,
+    whose TEXT, at TEXT, how TEXT, device TEXT, card TEXT, card_title TEXT, thread TEXT,
+    about TEXT, question INTEGER UNIQUE, objection INTEGER UNIQUE, replaces INTEGER,
+    what TEXT, said TEXT, because TEXT, written TEXT, command TEXT, removed TEXT, changed REAL)""",
 )
 # A database that has these tables says so with this number, so that they're only looked for once.
 SCHEMA_ID = crc32("".join(SCHEMA).encode()) >> 1  # SQLite takes 31 bits.

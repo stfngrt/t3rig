@@ -263,8 +263,7 @@ def day(camera: Camera) -> None:
     camera.take("board", "/board", ".card", WIDE, columns)
     camera.take("needs-you", "/needs", "fieldset")
     camera.take("own-answer", "/needs", "fieldset", parts=["fieldset"], first=own_answer)
-    answered = "details[data-fold=for-you]"
-    camera.take("lead-answered", "/needs", answered, parts=[answered], first=the_leads)
+    camera.take("lead-answered", "/decisions?by=lead", ".decision", first=the_leads)
     camera.phone()
 
     # Its answers, its build, and a review that finds something.
@@ -280,7 +279,7 @@ def day(camera: Camera) -> None:
     do("wait", "12", "Approve")
     settle()
     camera.take("merge-requests", "/merge-requests", ".merges h2")
-    camera.take("approve", "/cards/12", "form.answer", parts=["header.top", ".way"])
+    camera.take("approve", "/cards/12", "form.answer", parts=["header.top", ".facts"])
 
     # Settings, then the end of the day.
     forms = ["form[data-fresh=cards]", "form[data-fresh=workflows]"]
@@ -308,8 +307,8 @@ def own_answer(page: Page) -> None:
 
 
 def the_leads(page: Page) -> None:
-    page.get_by_text("Answered for you").click()
-    page.locator("details[data-fold=for-you]").get_by_text("I see it differently").click()
+    page.locator(".decision summary").first.click()
+    page.get_by_text("I see it differently").click()
 
 
 def answer(camera: Camera) -> None:

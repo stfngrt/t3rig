@@ -33,7 +33,7 @@ your project's command to bring the change into use, moves the card to Done and 
 On the card's page, write under "What should change", and press "Send back with changes".
 
 ```{picture} approve
-The page of the card "Let customers cancel an appointment" in Approve, with the box "What should change", the button "Send back with changes" and the card's steps.
+The page of the card "Let customers cancel an appointment" in Approve, with the box "What should change", the button "Send back with changes" and the card's steps and decisions.
 ```
 
 Or comment on the merge request, also on single lines, and move the card to Ready. The builder still knows its

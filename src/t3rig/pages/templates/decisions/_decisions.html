@@ -1,8 +1,11 @@
-{# A part of the decisions, by day. #}
+{# A part of the decisions, by day. `alone`: the page asked for just this, so it gets the counts too. #}
 {% from "decisions/_decision.html" import row %}
+{% from "shared/_rows.html" import more %}
+{% if alone %}{% for key, count in found.counts.items() %}<small id="count-{{ key or "all" }}" hx-swap-oob="true">{{ count }}</small>{% endfor %}{% endif %}
 {% for group in found.groups %}
 {% if group.day %}<h2 class="day">{{ group.day }}</h2>{% endif %}
 <ul class="decided">{% for d in group.rows %}{{ row(d) }}{% endfor %}</ul>
 {% else %}
-<p class="none">{% if found.q %}No decision has “{{ found.q }}”. <a href="/decisions">Clear the search</a>{% else %}Nothing is decided yet. Your answers and approvals appear here by themselves.{% endif %}</p>
+{% if not found.after %}<p class="none">{% if found.q %}No decision{% if found.by %} with this filter{% endif %} has “{{ found.q }}”. <a href="/decisions">Clear the search</a>{% elif found.counts[""] %}No decision fits this filter. <a href="/decisions">Show all</a>{% else %}Nothing is decided yet. Your answers and approvals appear here by themselves.{% endif %}</p>{% endif %}
 {% endfor %}
+{{ more(found, "/decisions", {"q": found.q, "by": found.by}) }}

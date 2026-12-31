@@ -9,7 +9,7 @@ import json
 import re
 from collections.abc import Collection, Iterable
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -17,6 +17,7 @@ from uuid import uuid4
 from markdown_it import MarkdownIt
 
 from t3rig.services.boards import card_ref
+from t3rig.store import decisions
 from t3rig.store.finished import changed, rows, utc
 from t3rig.store.state import database, storable
 from t3rig.t3.threads import MAX_MESSAGE, TaskError, cut, length
@@ -326,10 +327,9 @@ def round_with(state: Path, question: int) -> list[dict[str, Any]]:
     return of_round(state, *(found[0][key] for key in ("card", "attempt", "turn")))
 
 
-def by_lead(state: Path, since: datetime) -> list[dict[str, Any]]:
-    """The lead's answers since then, the newest first."""
-    where = "answered_by = 'lead' AND answered >= ? ORDER BY answered DESC, id DESC"
-    return _find(state, where, utc(since))
+def by_id(state: Path, ids: Iterable[int]) -> dict[int, dict[str, Any]]:
+    where = "id IN (SELECT value FROM json_each(?))"
+    return {row["id"]: row for row in _find(state, where, json.dumps(list(ids)))}
 
 
 def objections(state: Path) -> list[dict[str, Any]]:
@@ -371,7 +371,8 @@ def settle(state: Path, questions: Iterable[int], how: str, at: datetime) -> Non
     with database(state) as db:
         db.execute("BEGIN IMMEDIATE")
         for question in questions:
-            _set(db, question, fields, OPEN)
+            if _set(db, question, fields, OPEN):
+                decisions.of_answer(db, question)
 
 
 def end_others(state: Path, asked: Collection[tuple[str, Any, Any]], at: datetime) -> None:
@@ -556,6 +557,7 @@ def _answer(state: Path, question: int, fields: dict[str, Any], seen: str | None
                 f"{max(0, ROOM - used):,} more. Shorten it"
             )
         _set(db, question, fields, OPEN)
+        decisions.of_answer(db, question)
 
 
 def answer_as_lead(
@@ -623,7 +625,9 @@ def pass_on(
             raise TaskError(f"question {number} isn't open any more")
 
 
-def object_to(state: Path, question: int, text: str, at: datetime) -> None:
+def object_to(
+    state: Path, question: int, text: str, at: datetime, device: str | None = None
+) -> None:
     """The operator sees an answer of the lead's differently. It never answers anything else."""
     with database(state) as db:
         db.execute("BEGIN IMMEDIATE")
@@ -636,6 +640,7 @@ def object_to(state: Path, question: int, text: str, at: datetime) -> None:
             raise TaskError("You've objected to this answer already. Comment on the card instead")
         fields = {"objection": text, "objected": utc(at)}
         _set(db, question, fields | {"undelivered": json.dumps(["card", "lead", "agent"])})
+        decisions.of_objection(db, question, device)
 
 
 # In words.
@@ -779,7 +784,3 @@ def listed(rows: list[dict[str, Any]]) -> str:
             if row["objection"]:
                 out += ["The operator sees it differently:", quoted(row["objection"])]
     return "\n".join(out)
-
-
-def week(at: datetime) -> datetime:
-    return at - timedelta(days=7)

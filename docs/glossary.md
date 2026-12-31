@@ -67,6 +67,10 @@ question round
   didn't deal with it in time. The lead can ask the operator a round of its own, which holds up no card.
   _Avoid:_ round, alone.
 
+decision
+  What the operator decided, or what the {term}`lead` answered for them, with a number that stays, such as D12. t3rig records
+  what happens on its pages by itself, and the lead writes down what's decided in T3. A later one can replace it.
+
 conversation
   A `talks` step's thread across its question rounds, from its first prompt to its ending line.
 

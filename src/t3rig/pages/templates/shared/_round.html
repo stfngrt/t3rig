@@ -41,13 +41,11 @@
 </form>
 {% endmacro %}
 
-{# `alone`: not on its card, so it says which one. #}
-{% macro given(q, key, alone=False) %}
+{% macro given(q, key) %}
 <li data-given="{{ q.id }}" data-by="{{ q.who if q.answered }}">
   <h4>{{ "Its questions" if q.whole else q.title|in_line }}</h4>
-  {% if alone %}<p class="fact"><a href="/cards/{{ q.card }}">{{ q.ref }} {{ q.card_title }}</a> · {{ q.step }} · {{ q.answered|on }}</p>{% endif %}
   {% if q.answered %}
-  <p class="fact">{{ q.who }}{% if q.how == "t3" and q.link %}: <a href="{{ q.link }}">open its thread</a>{% endif %}{% if not alone %} · {{ q.answered|on }}{% endif %}</p>
+  <p class="fact">{{ q.who }}{% if q.how == "t3" and q.link %}: <a href="{{ q.link }}">open its thread</a>{% endif %} · {{ q.answered|on }}</p>
   {% if q.answer %}<div class="said">{{ q.answer|markdown(5) }}</div>{% endif %}
   {% if q.reason %}<div class="said fact">{{ ("Because: " ~ q.reason)|markdown(5) }}</div>{% endif %}
   {% if q.said %}<div class="said fact">{{ ("Your words, as the lead gives them: " ~ q.said)|markdown(5) }}</div>{% endif %}

@@ -1,5 +1,5 @@
-"""Moving cards, choosing their workflow and answering them from the pages. The tracker still holds
-the state: each change is made there first."""
+"""Moving cards, choosing their workflow and answering them from the pages, and changing the lead's
+entries in "Decisions". The tracker still holds the state: each change is made there first."""
 
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -14,6 +14,7 @@ from t3rig.config.project import APPROVE
 from t3rig.pages.snapshot import many, stop
 from t3rig.services import CODE_HOSTS, TRACKERS
 from t3rig.services.boards import Card, TrackerError, by_person, card_ref
+from t3rig.store import decisions
 from t3rig.t3.threads import TaskError
 from t3rig.work import questions
 from t3rig.work.prompts import is_there, unmarked
@@ -85,8 +86,47 @@ def moves(server: "BoardServer") -> APIRouter:
             finally:
                 server.refresh()  # After a failure too: the page then shows what's really there.
 
+    def device(request: Request) -> str | None:
+        """The name of the paired device that asks, if it's one."""
+        if (known := request.scope.get("device")) is None:
+            return None
+        return server.devices.known.get(known, {}).get("name") or "another device"
+
+    def decided(request: Request, card: Card, said: str = "") -> None:
+        """The person's yes, no or text, `said`, has moved this card to Ready. `card` is as it was
+        before. Trying again to go live decides nothing."""
+        run = scheduler.runs.get(card.id, {})
+        if "live" in run or card.state == "ready":
+            return
+        try:
+            steps = scheduler.history.read(cards=[card.id])
+            spec = (stop(scheduler, card, steps) or {}).get("kind") == "spec"
+            what, about = "Start again", card.title
+            if spec:
+                what, about = "Approved", f"The spec: {card.title}"
+            elif card.state is None:
+                what = "Approved"
+            elif card.state == APPROVE:
+                what, about = "Sent back", f"The merge request: {card.title}"
+            elif card.state == "blocked":
+                what = "Go on"
+            decisions.record(
+                scheduler.path,
+                scheduler.clock(),
+                device(request),
+                what="" if said else what,
+                said=said,
+                about=about,
+                card=card.id,
+                card_title=card.title,
+                thread=run.get("link") or (steps[-1]["link"] if steps else None),
+            )
+        except TaskError as error:  # The card has moved all the same.
+            server.log(f"Couldn't keep the decision about {card.ref}: {error}")
+
     @router.post("/api/cards/{card_id}/move")
     def move(
+        request: Request,
         card_id: str,
         origin: Annotated[str, Body(alias="from")],
         to: Annotated[str, Body()],
@@ -108,6 +148,8 @@ def moves(server: "BoardServer") -> APIRouter:
                     409, f"{card.ref} has moved to {names[card.state or '']} in the meantime"
                 )
             scheduler.move(card, to or None)
+            if to == "ready":
+                decided(request, card)
         return server.fragment("board")
 
     def waiting(card: Card, key: str, then: str) -> str:
@@ -139,6 +181,7 @@ def moves(server: "BoardServer") -> APIRouter:
 
     @router.post("/api/cards/{card_id}/answer", response_class=PlainTextResponse)
     def answer(
+        request: Request,
         card_id: str,
         key: Annotated[str, Body()],
         text: Annotated[str, Body()] = "",
@@ -193,6 +236,7 @@ def moves(server: "BoardServer") -> APIRouter:
                 again = "Try again: it isn't posted twice." if text else "Try again."
                 then = f"{posted} couldn't be moved to {ready}.{kept} {again}"
                 raise failure(tracker, then, error) from error
+            decided(request, card, text)
         return f"{'Posted' if text else 'Accepted' if accept else 'Done'}: {card.ref} is in {ready}"
 
     def person(text: str) -> str:
@@ -208,10 +252,7 @@ def moves(server: "BoardServer") -> APIRouter:
     ) -> dict[str, Any]:
         """Keep the person's answers, each by itself, so that one that's refused holds up none.
         Takes no lock that a poll holds, and asks no service. The next poll does the rest."""
-        name = None
-        if (device := request.scope.get("device")) is not None:
-            name = server.devices.known.get(device, {}).get("name") or "another device"
-        sent, refused = [], []
+        name, sent, refused = device(request), [], []
         for given in answers:
             try:
                 text, at = person(given.text), scheduler.clock()
@@ -225,17 +266,37 @@ def moves(server: "BoardServer") -> APIRouter:
         return {"sent": sent, "refused": refused}
 
     @router.post("/api/questions/{question}/objection", response_class=PlainTextResponse)
-    def objection(question: int, text: Annotated[str, Body(embed=True)]) -> str:
+    def objection(request: Request, question: int, text: Annotated[str, Body(embed=True)]) -> str:
         """The person sees an answer of the lead's differently. The next poll posts it."""
         try:
             text = person(text)
             if not text:
                 raise TaskError("Write something first")
-            questions.object_to(scheduler.path, question, text, scheduler.clock())
+            at = scheduler.clock()
+            questions.object_to(scheduler.path, question, text, at, device(request))
         except TaskError as error:
             raise HTTPException(400, str(error)) from error
         server.poll_soon()
         return "Sent. It goes on the card, and to the lead"
+
+    @router.post("/api/decisions/{number}/correct")
+    def correct(number: int, text: Annotated[str, Body(embed=True)]) -> str:
+        """What the lead wrote down, in better words. Returns the decision as the list shows it."""
+        try:
+            decisions.correct(scheduler.path, number, person(text))
+        except TaskError as error:
+            raise HTTPException(400, str(error)) from error
+        server.announce()
+        return server.decision_row(number)
+
+    @router.post("/api/decisions/{number}/remove", response_class=PlainTextResponse)
+    def remove(number: int) -> str:
+        try:
+            decisions.remove(scheduler.path, number, scheduler.clock())
+        except TaskError as error:
+            raise HTTPException(400, str(error)) from error
+        server.announce()
+        return "Removed"
 
     @router.post("/api/cards/{card_id}/workflow")
     def workflow(card_id: str, choice: Annotated[str, Body(embed=True)]) -> str:

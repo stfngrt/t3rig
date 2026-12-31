@@ -24,14 +24,17 @@ def views(state: Path, found: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def _view(row: dict[str, Any], question: dict[str, Any] | None) -> dict[str, Any]:
     """`asked` is the question it answers, or what it was about. `what` is on one line in a list,
-    and `long` is what of it needs more. `missing` is where it was answered, if nobody wrote down
-    how."""
+    and `long` is what of it needs more. `body` is the text below the question, or a
+    whole text that isn't in t3rig's form, if `asked` can't show all of it. `missing` is where it
+    was answered, if nobody wrote down how."""
     asked = row["about"] or ""
     what, said, because = (row[key] or "" for key in ("what", "said", "because"))
-    long, options = None, []
+    long, options, body = None, [], ""
     if question:
-        whole = one_line(question["body"])[: questions.TITLE]
-        asked = whole if question["whole"] else question["title"]
+        asked, body = question["title"], question["body"] or ""
+        if question["whole"]:
+            asked = one_line(body)[: questions.TITLE]
+            body = "" if asked == body.strip() else body
     if question and row["objection"]:
         what = question["objection"]
     elif question:
@@ -50,6 +53,7 @@ def _view(row: dict[str, Any], question: dict[str, Any] | None) -> dict[str, Any
     missing = {"t3": "Answered in T3", "comment": "Answered in a comment"}.get(row["how"], "")
     return row | {
         "asked": asked,
+        "body": body,
         "what": what,
         "long": long if any(x in long for x in SOME) else "",
         "said": said,
@@ -75,7 +79,7 @@ def search(state: Path, text: str, card: str | None = None) -> list[dict[str, An
     card's title, or as their number or their card's."""
     words, found = text.casefold().split(), []
     for row in views(state, decisions.read(state, card)):
-        keys = ("asked", "what", "said", "because", "card_title")
+        keys = ("asked", "body", "what", "said", "because", "card_title")
         texts = "\n".join(row[key] or "" for key in keys).casefold()
         ref = row["ref"].casefold()
         numbers = (f"d{row['id']}", ref, ref.removeprefix("#"))
@@ -139,6 +143,7 @@ def in_full(state: Path, wanted: int) -> str:
     if d["removed"]:
         return f"D{wanted} was removed."
     out = _entry(d, str)
+    out += [f"  About the question: {d['body']}"] if d["body"] else []
     out += [f"  In their words: {d['said']}"] if d["said"] else []
     out += [f"  Because: {d['because']}"] if d["because"] else []
     out += [f"  Choice: {x['text']}{': ' + x['meaning'] if x['meaning'] else ''}"

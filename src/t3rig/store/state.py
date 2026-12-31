@@ -101,6 +101,7 @@ SCHEMA = (
     whose TEXT, at TEXT, how TEXT, device TEXT, card TEXT, card_title TEXT, thread TEXT,
     about TEXT, question INTEGER UNIQUE, objection INTEGER UNIQUE, replaces INTEGER,
     what TEXT, said TEXT, because TEXT, written TEXT, command TEXT, removed TEXT, changed REAL)""",
+    "CREATE INDEX IF NOT EXISTS decisions_by_replaced ON decisions (replaces)",
 )
 # A database that has these tables says so with this number, so that they're only looked for once.
 SCHEMA_ID = crc32("".join(SCHEMA).encode()) >> 1  # SQLite takes 31 bits.

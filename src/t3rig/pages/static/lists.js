@@ -17,12 +17,12 @@
   });
 
   // Something has finished since. The list follows only at its start: further down, and with more
-  // loaded, nobody should lose their place. Nor while a decision is open, where something can be written.
+  // loaded, nobody should lose their place. Nor while a decision is open, or has a text that isn't sent.
   let stale = false;
   const markIn = (html) => html.match(/data-mark="([^"]*)"/)?.[1];
-  const open = () => list.querySelector(".decision > [open]");
+  const inUse = () => list.querySelector(".decision > [open]") || [...list.querySelectorAll(".decision textarea")].some((x) => x.value !== x.defaultValue);
   const follow = () => {
-    if (!stale || open() || scrollY > 200 || new URLSearchParams(location.search).has("shown")) return;
+    if (!stale || inUse() || scrollY > 200 || new URLSearchParams(location.search).has("shown")) return;
     stale = false;
     htmx.trigger(find, "refresh");
   };
@@ -33,9 +33,10 @@
   });
   document.addEventListener("scroll", follow, { passive: true });
   list.addEventListener("toggle", follow, true);
+  document.addEventListener("decisions:removed", follow);
   document.addEventListener("htmx:beforeSwap", (event) => {
-    if (event.detail.requestConfig?.triggeringEvent?.type !== "refresh" || !open()) return;
-    event.detail.shouldSwap = false; // It was opened while the list was on its way.
+    if (event.detail.requestConfig?.triggeringEvent?.type !== "refresh" || !inUse()) return;
+    event.detail.shouldSwap = false; // It was opened or written in while the list was on its way.
     stale = true;
   });
 

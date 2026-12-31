@@ -608,6 +608,17 @@ def test_decisions_are_looked_up_corrected_and_replaced(go, asked, page):  # noq
     expect(first).to_have_class(re.compile("replaced"))
     expect(page.locator("#count-me")).to_have_text("3")
 
+    # What's written stays too when its row is folded, or when another one is removed.
+    third = page.locator("#D3")
+    third.locator("summary").first.click()
+    third.get_by_text("Correct or remove").click()
+    third.get_by_label("What was decided").fill("Three coats")
+    third.locator("summary").first.click()
+    old = page.locator("[data-mark]").get_attribute("data-mark")
+    go("t3rig", "one", "decide", "Then dry it", "--said", "dry it")
+    page.wait_for_function(
+        "old => document.querySelector('[data-mark]').dataset.mark !== old", arg=old
+    )
     second.locator("summary").first.click()
     second.get_by_text("Correct or remove").click()
     second.get_by_label("What was decided").fill("Paint it green")
@@ -621,6 +632,12 @@ def test_decisions_are_looked_up_corrected_and_replaced(go, asked, page):  # noq
     page.once("dialog", lambda dialog: dialog.accept())
     second.get_by_role("button", name="Remove D2").click()
     expect(rows).to_have_count(3)
+    expect(third.get_by_label("What was decided")).to_have_value("Three coats")
+    third.locator("summary").first.click()
+    third.get_by_role("button", name="Save").click()
+    expect(third.locator(".what")).to_have_text("Three coats")
+    third.locator("summary").first.click()
+    expect(rows).to_have_count(4)  # Now the list has followed: D5 is there.
     page.goto(f"{asked}/decisions/2")
     expect(page.get_by_text("D2 was removed")).to_be_visible()
 
@@ -1027,6 +1044,8 @@ def test_no_page_is_wider_than_a_phone_and_no_text_scrolls_in_a_box(go, asked, p
         for size in ("normal", "large", "larger"):
             phone.evaluate("size => { document.documentElement.dataset.text = size; }", size)
             assert fits(phone), (path, size)
+            label = "parseFloat(getComputedStyle(document.querySelector('.rail a')).fontSize)"
+            assert phone.evaluate(label) == {"normal": 12, "large": 13.5, "larger": 15}[size]
             assert path != "/settings" or picker.bounding_box()["width"] >= 40, size
         assert not phone.evaluate("""() => [...document.querySelectorAll(".said, .said *")]
           .some((x) => !x.matches("pre, table")

@@ -260,7 +260,8 @@ def _shown(row: dict[str, Any]) -> dict[str, Any]:
 
 def _find(state: Path, where: str, *values: Any) -> list[dict[str, Any]]:
     with database(state) as db:
-        found = rows(db, f"SELECT * FROM questions WHERE {where}", values)
+        query = f"SELECT *, {decisions.REPLACED} AS replaced_by FROM questions WHERE {where}"
+        found = rows(db, query, values)
     return [_shown(row) for row in found]
 
 
@@ -631,13 +632,16 @@ def object_to(
     """The operator sees an answer of the lead's differently. It never answers anything else."""
     with database(state) as db:
         db.execute("BEGIN IMMEDIATE")
-        found = rows(db, "SELECT * FROM questions WHERE id = ?", (question,))
+        query = f"SELECT *, {decisions.REPLACED} AS replaced_by FROM questions WHERE id = ?"
+        found = rows(db, query, (question,))
         if not found or found[0]["answered_by"] != LEAD:
             raise TaskError("The lead has given no such answer")
         if found[0]["objection"]:
             if found[0]["objection"] == storable(text):
                 return
             raise TaskError("You've objected to this answer already. Comment on the card instead")
+        if newer := found[0]["replaced_by"]:
+            raise TaskError(f"D{newer} has replaced this answer. Comment on the card instead")
         fields = {"objection": text, "objected": utc(at)}
         _set(db, question, fields | {"undelivered": json.dumps(["card", "lead", "agent"])})
         decisions.of_objection(db, question, device)

@@ -10,6 +10,7 @@ import sqlite3
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 from t3rig.store.finished import changed, rows, utc
 from t3rig.store.state import database, storable
@@ -18,6 +19,9 @@ from t3rig.t3.threads import TaskError
 # Each with the newest one that replaced it.
 EVERY = """SELECT *, (SELECT max(id) FROM decisions AS newer
     WHERE newer.replaces = decisions.id AND newer.removed IS NULL) AS replaced_by FROM decisions"""
+# The newest one that replaced a question's answer.
+REPLACED = """(SELECT max(newer.id) FROM decisions AS old JOIN decisions AS newer
+    ON newer.replaces = old.id AND newer.removed IS NULL WHERE old.question = questions.id)"""
 # Answers and objections without a decision, in the order they were given.
 MISSING = """SELECT answered, 0, id FROM questions WHERE answered IS NOT NULL
     AND id NOT IN (SELECT question FROM decisions WHERE question IS NOT NULL)
@@ -35,9 +39,20 @@ def _add(db: sqlite3.Connection, fields: dict[str, Any]) -> int:
 
 
 def _question(db: sqlite3.Connection, question: int) -> dict[str, Any]:
-    if not (found := rows(db, "SELECT * FROM questions WHERE id = ?", (question,))):
+    if not (found := rows(db, "SELECT * FROM questions WHERE id = ?", (str(question),))):
         raise TaskError(f"there's no question with the id {question}")
     return found[0]
+
+
+def _thread(db: sqlite3.Connection, row: dict[str, Any]) -> str | None:
+    """The link to a question's thread. t3rig only knows the id of the lead's, whose link is like
+    that of any step's."""
+    if row["link"] or not row["thread"]:
+        return row["link"]
+    known = "SELECT link, thread FROM steps WHERE link <> '' AND thread <> '' ORDER BY id DESC"
+    link, other = db.execute(known).fetchone() or ("", "")
+    start = link.removesuffix(quote(other, safe=""))
+    return start + quote(row["thread"], safe="") if start != link else None
 
 
 def of_answer(db: sqlite3.Connection, question: int) -> int:
@@ -47,15 +62,18 @@ def of_answer(db: sqlite3.Connection, question: int) -> int:
         return known[0]
     row = _question(db, question)
     fields = {"whose": row["answered_by"], "at": row["answered"], "how": row["how"]}
-    fields |= {"device": row["device"], "thread": row["link"], "question": question}
+    fields |= {"device": row["device"], "thread": _thread(db, row), "question": question}
     return _add(db, fields | {key: row[key] for key in ("card", "card_title")})
 
 
 def of_objection(db: sqlite3.Connection, question: int, device: str | None = None) -> None:
-    """The operator's objection to this answer is a decision too, and replaces the lead's."""
+    """The operator's objection to this answer is a decision too. It replaces the lead's, or what
+    did that before an older t3rig took the objection."""
     row, replaced = _question(db, question), of_answer(db, question)
+    while newer := _row(db, replaced)["replaced_by"]:
+        replaced = newer
     fields = {"whose": "operator", "at": row["objected"], "how": "device" if device else "page"}
-    fields |= {"device": device, "thread": row["link"], "objection": question}
+    fields |= {"device": device, "thread": _thread(db, row), "objection": question}
     fields |= {key: row[key] for key in ("card", "card_title")}
     _add(db, fields | {"replaces": replaced})
 
@@ -91,7 +109,7 @@ def write(
     replaces: int | None = None,
 ) -> int:
     """What `t3rig decide` does, and the decision's number. `card` is its id and title. The same
-    once more changes nothing."""
+    once more changes nothing, also if it was removed since."""
     fields = {"what": " ".join(what.split()), "said": said.strip(), "because": because.strip()}
     if not fields["what"] or not fields["said"]:
         raise TaskError("say what was decided, and give the operator's own words with --said")
@@ -105,7 +123,7 @@ def write(
         db.execute("BEGIN IMMEDIATE")
         same = "SELECT id FROM decisions WHERE command = ?"
         if known := db.execute(same, (fields["command"],)).fetchone():
-            return known[0]
+            return _known(db, known[0])["id"]
         if replaces is not None:
             old = _known(db, replaces)
             if old["replaced_by"]:
@@ -127,21 +145,26 @@ def _fill_in(
     if card and card[0] != row["card"]:
         raise TaskError(f"question {question} is about another card, {row['card'] or 'none'}")
     number = of_answer(db, question)
-    if fields["replaces"] == number:
-        raise TaskError(f"D{number} can't replace itself")
+    if (fields["replaces"] or 0) >= number:  # Or two could replace each other.
+        raise TaskError(f"D{number} can only replace an earlier decision")
     if _known(db, number)["written"]:
         raise TaskError(f"question {question} is filled in already, as D{number}")
     _change(db, number, fields)
     return number
 
 
+def _row(db: sqlite3.Connection, number: int) -> dict[str, Any] | None:
+    # As text, since a number can be too long for SQLite's own.
+    return next(iter(rows(db, f"{EVERY} WHERE id = ?", (str(number),))), None)
+
+
 def _known(db: sqlite3.Connection, number: int) -> dict[str, Any]:
     """A decision that's still there."""
-    if not (found := rows(db, f"{EVERY} WHERE id = ?", (number,))):
+    if not (found := _row(db, number)):
         raise TaskError(f"there's no decision D{number}")
-    if found[0]["removed"]:
+    if found["removed"]:
         raise TaskError(f"D{number} was removed")
-    return found[0]
+    return found
 
 
 def _change(db: sqlite3.Connection, number: int, fields: dict[str, Any]) -> None:
@@ -168,7 +191,7 @@ def correct(state: Path, number: int, what: str) -> None:
 
 def remove(state: Path, number: int, at: datetime) -> None:
     """Empty an entry of the lead's. Its number stays used, also for its question."""
-    gone = ("what", "said", "because", "card", "card_title", "thread", "replaces", "command")
+    gone = ("what", "said", "because", "card", "card_title", "thread", "replaces")
     with database(state) as db:
         db.execute("BEGIN IMMEDIATE")
         _written(db, number)
@@ -189,7 +212,7 @@ def read(state: Path, card: str | None = None) -> list[dict[str, Any]]:
 def one(state: Path, number: int) -> dict[str, Any] | None:
     """This one, also if it was removed."""
     with database(state) as db:
-        return next(iter(rows(db, f"{EVERY} WHERE id = ?", (number,))), None)
+        return _row(db, number)
 
 
 def mark(state: Path) -> float:

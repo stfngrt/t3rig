@@ -690,7 +690,7 @@ def test_a_paired_phone_does_what_the_page_here_does(go, away, phone):  # noqa: 
     go("add", "one", "2", "--title", "A shed " + "with-a-long-name-" * 9, "--column", "none")
     phone.goto(f"{away}/board")
     empty = phone.get_by_role("region", name="Done", exact=True)
-    assert empty.bounding_box()["width"] < 60  # A strip, so the cards have the room.
+    expect(empty).to_have_css("width", "46px")  # A strip, so the cards have the room.
     phone.get_by_label("Move #2 to").select_option("Ready")
     expect(phone.get_by_role("region", name="Ready", exact=True)).to_contain_text("A shed")
     go("wait", "one", "2", "Ready")

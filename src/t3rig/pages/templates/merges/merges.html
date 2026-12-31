@@ -2,7 +2,7 @@
 {% block title %}Merge requests{% endblock %}
 {% block head %}<script src="/static/lists.js" defer></script>{% endblock %}
 {% block main %}
-<div class="list-page">
+<div class="middle list-page">
 <header class="top"><h1>Merge requests</h1></header>
 <div sse-swap="merges">{{ merges|safe }}</div>
 <h2 class="part" id="finished">{% if found.card %}Merged and closed, of card {{ found.ref }}{% else %}Merged and closed{% endif %}</h2>

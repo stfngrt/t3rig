@@ -47,7 +47,21 @@ const redraw = (form) => {
     summary.textContent = more.join(", ") || summary.dataset.nothing || "nothing special";
   }
   if (stepsOf(form)) drawSteps(form);
+  if (form.querySelector("[data-color]")) drawColor(form);
 };
+
+// The main colour. A hidden field has it, or nothing for the theme's own.
+const drawColor = (form) => {
+  const [color, whose, picker] = ["color", "whose", "picker"].map((x) => form.querySelector(`[data-${x}]`));
+  whose.value = color.value ? "own" : "";
+  picker.hidden = !color.value;
+  if (color.value) picker.value = color.value;
+};
+document.addEventListener("input", (event) => {
+  if (!event.target.matches("[data-whose], [data-picker]")) return;
+  const [color, whose, picker] = ["color", "whose", "picker"].map((x) => event.target.form.querySelector(`[data-${x}]`));
+  color.value = whose.value && picker.value;
+});
 
 // Error messages, beside the field they're about.
 const clearErrors = (form) => {
@@ -98,14 +112,24 @@ const send = async (path, body, form) => {
   return null;
 };
 
+// The look as another copy of this page has it, on <html>: see _look.html.
+const showLook = (other) => {
+  const root = document.documentElement;
+  for (const name of ["data-theme", "data-own", "data-mode", "data-text", "style"])
+    if (other.hasAttribute(name)) root.setAttribute(name, other.getAttribute(name));
+    else root.removeAttribute(name);
+};
+
 // Each part that's shown as it was before, new. One with something that isn't saved stays, or if it's the form
 // that was just `saved`, gets back what was typed since.
 const refresh = async (saved = null, sent = {}) => {
   const load = async (address) => new DOMParser().parseFromString(await (await fetch(address)).text(), "text/html");
   const parts = [];
   try {
-    for (const address of [location.href, ...[...document.querySelectorAll("[data-source]")].map((x) => x.dataset.source)])
-      parts.push(...(await load(address)).querySelectorAll("[data-fresh]"));
+    const now = await load(location.href);
+    showLook(now.documentElement);
+    parts.push(...now.querySelectorAll("[data-fresh]"));
+    for (const other of document.querySelectorAll("[data-source]")) parts.push(...(await load(other.dataset.source)).querySelectorAll("[data-fresh]"));
   } catch {
     return; // It's saved all the same. The next load shows it.
   }

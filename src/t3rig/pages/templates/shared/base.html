@@ -10,7 +10,7 @@
 </svg>
 {% endmacro %}
 <!doctype html>
-<html lang="en">
+<html lang="en" {% include "shared/_look.html" %}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -21,6 +21,7 @@
   <script src="/static/sse.js"></script>
   {# Without defer: a button is there only once what it does is, or a quick press would be lost. #}
   <script src="/static/app.js"></script>
+  <link rel="stylesheet" href="/static/themes.css">
   <link rel="stylesheet" href="/static/page.css">
   {% block head %}{% endblock %}
 </head>

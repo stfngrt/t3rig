@@ -2,13 +2,13 @@
 {% from "shared/_round.html" import ask, current, earlier as rounds %}
 {% set ready = board.columns|selectattr("state", "equalto", "ready")|map(attribute="name")|first %}
 {% set results = {"done": "done", "changes": "sent the card back", "blocked": "stopped", "waiting": "waits for other cards", "withdrawn": "withdrawn", "current": ("waits for your answer" if card.need and (not card.round or card.round.mine or card.needs_input) else "waits for an answer") if card and card.talking else "at work", "next": "comes next"} %}
-<div data-unit="{{ ref }}">
+<div data-unit="{{ ref }}" class="open-card" data-state="{{ board.columns|selectattr("name","equalto",column)|map(attribute="state")|first if card else "" }}">
 {% if not card %}
 <header class="top"><h1>{{ ref }} isn’t on the board any more</h1></header>
 {% if finished %}<p><a href="">See what came of it</a></p>{% endif %}
 {% else %}
 <header class="top">
-  <p class="fact">{{ card.ref }} · {{ column }} · {{ card.workflow or ("workflow::" ~ default ~ " (default)" if default else "no workflow") }}</p>
+  <p class="fact"><b class="pill">{{ column }}</b> {{ card.ref }} · {{ card.workflow or ("workflow::" ~ default ~ " (default)" if default else "no workflow") }}</p>
   <h1>{{ card.title }}</h1>
   <p class="links">
     <a href="{{ card.url }}">Open in the tracker</a>
@@ -17,6 +17,7 @@
   </p>
 </header>
 {% if finished %}<p><a href="">It’s finished: see what came of it</a></p>{% endif %}
+<div class="act">
 {% if card.need %}<p class="need{% if card.waits %} waits{% endif %}">{{ card.need_here if card.stop and card.need_here else card.need }}</p>
 {% elif card.waiting_for %}<p>Waiting for {{ card.waiting_for|join(", ") }}</p>
 {% elif card.starts %}<p>{{ card.starts }}</p>{% endif %}
@@ -35,7 +36,8 @@
 </section>
 {% endif %}
 {% if card.stop and not card.round %}{{ answer(card, ready) }}{% endif %}
-{% if card.steps %}
+</div>
+<aside class="facts">{% if card.steps %}
 <h2 class="part">Steps</h2>
 <ol class="way">
   {% for step in card.steps %}
@@ -43,12 +45,14 @@
     {%- if step.round > 1 %} (round {{ step.round }}){% endif %} <span>{{ "later" if step.result == "next" and loop.previtem and loop.previtem.result == "next" else results.get(step.result, step.result) }}</span></li>
   {% endfor %}
 </ol>
-{% endif %}
+{% endif %}</aside>
+<div class="read">
 {% if earlier %}
 <h2 class="part">Earlier questions</h2>
 {{ rounds(earlier) }}
 {% endif %}
 <h2 class="part">{{ "The spec" if card.to_approve else "Description" }}</h2>
 {% if body.strip() %}<div class="said">{{ body|unmarked|markdown(3) }}</div>{% else %}<p class="fact">It has none.</p>{% endif %}
+</div>
 {% endif %}
 </div>

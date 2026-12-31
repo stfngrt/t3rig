@@ -2,7 +2,7 @@
 {% block title %}Done{% endblock %}
 {% block head %}<script src="/static/lists.js" defer></script>{% endblock %}
 {% block main %}
-<div class="list-page">
+<div class="middle list-page">
 <header class="top"><h1>Done</h1></header>
 <form action="/done" class="filter" role="search" autocomplete="off" data-find hx-get="/done/list" hx-target="[data-list]" hx-swap="innerHTML settle:0ms" hx-trigger="input delay:150ms, submit, refresh" hx-sync="this:replace">
   <div class="find"><input type="search" name="q" value="{{ found.q }}" maxlength="200" placeholder="Search finished cards" aria-label="Search finished cards"><kbd>/</kbd></div>

@@ -1,11 +1,12 @@
 {# Shown without pairing, so it says nothing about the project. It can't extend base.html. #}
 <!doctype html>
-<html lang="en">
+<html lang="en" {% include "shared/_look.html" %}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>Pair this device · t3rig</title>
+  <link rel="stylesheet" href="/static/themes.css">
   <link rel="stylesheet" href="/static/page.css">
   <script src="/static/pair.js" defer></script>
 </head>

@@ -1,13 +1,16 @@
 """The pages' own scripts, in a real browser, on a try-out from `tryout.py`: the real `t3rig` with
 stand-ins for GitLab, GitHub and T3. How to get the browser: docs/development.md."""
 
+import json
 import os
 import re
+from itertools import product
 
 import pytest
 from playwright.sync_api import Error, expect, sync_playwright
 
-from t3rig.config.project import load_project
+from t3rig.config.project import LOOK, load_project
+from tests.helpers import tryout
 from tests.helpers.test_tryout import MERGE, go, press  # noqa: F401
 from tests.store.test_finished import many
 
@@ -184,6 +187,10 @@ def test_the_links_to_the_questions_and_an_answer_that_isnt_sent_at_once(go, ask
     page.route("**/api/questions/answers", held.append)
     with page.expect_request("**/api/questions/answers"):
         page.get_by_role("button", name="Send 1 answer").click()
+    for _ in range(500):  # The request is seen a moment before it's held.
+        if len(held) < 2:
+            page.wait_for_timeout(10)
+    assert len(held) == 2, "the answers were sent, but the test didn't hold them"
     go("add", "one", "2", "--title", "Another", "--column", "Needs answer")
     go("wait", "one", "2", "Needs answer")
     held[1].continue_()
@@ -507,9 +514,12 @@ def test_finished_cards_work_with_the_keyboard_alone(finished, page):
     page.unroute("**/done/list*")
 
     keys.press("Enter")
-    tab_to(page.locator("details.long summary").first)
+    long = page.locator(".long").first
+    folded = long.bounding_box()["height"]
+    tab_to(long.get_by_role("button", name="Show all of it"))
     keys.press("Enter")
-    expect(page.locator("details.long[open] .said").first).to_be_visible()
+    expect(long.get_by_role("button", name="Fold it again")).to_be_focused()
+    assert long.bounding_box()["height"] > folded
     page.go_back()  # The browser's own key for it doesn't reach a page under test.
     expect(titles).to_have_count(60)
     expect(count).to_have_text("60 of 120 finished cards")
@@ -832,6 +842,199 @@ def test_a_setting_is_saved_in_tasks_yaml_survives_a_merge_and_goes_back(go, run
     expect(cards.get_by_label("Cards worked on at once")).to_have_value("1")
     expect(page.get_by_text("Not in git yet")).to_have_count(0)
     assert tasks.read_text() == merged
+
+
+# How the pages look.
+
+
+def test_the_look_is_chosen_on_its_page_and_cards_are_dragged_in_the_band(go, run, page, tmp_path):  # noqa: F811
+    address, tasks, root = run(), tmp_path / "one" / "app" / "tasks.yaml", page.locator("html")
+    go("add", "one", "1", "--title", "Paint it", "--column", "none")
+    page.goto(f"{address}/settings")
+    look = page.locator("form[data-fresh=look]")
+    save = look.get_by_role("button", name="Save", exact=True)
+    look.get_by_role("combobox", name="Theme").select_option("plum")
+    look.get_by_role("combobox", name="Main colour").select_option("own")
+    look.get_by_label("My own main colour").fill("#7a1f3d")
+    look.get_by_label("Light or dark").select_option("dark")
+    look.get_by_label("Board").select_option("band")
+    look.get_by_label("Text size").select_option("larger")
+    save.click()
+    chosen = {"data-theme": "plum", "data-own": "", "style": "--own: #7a1f3d", "data-mode": "dark"}
+    for name, value in (chosen | {"data-text": "larger"}).items():
+        expect(root).to_have_attribute(name, value)  # On this page at once.
+    expect(look.get_by_text("Not in git yet. In git: harbour")).to_be_visible()
+    text = tasks.read_text()
+    assert all(
+        x in text for x in ("theme: plum\n", "main_color: '#7a1f3d'\n", "text_size: larger\n")
+    )
+    look.get_by_role("combobox", name="Main colour").select_option("")
+    save.click()
+    expect(root).not_to_have_attribute("data-own", "")
+    assert "main_color" not in tasks.read_text()
+
+    go("halt", "one")
+    assert run() == address
+    page.goto(f"{address}/board")
+    expect(root).to_have_attribute("data-theme", "plum")
+    card = page.locator('.card[data-id="1"]')
+    for name in ("Needs answer", "Done"):  # Both are empty: one above in the band, one a strip.
+        column = page.get_by_role("region", name=name, exact=True)
+        card.drag_to(column, source_position={"x": 4, "y": 4})
+        expect(column.locator(card)).to_be_visible()
+        expect(card).not_to_have_attribute("aria-busy", "true")
+        go("wait", "one", "1", name)
+
+
+@pytest.mark.parametrize("text", ["normal", "larger"])
+def test_the_menus_of_a_card_cover_none_of_its_text(go, asked, page, text):  # noqa: F811
+    go("add", "one", "2", "--title", "Send a reminder the day before " * 3, "--column", "none")
+    page.set_viewport_size({"width": 1500, "height": 900})
+    page.goto(f"{asked}/board")
+    page.evaluate("text => { document.documentElement.dataset.text = text; }", text)
+    for id in ("1", "2"):
+        card = page.locator(f'.card[data-id="{id}"]')
+        card.hover()
+        expect(card.locator(".controls")).to_have_css("opacity", "1")
+        covered = card.evaluate("""card => {
+          const menus = card.querySelector(".controls"), box = menus.getBoundingClientRect(), found = [];
+          const texts = document.createTreeWalker(card, NodeFilter.SHOW_TEXT), range = new Range();
+          while (texts.nextNode()) {
+            if (menus.contains(texts.currentNode) || !texts.currentNode.data.trim()) continue;
+            range.selectNodeContents(texts.currentNode);
+            if ([...range.getClientRects()].some((x) =>
+              x.left < box.right && x.right > box.left && x.top < box.bottom && x.bottom > box.top)) found.push(texts.currentNode.data);
+          }
+          return found;
+        }""")  # noqa: E501
+        assert not covered, id
+
+
+def test_every_page_has_its_title_at_the_same_place(asked, page):
+    def left(path):
+        page.goto(f"{asked}{path}")
+        return page.get_by_role("heading", level=1).bounding_box()["x"]
+
+    paths = ["/merge-requests", "/done", "/settings", "/settings/tags"]
+    paths += ["/settings/role?name=implement", "/settings/workflow?name=change"]
+    assert {path: left(path) for path in paths} == dict.fromkeys(paths, left("/needs"))
+
+
+def test_the_keyboard_skips_what_is_folded_away_until_it_is_opened(finished, page, tmp_path):
+    [db] = (tmp_path / "one").rglob("*.db")
+    many(db, 3, body="See [the plan](https://github.invalid/plan) for it.\n\n" * 40)
+    page.goto(f"{finished}/cards/3")
+    long = page.locator(".long", has=page.get_by_role("link", name="the plan"))
+    button, links = long.get_by_role("button"), long.get_by_role("link", name="the plan")
+    expect(button).to_have_attribute("aria-expanded", "false")
+    expect(links.last).to_have_attribute("tabindex", "-1")
+    links.first.focus()
+    reached = 1
+    while not button.evaluate("x => x === document.activeElement") and reached < 40:
+        page.keyboard.press("Tab")
+        reached += 1
+    assert 2 < reached < 10  # The links that can be read, and then the button.
+    expect(button).to_have_text("Show all of it")
+    page.keyboard.press("Enter")
+    expect(button).to_have_attribute("aria-expanded", "true")
+    page.keyboard.press("Shift+Tab")
+    expect(links.last).to_be_focused()
+
+
+def test_no_page_is_wider_than_a_phone_and_no_text_scrolls_in_a_box(go, asked, phone, tmp_path):  # noqa: F811
+    go("add", "one", "2", "--title", "one_long_name_" * 9, "--column", "Needs answer")
+    go("wait", "one", "2", "Needs answer")
+    phone.goto(asked)
+    phone.get_by_role("button", name="Write today’s paper").tap()
+    expect(phone.get_by_text("Writing today’s paper")).to_be_visible()
+    story = {"kicker": "k", "headline": "h", "summary": "s", "body": "b", "about": ["#2"]}
+    edition = {"stories": [story], "briefs": [], "risk": None, "next": None}
+    writer = tryout.until(
+        lambda: re.findall(r"(T\d+): [^\n]*aper[^\n]*running", go("show", "one")), 15
+    )
+    go("end", "one", writer[-1], f"```json\n{json.dumps(edition)}\n```")
+    phone.get_by_role("link", name="Read the story").tap()
+    expect(phone.get_by_role("heading", name="one_long_name")).to_be_visible()
+    told = phone.url.removeprefix(asked)
+    [db] = (tmp_path / "one").rglob("*.db")
+    many(db, 7, "Card number {} " + "with-a-long-name-" * 9)
+    paths = ["/", "/board", "/needs", "/cards/1", "/cards/7", "/cards/999", "/merge-requests"]
+    paths += ["/done", "/archive", "/settings", "/settings/changes", "/settings/tags"]
+    paths += ["/settings/role?name=implement", "/settings/workflow?name=change", told]
+    for path in paths:
+        phone.goto(f"{asked}{path}")
+        if path == "/settings/tags":
+            expect(phone.locator("form.tag").first).to_be_visible()
+        picker = phone.get_by_label("My own main colour")
+        if path == "/settings":
+            phone.get_by_role("combobox", name="Main colour").select_option("own")
+        for size in ("normal", "large", "larger"):
+            phone.evaluate("size => { document.documentElement.dataset.text = size; }", size)
+            assert fits(phone), (path, size)
+            assert path != "/settings" or picker.bounding_box()["width"] >= 40, size
+        assert not phone.evaluate("""() => [...document.querySelectorAll(".said, .said *")]
+          .some((x) => !x.matches("pre, table")
+            && /auto|scroll/.test(getComputedStyle(x).overflowY))"""), path
+
+
+# The lowest contrast of a text with what's behind it on this page, as the browser draws both.
+CONTRAST = """() => {
+  const pen = new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true }), known = {};
+  const rgba = (color) => known[color] ??= (() => {
+    pen.clearRect(0, 0, 1, 1);
+    pen.fillStyle = color;
+    pen.fillRect(0, 0, 1, 1);
+    const [r, g, b, a] = pen.getImageData(0, 0, 1, 1).data;
+    return [r, g, b, a / 255];
+  })();
+  const over = ([r, g, b, a], under) => [r, g, b].map((x, i) => x * a + under[i] * (1 - a));
+  const behind = (x) => {
+    if (!x) return [255, 255, 255];
+    const own = rgba(getComputedStyle(x).backgroundColor);
+    return own[3] === 1 ? own.slice(0, 3) : over(own, behind(x.parentElement));
+  };
+  const light = (color) => color.map((x) => x / 255).map((x) => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4))
+    .reduce((sum, x, i) => sum + x * [0.2126, 0.7152, 0.0722][i], 0);
+  let worst = [99, ""];
+  for (const x of document.querySelectorAll("body *")) {
+    const text = [...x.childNodes].filter((y) => y.nodeType === 3).map((y) => y.data).join("").trim();
+    if (!text || x.matches(":disabled, option, script") || !x.checkVisibility()) continue;
+    const back = behind(x), [a, b] = [light(over(rgba(getComputedStyle(x).color), back)), light(back)];
+    const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    if (ratio < worst[0]) worst = [ratio, `${x.tagName}.${x.className}: ${text.slice(0, 40)}`];
+  }
+  return worst;
+}"""  # noqa: E501
+TONES = "".join(f'<p class="kicker tone-{n}">Tone</p>' for n in range(4))
+TONES += '<p class="needs-line"><a href="/">Needs</a></p><p class="risk">Risk</p>'
+
+
+def test_every_theme_can_be_read_with_any_main_colour(asked, page, tmp_path):
+    [db] = (tmp_path / "one").rglob("*.db")
+    many(db, 7)
+    paths = ["/", "/board", "/needs", "/cards/1", "/cards/7", "/settings"]
+    for path in [*paths, "/settings/workflow?name=change"]:
+        page.goto(f"{asked}{path}")
+        if "workflow" in path:
+            expect(page.locator(".diagram .step").first).to_be_visible()
+        if path == "/":
+            page.evaluate(
+                "more => document.querySelector('.sheet').insertAdjacentHTML('beforeend', more)",
+                TONES,
+            )
+        for theme, mode in product(LOOK["theme"], ("light", "dark")):
+            for own in ("", "#ffffe0", "#0a0014", "#ff0000", "#00ff00"):
+                page.evaluate(
+                    """([theme, mode, own]) => {
+                      const root = document.documentElement;
+                      Object.assign(root.dataset, { theme, mode });
+                      root.toggleAttribute("data-own", !!own);
+                      root.style.setProperty("--own", own);
+                    }""",
+                    [theme, mode, own],
+                )
+                ratio, where = page.evaluate(CONTRAST)
+                assert ratio >= 4.5, (path, theme, mode, own, where)
 
 
 LONG = "\n".join(f"{n}. Look at \"it\": {{{{ x }}}} #{n}\t'end'" for n in range(1, 201))

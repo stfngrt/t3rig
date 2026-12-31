@@ -115,6 +115,7 @@ def test_without_pairing_no_address_gives_anything_away(rig):
     assert rig.state.read_bytes() == before and not reached
     # All that's open besides: the look and the script of the page for the code.
     loads = set(re.findall(r'(?:src|href)="([^"]+)"', code_page))
+    loads |= {"/static/figtree.woff2"}  # From its styles.
     assert loads == set(guard.OPEN)
     assert all(client.get(path).status_code == 200 for path in loads)
     assert client.post("/static/page.css").status_code == 401

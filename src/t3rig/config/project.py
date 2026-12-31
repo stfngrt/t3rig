@@ -46,6 +46,16 @@ ROLE_FIELDS = ("provider", "model", "effort", "mode", *FLAGS, "returns_to", "ins
 TASK_KEYS = {*ROLE_FIELDS, "skills"}
 FLOW_FIELDS = ("steps", "reviews", "then")
 REVIEWS = 2  # What a workflow has that says nothing.
+# How the pages look: what each setting can be, the first by default. `main_color` can also be any
+# color, and None is the theme's own.
+LOOK = {
+    "theme": ("harbour", "pine", "plum", "graphite", "clay", "rosewood"),
+    "main_color": (None,),
+    "light_or_dark": ("device", "light", "dark"),
+    "board_layout": ("row", "band"),
+    "text_size": ("normal", "large", "larger"),
+}
+USUAL_LOOK = {name: values[0] for name, values in LOOK.items()}
 LOWEST = ACCESS_LEVELS[0]  # The `mode` of a task that names none.
 
 
@@ -97,6 +107,7 @@ class Project:
     go_live: GoLive | None = None  # Run after a merge. Without it, the merge is the end.
     wake_lead: int | None = None  # Minutes without a message before the lead is woken.
     code: BoardConfig | None = None  # Where the code is, if `tasks.yaml` says. It has no states.
+    look: Mapping[str, str | None] = field(default_factory=USUAL_LOOK.copy)  # By name, as `LOOK`.
     source: Path | None = None  # Its tasks.yaml, which the Settings page writes.
 
     @property
@@ -240,6 +251,16 @@ def string(value: Any, where: str) -> str:
 def positive(value: Any, where: str) -> int:
     if type(value) is not int or value < 1:
         raise TaskError(f"{where} must be a positive integer")
+    return value
+
+
+def look_field(name: str, value: Any) -> str:
+    """One of `LOOK` that isn't left out, by its rules."""
+    if name == "main_color":
+        if not isinstance(value, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", value):
+            raise SettingError(f'{name} must be a color in quotes, such as "#2b4c80"', name)
+    elif value not in LOOK[name]:
+        raise SettingError(f"{name} must be one of {', '.join(LOOK[name])}", name)
     return value
 
 
@@ -394,6 +415,7 @@ def parse_project(text: str, path: Path, there: Callable[[Path], bool] = Path.ex
             "merge_requests",
             "go_live",
             "wake_lead_minutes",
+            *LOOK,
         },
     )
     cwd = (path.parent / string(data.get("cwd", "."), "cwd")).resolve()
@@ -479,5 +501,6 @@ def parse_project(text: str, path: Path, there: Callable[[Path], bool] = Path.ex
         go_live,
         wake_lead,
         code_config(data["code"]) if "code" in data else None,
+        USUAL_LOOK | {name: look_field(name, data[name]) for name in LOOK if name in data},
         path.absolute(),
     )

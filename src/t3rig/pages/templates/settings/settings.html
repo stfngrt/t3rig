@@ -5,6 +5,7 @@
 {% block head %}<script src="/static/settings.js"></script>{% endblock %}
 
 {% block main %}
+<div class="middle">
 <header class="top">
   <h1>Settings</h1>
   <p class="summary">Changes here are written into tasks.yaml in the project's main folder. Putting them into git is up to you. They count from the next decision or the next step that starts. Agents at work finish as they are.</p>
@@ -29,6 +30,26 @@
       </label>
       {{ ui.notes("default_workflow", "no workflow") }}
     </div>
+    {{ ui.save() }}
+  </form>
+
+  <form data-settings data-fresh="look" autocomplete="off">
+    <h2>Look</h2>
+    {{ ui.choice("theme", labels.theme, looks.theme) }}
+    <div class="{{ ui.marked('main_color') }}">
+      {# The hidden field has the colour, or nothing for the theme's own: see `drawColor` in settings.js. #}
+      <input hidden {{ ui.named("main_color") }} value="{{ (settings.main_color.value or "")|lower }}" data-color>
+      <div class="own-color">
+        <label>{{ labels.main_color }}
+          <select data-whose><option value="">the theme’s own</option><option value="own">my own</option></select></label>
+        <input type="color" value="#2b4c80" aria-label="My own main colour" data-picker>
+      </div>
+      <p class="hint">For links, buttons and the bar on the left. Its lightness is set so that text stays readable.</p>
+      {{ ui.notes("main_color", "the theme’s own") }}
+    </div>
+    {{ ui.choice("light_or_dark", labels.light_or_dark, looks.light_or_dark) }}
+    {{ ui.choice("board_layout", labels.board_layout, looks.board_layout) }}
+    {{ ui.choice("text_size", labels.text_size, looks.text_size) }}
     {{ ui.save() }}
   </form>
 
@@ -95,5 +116,6 @@
     <output class="error" role="status"></output>
   </section>
   {% endif %}
+</div>
 </div>
 {% endblock %}

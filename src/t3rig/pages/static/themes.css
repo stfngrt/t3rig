@@ -1,0 +1,122 @@
+/* The themes: each colour as light-dark(light, dark). page.css has what the names are for. Contrast meets WCAG AA. */
+:root {
+  color-scheme: light dark;
+  --amber: light-dark(#7d5014, #e6bf7c);
+  --alarm: light-dark(#a03030, #f0a09a);
+  --blue: light-dark(#33548a, #a3bfeb);
+  --green: light-dark(#35633f, #9dcfa6);
+  --teal: light-dark(#24605f, #8fcfcd);
+  --violet: light-dark(#634c8c, #cab4ee);
+  --grey: light-dark(#565d69, #aeb4be);
+  --you-fill: light-dark(#d3a048, #d9ae60);
+  --you-ink: #241803;
+  --paper: light-dark(#fcf9f1, #24211b);
+  --ink: light-dark(#1f1c17, #ece5d5);
+  --ink-soft: light-dark(#5d574b, #b7ad99);
+  --ink-line: light-dark(#dad3c3, #474134);
+  --ink-red: light-dark(#87332a, #e59a86);
+  --card-shadow: 0 1px 3px light-dark(#00000014, #0000);
+  --sheet-shadow: 0 10px 30px light-dark(#00000012, #0007);
+}
+:root[data-mode="light"] { color-scheme: light; }
+:root[data-mode="dark"] { color-scheme: dark; }
+:root, :root[data-theme="harbour"] {
+  --bg: light-dark(#f3f5f8, #0e1624);
+  --surface: light-dark(#ffffff, #162134);
+  --card: light-dark(#ffffff, #1d2a40);
+  --raised: light-dark(#e6eaf0, #24334c);
+  --text: light-dark(#1a2433, #e6ebf3);
+  --muted: light-dark(#525d6d, #a2aec0);
+  --line: light-dark(#d7dde5, #2d3c55);
+  --accent: light-dark(#2b4c80, #9dbbe8);
+  --accent-fill: light-dark(#22395c, #9dbbe8);
+  --accent-ink: light-dark(#ffffff, #0d1626);
+  --rail: light-dark(#1b2a41, #0a111d);
+  --rail-text: light-dark(#c0cad9, #a9b5c8);
+  --rail-on: light-dark(#2c3f5d, #22324c);
+}
+:root[data-theme="pine"] {
+  --bg: light-dark(#f4f5f3, #0f1513);
+  --surface: light-dark(#ffffff, #171f1c);
+  --card: light-dark(#ffffff, #1f2925);
+  --raised: light-dark(#e7eae6, #273430);
+  --text: light-dark(#1b2220, #e6ece9);
+  --muted: light-dark(#545d59, #a3afaa);
+  --line: light-dark(#d6dbd6, #303d38);
+  --accent: light-dark(#22594d, #8fcdb9);
+  --accent-fill: light-dark(#1f4a41, #8fcdb9);
+  --accent-ink: light-dark(#ffffff, #0c1a15);
+  --rail: light-dark(#1d2b27, #0a100e);
+  --rail-text: light-dark(#bcc9c4, #a8b5b0);
+  --rail-on: light-dark(#304540, #223029);
+}
+:root[data-theme="plum"] {
+  --bg: light-dark(#f6f4f7, #14101e);
+  --surface: light-dark(#ffffff, #1d182b);
+  --card: light-dark(#ffffff, #272038);
+  --raised: light-dark(#ebe6ee, #312945);
+  --text: light-dark(#262030, #ebe6f3);
+  --muted: light-dark(#5d566a, #b0a7c2);
+  --line: light-dark(#ddd6e2, #3c3353);
+  --accent: light-dark(#57427f, #c3b0ea);
+  --accent-fill: light-dark(#453465, #c3b0ea);
+  --accent-ink: light-dark(#ffffff, #1a1230);
+  --rail: light-dark(#2f2641, #100c19);
+  --rail-text: light-dark(#cbc3d8, #b5abc8);
+  --rail-on: light-dark(#463a5e, #30274a);
+}
+:root[data-theme="graphite"] {
+  --bg: light-dark(#f5f5f5, #121314);
+  --surface: light-dark(#ffffff, #1b1c1e);
+  --card: light-dark(#ffffff, #242628);
+  --raised: light-dark(#e9e9ea, #2e3033);
+  --text: light-dark(#1d1e20, #ebebed);
+  --muted: light-dark(#585a5e, #a9abb0);
+  --line: light-dark(#dadadc, #393b3f);
+  --accent: light-dark(#3b3e44, #d5d7dc);
+  --accent-fill: light-dark(#2b2d31, #dfe1e5);
+  --accent-ink: light-dark(#ffffff, #17181a);
+  --rail: light-dark(#232427, #0c0d0e);
+  --rail-text: light-dark(#c4c5c9, #acaeb3);
+  --rail-on: light-dark(#3a3c41, #292b2e);
+}
+:root[data-theme="clay"] {
+  --bg: light-dark(#f7f4f0, #17120e);
+  --surface: light-dark(#ffffff, #211a15);
+  --card: light-dark(#ffffff, #2b231c);
+  --raised: light-dark(#ede6de, #372d24);
+  --text: light-dark(#2a221c, #f0e9e1);
+  --muted: light-dark(#635950, #b8aca0);
+  --line: light-dark(#e0d7cc, #443a30);
+  --accent: light-dark(#85452a, #e3ab8d);
+  --accent-fill: light-dark(#6d3823, #e3ab8d);
+  --accent-ink: light-dark(#ffffff, #24130a);
+  --rail: light-dark(#35291f, #110d0a);
+  --rail-text: light-dark(#d3c7ba, #b9ada1);
+  --rail-on: light-dark(#4d3d30, #352a21);
+}
+:root[data-theme="rosewood"] {
+  --bg: light-dark(#f7f4f5, #170f12);
+  --surface: light-dark(#ffffff, #21171b);
+  --card: light-dark(#ffffff, #2c1f24);
+  --raised: light-dark(#eee5e8, #38292f);
+  --text: light-dark(#2c1f24, #f1e7ea);
+  --muted: light-dark(#64565b, #bba9af);
+  --line: light-dark(#e2d7db, #463439);
+  --accent: light-dark(#7d3049, #e6a5b9);
+  --accent-fill: light-dark(#64283c, #e6a5b9);
+  --accent-ink: light-dark(#ffffff, #260e17);
+  --rail: light-dark(#381f29, #110a0d);
+  --rail-text: light-dark(#d6c4cb, #bda9b0);
+  --rail-on: light-dark(#52303e, #382530);
+}
+/* The operator's own main colour, as --own on <html>: its hue stays, and its lightness is set so that text can be read. */
+:root[data-own] {
+  --accent: light-dark(oklch(from var(--own) .42 min(c, .12) h), oklch(from var(--own) .82 min(c, .09) h));
+  --accent-fill: light-dark(oklch(from var(--own) .36 min(c, .1) h), oklch(from var(--own) .82 min(c, .09) h));
+  --accent-ink: light-dark(#fff, oklch(from var(--own) .2 min(c, .04) h));
+  --rail: light-dark(oklch(from var(--own) .27 min(c, .05) h), oklch(from var(--own) .15 min(c, .02) h));
+  --rail-on: light-dark(oklch(from var(--own) .37 min(c, .06) h), oklch(from var(--own) .29 min(c, .04) h));
+}
+:root[data-text="large"] { font-size: 112.5%; }
+:root[data-text="larger"] { font-size: 125%; }

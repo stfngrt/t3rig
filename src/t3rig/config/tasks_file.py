@@ -13,7 +13,7 @@ from typing import Any
 import yaml
 
 from t3rig.checkout.worktrees import _git
-from t3rig.config.project import FLAGS, FLOW_FIELDS, LOWEST, REVIEWS, ROLE_FIELDS
+from t3rig.config.project import FLAGS, FLOW_FIELDS, LOWEST, REVIEWS, ROLE_FIELDS, USUAL_LOOK
 from t3rig.t3.threads import TaskError
 
 # Where a setting that's missing goes: behind the first of these that its mapping has.
@@ -62,6 +62,7 @@ def values(raw: dict[str, Any]) -> dict[str, Any]:
             "max_parallel": raw.get("max_parallel", 1),
             "wake_lead_minutes": raw.get("wake_lead_minutes"),
             "default_workflow": text(raw.get("default_workflow")),
+            **{name: raw.get(name, usual) for name, usual in USUAL_LOOK.items()},
         }
         defaults = {"mode": LOWEST, **FLAGS}
         for name, task in raw["tasks"].items():
@@ -113,6 +114,7 @@ def by_hand(one: dict[str, Any], other: dict[str, Any]) -> list[str]:
     both = entries(one).keys() & entries(other).keys()
     settings = {(kind, x, key) for kind, x in both for key in (*ROLE_FIELDS, *FLOW_FIELDS)}
     settings |= {("max_parallel",), ("wake_lead_minutes",), ("default_workflow",)}
+    settings |= {(name,) for name in USUAL_LOOK}
     flat = [flatten(raw) for raw in (one, other)]
     names = [
         x

@@ -12,8 +12,10 @@ from typing import TYPE_CHECKING, Any
 from t3rig.config import tasks_file
 from t3rig.config.project import (
     FLOW_FIELDS,
+    LOOK,
     LOWEST,
     ROLE_FIELDS,
+    USUAL_LOOK,
     Project,
     SettingError,
     check_effort,
@@ -22,6 +24,7 @@ from t3rig.config.project import (
     check_places,
     check_reviews,
     check_steps,
+    look_field,
     parse_project,
     positive,
     role_field,
@@ -36,7 +39,7 @@ if TYPE_CHECKING:
     from t3rig.work.scheduler import Scheduler
 
 KINDS = {"tasks": "role", "workflows": "workflow"}  # What the pages call them.
-TOP = ("max_parallel", "wake_lead_minutes", "default_workflow")
+TOP = ("max_parallel", "wake_lead_minutes", "default_workflow", *LOOK)
 USUAL_REVIEWS = 1  # What a new workflow has.
 
 
@@ -57,6 +60,7 @@ def setting(project: Project, name: str) -> Any:
             "max_parallel": project.parallel,
             "wake_lead_minutes": project.wake_lead,
             "default_workflow": project.default,
+            **project.look,
         }[name]
     kind, _, item = part(name).partition(".")
     key = name.rpartition(".")[2]
@@ -262,6 +266,8 @@ def normal(project: Project, name: str, value: Any) -> Any:
         return positive(value, name)
     if name == "default_workflow" or key == "then":
         return None if value is None else string(value, key or name)
+    if name in LOOK:
+        return USUAL_LOOK[name] if value is None else look_field(name, value)
     if where.startswith("tasks."):
         if key == "instructions" and isinstance(value, str):
             value = value.replace("\r\n", "\n")
@@ -297,6 +303,7 @@ def grafted(project: Project, new: Mapping[str, Any], plan: Plan, there: Project
         parallel=new.get("max_parallel", project.parallel),
         wake_lead=new.get("wake_lead_minutes", project.wake_lead),
         default=new.get("default_workflow", project.default),
+        look={name: new.get(name, value) for name, value in project.look.items()},
     )
     check_places(project.worktrees, project.parallel)
     check_links(tasks, flows, project.default)

@@ -2,6 +2,7 @@
 {% block title %}Archive{% endblock %}
 {% block side %}{% include "paper/_side.html" %}{% endblock %}
 {% block main %}
+<div class="middle">
 <header class="top"><h1>{% if q %}Papers that mention “{{ q }}”{% else %}Archive{% endif %}</h1></header>
 {% for month, papers in months %}
 <section class="month">
@@ -19,4 +20,5 @@
 {% else %}
 <p>{{ "No paper does." if q else "No papers yet." }}</p>
 {% endfor %}
+</div>
 {% endblock %}

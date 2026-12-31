@@ -162,6 +162,7 @@ class BoardServer:
         self.templates.filters["brief"] = brief
         self.templates.globals["login"] = LOGIN
         self.templates.globals["address"] = address
+        self.templates.globals["look"] = lambda: scheduler.project.look
         code = scheduler.project.code_host
         self.templates.globals["host"] = CODE_HOSTS[code.kind].name if code else ""
         self.tag_problems: dict[str, str] = {}  # Why a tag couldn't be created, by its name.

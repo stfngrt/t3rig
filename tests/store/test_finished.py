@@ -705,12 +705,11 @@ def test_an_excerpt_is_plain_text_around_the_word():
 
 
 def test_a_long_text_is_folded(pages):
-    assert folded("Short\n\n- one")["excerpt"] == ""
+    assert not folded("Short\n\n- one")["long"]
     text = f"## Why\n\n{'It is `long` and **wide**. ' * 100}"
-    assert folded(text)["excerpt"].startswith("Why: It is long and wide")
     add(pages.rig, "1", body=text, said="Short")
     page = pages.get()
-    assert page.count('<details class="long">') == 1 and "<code>long</code>" in page
+    assert page.count('<div class="long">') == 1 and "<code>long</code>" in page
 
 
 def test_a_thousand_finished_cards_answer_within_a_second(pages):

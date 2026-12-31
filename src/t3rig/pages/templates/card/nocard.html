@@ -1,7 +1,9 @@
 {% extends "shared/base.html" %}
 {% block title %}No such card{% endblock %}
 {% block main %}
+<div class="middle">
 <header class="top"><h1>{{ ref }} isn’t on the board</h1></header>
 {% if checked %}<p>There’s no such card, or t3rig has no copy of it. If it was closed just now, its copy is here in a moment. <a href="/done">All finished cards</a></p>
 {% else %}<p>t3rig hasn’t read the board yet. Try again in a moment.</p>{% endif %}
+</div>
 {% endblock %}

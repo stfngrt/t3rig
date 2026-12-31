@@ -1,0 +1,6 @@
+{# How every page looks, on <html>: themes.css has a style for each of these. #}
+{%- set x = look() -%}
+data-theme="{{ x.theme }}"
+{%- if x.main_color %} data-own style="--own: {{ x.main_color }}"{% endif %}
+{%- if x.light_or_dark != "device" %} data-mode="{{ x.light_or_dark }}"{% endif %}
+{%- if x.text_size != "normal" %} data-text="{{ x.text_size }}"{% endif %}

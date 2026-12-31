@@ -3,14 +3,16 @@ step, without a restart and after one."""
 
 import json
 import os
+import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import timedelta
+from importlib import resources
 
 import pytest
 from fastapi.testclient import TestClient
 
-from t3rig.config.project import load_project
+from t3rig.config.project import LOOK, load_project
 from t3rig.pages.app import create_app
 from t3rig.pages.page import BoardServer
 from t3rig.pages.snapshot import snapshot
@@ -256,6 +258,11 @@ WRONG = [
     ({"tasks.gone.model": "x"}, "gone isn't in tasks.yaml any more"),
     ({"workflows.gone.reviews": 1}, "gone isn't in tasks.yaml any more"),
     ({"default_workflow": "gone"}, "unknown default_workflow"),
+    ({"theme": "Pine"}, "theme must be one of harbour, pine"),
+    ({"light_or_dark": True}, "light_or_dark must be one of device"),
+    ({"board_layout": ["row"]}, "board_layout must be one of row, band"),
+    ({"text_size": 2}, "text_size must be one of normal"),
+    *(({"main_color": x}, "main_color must be a color") for x in ("navy", "#2b4", "#2b4c80 ", 7)),
     *(
         ({name: "x"}, "only in tasks.yaml")
         for name in (
@@ -293,6 +300,53 @@ def test_the_rules_of_tasks_yaml_count_for_the_two_together(rig, tmp_path):  # n
     answer = page(rig).post("/api/settings/back", json={"setting": "tasks.implement.model"})
     assert answer.status_code == 400 and "effort needs a model" in answer.json()["detail"]
     assert rig.project.tasks["implement"].model == "gpt-6"
+
+
+# How the pages look.
+
+
+LOOKS = {
+    "theme": "pine",
+    "main_color": "#7A1F3d",
+    "light_or_dark": "dark",
+    "board_layout": "band",
+    "text_size": "larger",
+}
+
+
+def test_the_look_is_on_every_page_after_a_restart_too_and_goes_back(rig):  # noqa: F811
+    usual, chosen = (
+        '<html lang="en" data-theme="harbour">',
+        (
+            '<html lang="en" data-theme="pine" data-own style="--own: #7A1F3d" data-mode="dark" '
+            'data-text="larger">'
+        ),
+    )
+    assert all(usual in page(rig).get(x).text for x in ("/", "/board", "/settings"))
+    assert 'class="band"' not in page(rig).get("/board").text
+    change(rig, **LOOKS)
+    for r in (rig, restart(rig)):
+        assert all(chosen in page(r).get(x).text for x in ("/", "/board", "/settings"))
+        assert 'class="band"' in page(r).get("/board").text
+    assert "theme: pine\n" in text_of(rig) and "main_color: '#7A1F3d'\n" in text_of(rig)
+    change(rig, main_color=None)
+    assert "main_color" not in text_of(rig) and "data-own" not in page(rig).get("/board").text
+    for name in LOOKS:
+        back(rig, name)
+    assert text_of(rig) == TASKS and usual in page(rig).get("/").text
+
+
+@pytest.mark.parametrize("name", LOOKS)
+def test_a_wrong_look_in_the_file_is_refused_by_name(tmp_path, name):
+    path = tmp_path / "tasks.yaml"
+    path.write_text(f"{TASKS}\n{name}: #2b4c80\n")  # Without quotes, that's a comment.
+    with pytest.raises(TaskError, match=f"^{name} must be "):
+        load_project(path)
+
+
+def test_every_theme_has_its_styles():
+    styles = resources.files("t3rig").joinpath("pages/static/themes.css").read_text()
+    assert set(re.findall(r'data-theme="(\w+)"', styles)) == set(LOOK["theme"])
 
 
 # Work that's going on.

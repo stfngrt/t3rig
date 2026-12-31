@@ -10,7 +10,7 @@
 {% macro at(key) %}{{ "workflows." ~ flow ~ "." if flow }}{{ key }}{% endmacro %}
 
 {% block main %}
-<div class="settings entry-page wide">
+<div class="middle settings entry-page wide">
 {{ ui.entry_top("workflows", "workflow", flow, copy) }}
 {{ ui.problems() }}
 {% if flow %}

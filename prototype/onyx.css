@@ -1,0 +1,20 @@
+/* The seventh theme. Goes into themes.css, before `:root[data-own]`, with "onyx" in `LOOK` in config/project.py. */
+:root[data-theme="onyx"] {
+  --bg: light-dark(#f8f8fa, #0b0b0e);
+  --surface: light-dark(#ffffff, #111115);
+  --card: light-dark(#ffffff, #18181d);
+  --raised: light-dark(#ededf2, #232329);
+  --text: light-dark(#1b1b21, #ededf1);
+  --muted: light-dark(#595964, #a1a1ac);
+  --line: light-dark(#dedee6, #2b2b33);
+  --accent: light-dark(#4842c0, #aaa8fb);
+  --accent-fill: light-dark(#4f49cb, #5f59dc);
+  --accent-ink: #ffffff;
+  --rail: light-dark(#f0f0f4, #08080a);
+  --rail-text: light-dark(#595964, #a1a1ac);
+  --rail-on: light-dark(#dfdfe8, #212127);
+  --rail-strong: light-dark(#1b1b21, #ffffff); /* page.css sets this on `:root`, which is weaker. */
+  --round: 10px;
+}
+/* The rail is light here in light mode, so the operator's own colour leaves it alone: in themes.css, the lines for
+   --rail and --rail-on in `:root[data-own]` move to `:root[data-own]:not([data-theme="onyx"])`. */

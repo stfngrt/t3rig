@@ -248,6 +248,8 @@ def snapshot(scheduler: Scheduler) -> dict[str, Any]:
             "merge_request": (run or {}).get("mr", {}).get("url")
             if card.state == APPROVE
             else None,
+            # The one t3rig knows from the card's last time in Approve, also while it's built again.
+            "tracked": (run or {}).get("mr", {}).get("url"),
             "merge_request_closed": bool((run or {}).get("closed")),
             "going_live": going_live and card.state == APPROVE,
             # Whether the work the person decides about was reviewed, as in the card's comment.

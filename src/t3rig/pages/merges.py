@@ -122,8 +122,9 @@ def view(
 
     def shown(card: dict[str, Any]) -> dict[str, Any]:
         url = card["merge_request"]
-        # Another one from the same branch isn't the one that t3rig follows and the card links to.
-        if request_row := by_url.get(url) if url else by_card.get(card["ref"]):
+        # Another one from the same branch counts only if the card doesn't link to one.
+        request_row = by_url.get(card["tracked"]) or (None if url else by_card.get(card["ref"]))
+        if request_row:
             card = card | {"request_label": request_row["label"], "request_url": request_row["url"]}
             if "size" in request_row:
                 card["size"] = request_row["size"]

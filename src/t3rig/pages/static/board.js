@@ -41,7 +41,21 @@
     }
   };
 
+  // A message about one need has its key in `needs`, and the one for many has all of theirs.
   let noted;
+  let group;
+  const singles = () => [...messages.children].filter((x) => x.needs && x !== group);
+  const regroup = (needs) => {
+    group.needs = needs;
+    const count = needs.length;
+    const title = `${count} ${singles().length ? "more " : ""}${count === 1 ? "needs" : "need"} you`;
+    if (count) group.querySelector("b").textContent = title;
+    else group.remove();
+  };
+  document.addEventListener("card:opened", ({ detail: id }) => {
+    for (const item of singles()) if (item.needs[0] === id) item.remove();
+    if (group?.isConnected) regroup(group.needs.filter((x) => x !== id));
+  });
   const notice = () => {
     const list = document.querySelector("[data-notices]");
     if (!list) return; // No successful poll yet.
@@ -49,25 +63,20 @@
     const key = (item) => item.dataset.ask ?? item.dataset.open;
     const fresh = all.filter((x) => noted && !noted.has(key(x)) && x.dataset.open !== panelView.opened());
     noted = new Set(all.map(key));
+    if (!group?.isConnected) group = null;
+    if (group) regroup(group.needs.filter((x) => noted.has(x)));
     if (!fresh.length) return;
-    const visible = [...messages.querySelectorAll("[data-count]")];
-    const count = visible.reduce((n, item) => n + Number(item.dataset.count), fresh.length);
-    const group = visible.find((item) => item.dataset.group !== undefined);
-    if (group || count > 3) {
+    if (group?.isConnected || singles().length + fresh.length > 3) {
       // One that's pointed at or focused stays, so that its link doesn't go away under the operator.
-      const single = visible.filter((item) => item !== group);
-      const kept = single.filter(inUse);
-      for (const item of single) if (!kept.includes(item)) item.remove();
-      const number = count - kept.length;
-      const title = `${number} ${kept.length ? "more " : ""}need you`;
-      const message = group ?? tell(title, "", "/needs");
-      message.querySelector("b").textContent = title;
-      Object.assign(message.dataset, { group: "", count: number });
-      message.stay();
+      const joining = singles().filter((item) => !inUse(item));
+      for (const item of joining) item.remove();
+      if (!group?.isConnected) group = tell("", "", "/needs");
+      regroup([...new Set([...(group.needs ?? []), ...joining.flatMap((x) => x.needs), ...fresh.map(key)])]);
+      group.stay();
     } else for (const item of fresh) {
       const id = item.dataset.open;
       const href = id ? `/cards/${encodeURIComponent(id)}` : "/needs";
-      tell(item.dataset.need, item.textContent, href, id).dataset.count = 1;
+      tell(item.dataset.need, item.textContent, href, id).needs = [key(item)];
     }
   };
 

@@ -8,7 +8,8 @@ const panelView = (() => {
   let opened = null;
   let source;
   let selected;
-  let first; // The tab that the card opens with.
+  let needs; // The tab with what the operator has to do, "" for none.
+  let due; // That tab, as long as it isn't shown yet.
   const current = () => board.querySelector(".card.open");
 
   const reach = () => {
@@ -23,13 +24,20 @@ const panelView = (() => {
       part.inert = !!opened && phone.matches;
     }
   };
+  // Scroll the board until the panel no longer covers this.
+  const uncover = (element) => {
+    if (!opened || phone.matches) return;
+    const covered = element.getBoundingClientRect().right - panel.getBoundingClientRect().left;
+    if (covered > 0) board.scrollLeft += covered + 12;
+  };
+  // Not for a click: what's clicked would move away under the pointer.
+  board.addEventListener("focusin", ({ target }) => {
+    if (target.matches(":focus-visible")) uncover(target.closest(".card") ?? target);
+  });
   const refresh = (reveal = false) => {
     for (const card of board.querySelectorAll(".card")) card.classList.toggle("open", card.dataset.id === opened);
     reach();
-    if (reveal && current() && !phone.matches) {
-      const covered = current().getBoundingClientRect().right - panel.getBoundingClientRect().left;
-      if (covered > 0) board.scrollLeft += covered + 12;
-    }
+    if (reveal && current()) uncover(current());
   };
   window.addEventListener("resize", reach);
 
@@ -62,14 +70,18 @@ const panelView = (() => {
   region.addEventListener("cards:shown", () => {
     panel.dataset.state = region.querySelector("[data-unit]").dataset.state;
     const tabs = panel.querySelector(".tabs");
-    const before = first;
-    first = tabs?.dataset.first;
-    // There's a spec to approve now, so it's shown, unless something is being written.
-    if (before === "now" && first === "text" && !unsent()) {
-      selected = first;
-      if (within && (!focused || focused.matches("[data-tab]"))) focused = tabs.querySelector('[data-tab="text"]');
+    const before = needs;
+    needs = tabs?.dataset.needs;
+    if (before !== undefined && before !== needs) due = needs;
+    select(tabs ? selected ?? tabs.dataset.first : null);
+    // The card needs something new, so that's shown, but not while something is written in another tab.
+    if (due && (due === selected || !unsent(region.querySelector(".tab:not([hidden])")))) {
+      if (due !== selected && within && (!focused || focused.matches("[data-tab]"))) {
+        focused = tabs.querySelector(`[data-tab="${due}"]`);
+      }
+      select(due);
+      due = null;
     }
-    select(tabs ? selected ?? first : null);
     if (focused) {
       const match = focused.id ? document.getElementById(focused.id)
         : [...region.querySelectorAll(".panel-top a, .panel-top button")].find((x) =>
@@ -84,12 +96,10 @@ const panelView = (() => {
     region.dispatchEvent(new Event("cards:clear"));
     region.replaceChildren();
     positions.clear();
-    selected = first = null;
+    selected = needs = due = undefined;
     panel.querySelector("[data-sent]").textContent = "";
     opened = id;
-    for (const link of document.querySelectorAll(".message a[data-open]")) {
-      if (link.dataset.open === id) link.closest(".message").remove();
-    }
+    document.dispatchEvent(new CustomEvent("card:opened", { detail: id }));
     panel.hidden = !id;
     refresh(true);
     if (!id) {
@@ -107,8 +117,8 @@ const panelView = (() => {
       if (loading) loading.textContent = "Can’t load the card. Trying again…";
     };
   };
-  const unsent = () => [...region.querySelectorAll("textarea")].some((x) => x.value.trim()) ||
-    region.querySelector("fieldset:not([data-taken]) input:checked");
+  const unsent = (part = region) => [...part.querySelectorAll("textarea")].some((x) => x.value.trim()) ||
+    part.querySelector("fieldset:not([data-taken]) input:checked");
   const leave = () => !unsent() || confirm("What you wrote isn’t sent yet. Leave it?");
   const address = (id) => id ? "/board?" + new URLSearchParams({ card: id }) : "/board";
   const go = (id, tab) => {
@@ -141,11 +151,17 @@ const panelView = (() => {
     }
     if (event.target.closest(".panel .close")) go(null);
     const tab = event.target.closest("[data-tab]");
-    if (tab) select(tab.dataset.tab);
+    if (tab) {
+      due = null;
+      select(tab.dataset.tab);
+    }
   });
+  // In a select, Escape first closes its list, or takes back what the arrow keys chose: see board.js.
+  const choosing = (element) => element.matches("select") &&
+    ((CSS.supports("selector(:open)") && element.matches(":open")) || !element.selectedOptions[0]?.defaultSelected);
   document.addEventListener("keydown", (event) => {
     if (!opened) return;
-    if (event.key === "Escape" && !event.target.matches("select")) go(null);
+    if (event.key === "Escape" && !choosing(event.target)) go(null);
     if (!event.target.matches("[data-tab]")) return;
     const tabs = [...panel.querySelectorAll("[data-tab]")];
     const index = tabs.indexOf(event.target);

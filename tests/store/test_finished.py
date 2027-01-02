@@ -118,7 +118,7 @@ def test_one_that_goes_live_is_kept_and_stays_readable(lives):  # noqa: F811
     page = client.get("/cards/1")
     assert page.status_code == 200
     text = page.text.partition("<main>")[2]
-    order = ["Live</b>", "Merge request on GitLab", "Looks right.", "Requirements", "Built."]
+    order = ["Live</b>", "Merge request on GitLab", "Built.", "Requirements", "Looks right."]
     places = [text.index(part) for part in [*order, "user comment"]]
     assert places == sorted(places)
     assert "<form" not in text and "http://b/1#note_" in text and 'href="http://b/1"' in text
@@ -629,12 +629,12 @@ def test_nothing_in_a_finished_card_acts_on_the_pages(pages):
     for path in ("/done", "/done?q=word", "/done?q=script", "/done?q=picture", "/cards/1"):
         html = pages.http.get(path).text
         assert "<script>alert" not in html and "<script>word" not in html, path
-        assert "<img" not in html and "<b>" not in html.replace("<b class", "").replace(
-            "<b>Live</b>", ""
-        ), path
+        for own in ("<b>Live</b>", "<b>Nobody reviewed this.</b>"):
+            html = html.replace(own, "")
+        assert "<img" not in html and "<b>" not in html, path
     page = pages.http.get("/cards/1").text
     said = re.findall(r'<div class="said">(.*?)</div>', page, re.S)
-    assert len(said) == 3
+    assert len(said) == 4  # The report also begins the result.
     for text in said:
         assert {tag for tag, _ in Seen(text).tags} <= TAGS
 

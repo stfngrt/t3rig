@@ -58,6 +58,18 @@ class FakeBoard:
     def own_comments(self, after):
         return len(self.said), [] if after is None else self.said[after:]
 
+    def create(self, title, body, label, again):
+        for card in self.cards() if again else ():
+            if (card.title, card.body) == (title, body):
+                return card
+        number = str(len(self.rows) + 1)
+        labels = frozenset({label} if label else ())
+        self.rows[number] = Card(number, title, body, f"http://b/{number}", labels, None)
+        return self.rows[number]
+
+    def changes_url(self, request_url):
+        return f"{request_url}/changes"
+
     def comment(self, card_id, body):
         self.notes.setdefault(card_id, []).append(body)
 

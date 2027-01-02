@@ -12,10 +12,10 @@ GitHub.
 
 ## Check it
 
-1. **Read the description.** With the instructions from [the example](start.md), it says what was asked, what's different and what
-   shows that it works.
+1. **Read the result.** Open the card on the board. "Now" says what's different, with pictures if there are any, how the checks and the
+   review ended, what was done about the findings and what's still open. "See the changes" leads to the code.
 2. **See whether it's ready.** "Ready for you" means that your host allows the merge and that its automatic checks passed, or that there are none.
-3. **See who looked at it.** The card's page lists the steps with what each one said. Two notes mean that you should look closer:
+3. **See who looked at it.** "Review" says it, and the card's page has what each step said. Two notes mean that you should look closer:
    - "Nobody reviewed this": no other agent has looked at the work.
    - "Not checked again": the builder changed something after the review. Compare the fix with what the review found.
 
@@ -30,10 +30,10 @@ your project's command to bring the change into use, moves the card to Done and 
 
 ## Say no
 
-On the card's page, write under "What should change", and press "Send back with changes".
+Write under "What should change", beside the board or on the card's page, and press "Send back with changes".
 
 ```{picture} approve
-The page of the card "Let customers cancel an appointment" in Approve, with the box "What should change", the button "Send back with changes" and the card's steps and decisions.
+The page of the card "Let customers cancel an appointment" in Approve, with the box "What should change" and the button "Send back with changes". Below are what's different, the checks, the review, what's still open and the code, then the card's steps and decisions.
 ```
 
 Or comment on the merge request, also on single lines, and move the card to Ready. The builder still knows its

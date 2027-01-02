@@ -5,6 +5,7 @@ const panelView = (() => {
   const board = document.querySelector(".board");
   const region = panel.querySelector("[data-units]");
   const phone = matchMedia("(max-width: 900px)");
+  const NEW = "?new"; // In place of a card's id, while a new one is written. No id has a question mark.
   let opened = null;
   let source;
   let selected;
@@ -103,7 +104,13 @@ const panelView = (() => {
     panel.hidden = !id;
     refresh(true);
     if (!id) {
-      last?.querySelector("h3 a").focus({ preventScroll: true });
+      (last?.querySelector("h3 a") ?? document.querySelector("[data-new]")).focus({ preventScroll: true });
+      return;
+    }
+    if (id === NEW) {
+      panel.dataset.state = "";
+      region.append(document.querySelector("#new-card").content.cloneNode(true));
+      region.querySelector("[name=title]").focus({ preventScroll: true });
       return;
     }
     panel.focus({ preventScroll: true });
@@ -117,10 +124,10 @@ const panelView = (() => {
       if (loading) loading.textContent = "Can’t load the card. Trying again…";
     };
   };
-  const unsent = (part = region) => [...part.querySelectorAll("textarea")].some((x) => x.value.trim()) ||
+  const unsent = (part = region) => [...part.querySelectorAll("textarea, .new-card [name=title]")].some((x) => x.value.trim()) ||
     part.querySelector("fieldset:not([data-taken]) input:checked");
   const leave = () => !unsent() || confirm("What you wrote isn’t sent yet. Leave it?");
-  const address = (id) => id ? "/board?" + new URLSearchParams({ card: id }) : "/board";
+  const address = (id) => id === NEW ? "/board?new" : id ? "/board?" + new URLSearchParams({ card: id }) : "/board";
   const go = (id, tab) => {
     if (id === opened) {
       if (!tab) return;
@@ -134,7 +141,10 @@ const panelView = (() => {
     follow(id);
     if (tab) select(tab);
   };
-  const requested = () => new URLSearchParams(location.search).get("card") || null;
+  const requested = () => {
+    const asked = new URLSearchParams(location.search);
+    return asked.has("new") ? NEW : asked.get("card") || null;
+  };
   window.addEventListener("popstate", () => {
     if (requested() === opened) return;
     if (leave()) follow(requested());
@@ -157,8 +167,8 @@ const panelView = (() => {
     }
   });
   // In a select, Escape first closes its list, or takes back what the arrow keys chose: see board.js.
-  const choosing = (element) => element.matches("select") &&
-    ((CSS.supports("selector(:open)") && element.matches(":open")) || !element.selectedOptions[0]?.defaultSelected);
+  const choosing = (element) => element.matches("select") && ((CSS.supports("selector(:open)") && element.matches(":open")) ||
+    (!element.closest(".new-card") && !element.selectedOptions[0]?.defaultSelected));
   document.addEventListener("keydown", (event) => {
     if (!opened) return;
     if (event.key === "Escape" && !choosing(event.target)) go(null);
@@ -177,5 +187,5 @@ const panelView = (() => {
     history.replaceState(null, "", "/board");
     go(initial);
   }
-  return { refresh, current, opened: () => opened };
+  return { refresh, current, go, write: () => go(NEW), unsent, opened: () => opened };
 })();

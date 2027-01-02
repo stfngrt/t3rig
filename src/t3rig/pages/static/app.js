@@ -85,9 +85,8 @@ document.addEventListener("click", (event) => {
   if (!open) long.scrollIntoView({ block: "nearest" });
 });
 const resized = new ResizeObserver((entries) => entries.forEach((x) => skipFolded(x.target.parentElement)));
-document.addEventListener("DOMContentLoaded", () => {
-  document.querySelectorAll(".long > .said").forEach((said) => resized.observe(said)); // Calls it at the start too.
-});
+const watchFolded = (root) => root.querySelectorAll(".long > .said").forEach((said) => resized.observe(said)); // Calls it at the start too.
+document.addEventListener("DOMContentLoaded", () => watchFolded(document));
 
 // A new paper has been written: show it, unless an older one is being read.
 document.addEventListener("htmx:sseBeforeMessage", (event) => {

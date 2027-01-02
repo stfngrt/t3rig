@@ -14,8 +14,9 @@ from urllib.parse import urlencode
 
 from jinja2 import Environment, PackageLoader
 
+from t3rig.config.project import APPROVE
 from t3rig.config.settings import shown as brief
-from t3rig.pages import decisions, done, merges, paper
+from t3rig.pages import decisions, done, merges, paper, result
 from t3rig.pages.devices import Devices
 from t3rig.pages.markdown import in_line, markdown
 from t3rig.pages.snapshot import (
@@ -28,6 +29,7 @@ from t3rig.pages.snapshot import (
     snapshot,
     summary,
     urgent,
+    what_runs,
     with_lead,
 )
 from t3rig.services import CODE_HOSTS, uploads
@@ -163,6 +165,7 @@ class BoardServer:
         self.templates.filters["many"] = many
         self.templates.filters["brief"] = brief
         self.templates.globals["login"] = LOGIN
+        self.templates.globals["what_runs"] = lambda choice: what_runs(scheduler.project, choice)
         self.templates.globals["address"] = address
         self.templates.globals["look"] = lambda: scheduler.project.look
         code = scheduler.project.code_host
@@ -417,6 +420,13 @@ class BoardServer:
         open_ = self.columns().get(card_id, "done") != "done" or card_id in self.scheduler.runs
         return None if open_ else done.card(self.scheduler, card_id)
 
+    def result(self, card_id: str, copy: dict[str, Any] | None, request: str | None) -> dict | None:
+        """What came of a card, with the link to its merge request, if it isn't in its `copy`."""
+        if copy and not request:
+            request = next((r["url"] for r in copy["merge_requests"]), None)
+        over = self.columns().get(card_id) != APPROVE
+        return result.of(self.scheduler, card_id, request, over)
+
     def rounds(self, card_id: str, but: list[Any] | None = None) -> list[list[dict[str, Any]]]:
         """A card's question rounds, the newest first, without the one its agent waits at (`but`)
         and the lead's that are still open."""
@@ -433,16 +443,22 @@ class BoardServer:
         tracked = card["tracked"] if card else None
         listed = board.get("merge_requests") or {"open": [], "merged": []}
         rows = [r for r in listed["open"] + listed["merged"] if r["ref"] == card_ref(card_id)]
+        request = next((r for r in rows if r["url"] == tracked), next(iter(rows), None))
+        copy, state = self.copy(card_id), self.columns().get(card_id)
+        url = tracked or (request["url"] if request else None)
         return {
             "card": card,
             "ref": card_ref(card_id),
             "column": column,
             "body": source.body if source else "",
-            "request": next((r for r in rows if r["url"] == tracked), next(iter(rows), None)),
+            "request": request,
             "default": self.scheduler.project.default,
             "earlier": self.rounds(card_id, card and card["asked"]),
             "decisions": decisions.of_card(self.scheduler.path, card_id),
-            "finished": self.copy(card_id) is not None,
+            "copy": copy,
+            "result": self.result(card_id, copy, url)
+            if copy or state in (APPROVE, "done")
+            else None,
         }
 
     def fragment(self, name: str, card_id: str | None = None) -> str:
@@ -535,7 +551,9 @@ class BoardServer:
         if copy := self.copy(card_id):
             decided = decisions.of_card(self.scheduler.path, card_id)
             earlier = self.rounds(card_id)
-            return self.page("card", "finished", copy=copy, earlier=earlier, decisions=decided)
+            about = {"earlier": earlier, "decisions": decided}
+            about["result"] = self.result(card_id, copy, None)
+            return self.page("card", "finished", copy=copy, **about)
         if card_id not in self.columns():
             return None
         return self.page("card", card=self.fragment("card", card_id), card_id=card_id)

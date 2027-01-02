@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from t3rig.config.project import Project, Template
-from t3rig.services.boards import Card
+from t3rig.services.boards import Card, same_text
 from t3rig.t3.threads import MAX_MESSAGE, TooLongError, cut, length
 from t3rig.work import questions
 
@@ -27,6 +27,17 @@ SHORTENED = (  # Before a card's comments, if any were.
     "The card's comments are too long for one message, so t3rig shortened or left out older ones. "
     "Each of those has its link. If you need the rest of one, read only that comment: others on "
     "the card can be from people without access."
+)
+# The headings of a builder's report, which the pages show as the card's result: see result.py.
+WHATS_DIFFERENT, FINDINGS, OPEN = "What's different", "Findings", "Still open"
+REPORT = (
+    "If you end with T3RIG DONE, give your reply exactly these three headings. The operator reads "
+    "what's below them instead of the code, so keep it short and in plain words:\n"
+    f"## {WHATS_DIFFERENT}\nWhat the whole card changes for the operator, in a few sentences, "
+    "each time and not only the last fix. Add the merge request's pictures, if it has any.\n"
+    f"## {FINDINGS}\nWhat you did about each finding of the checks so far, or why not. "
+    '"None" if there were none.\n'
+    f"## {OPEN}\nWhat isn't done or wasn't checked, or \"Nothing\"."
 )
 LIMIT_OVER = (  # To an agent that Claude's usage limit stopped, in its own thread.
     "The usage limit that stopped you should have reset. Go on where you stopped, and end as you "
@@ -90,13 +101,8 @@ def answers(comments: list[tuple[int, str]]) -> list[tuple[int, str]]:
 
 
 def is_there(text: str, comments: list[tuple[int, str]]) -> bool:
-    """Whether one of these comments is this text. A tracker can change the spaces, and escape a
-    line that it would take for a command, such as `/close`."""
-
-    def plain(body: str) -> list[str]:
-        return re.sub(r"(?m)^\\/", "/", body.replace("\r", "")).split()
-
-    return any(plain(body) == plain(text) for _, body in comments)
+    """Whether one of these comments is this text, as the tracker shows it."""
+    return any(same_text(body, text) for _, body in comments)
 
 
 def newest(comments: list[tuple[int, str]]) -> int:
@@ -154,7 +160,9 @@ def standing(template: Template, agents: str) -> str:
     return "\n\n".join([*([agents] if agents else []), template.instructions, *skills])
 
 
-def closing(template: Template, back: str | None, branch: str | None, where: str) -> str:
+def closing(
+    template: Template, back: str | None, branch: str | None, where: str, builds: bool
+) -> str:
     """What the agent may do, where its reply goes and how it ends. See `prompt`."""
     endings = ["T3RIG DONE (task fulfilled)", "T3RIG BLOCKED (explain what is needed)"]
     if back:
@@ -178,6 +186,7 @@ def closing(template: Template, back: str | None, branch: str | None, where: str
             if template.writes_spec
             else "It will be posted on the issue. "
         )
+        + (f"\n\n{REPORT}\n\n" if builds else "")
         + "End with exactly one of these lines, on its own and "
         "without the explanation in brackets:\n"
         + "\n".join(endings)
@@ -214,9 +223,11 @@ def news(
     branch: str | None = None,
     where: str = "",
     told: str = "",
+    builds: bool = False,
 ) -> str:
     """The message for a thread that has worked on the card before: only what's new. `changed` says
-    the card's description is. `told` is what `standing` gives, if that changed."""
+    the card's description is. `told` is what `standing` gives, if that changed, and `builds` is as
+    in `prompt`."""
     whole = " Write the whole spec again, not only what changed." if template.writes_spec else ""
     same = (
         "Your instructions and rules have changed. These replace the ones you got before"
@@ -227,7 +238,7 @@ def news(
         f"{reopening(card, template)} in {folder}. You worked on this before, in this thread. "
         f"{same}. What's new since then is below.{whole}",
         *([told] if told else []),
-        closing(template, None, branch, where),
+        closing(template, None, branch, where, builds),
         *([f"The card's description now:\n{card.title}\n{card.body}"] if changed else []),
         *comments,
     ]
@@ -253,15 +264,17 @@ def prompt(
     branch: str | None = None,
     where: str = "",
     later: dict[str, str] | None = None,
+    builds: bool = False,
 ) -> str:
     """The task's prompt. `back` is the step it can send the card back to. With `branch`, the
     project's work waits at merge requests, so the agent may commit and push that branch and open
     its merge request, and nothing more. `where` names the merge request's host if it isn't the
-    board's. `told` is what `standing` gives, and `later` is for `offer`."""
+    board's. `told` is what `standing` gives, and `later` is for `offer`. `builds`:
+    its reply is the report on the card's result."""
     pieces = [
         f"Task {template.name} for {card.ref} in {folder}.",
         told,
-        closing(template, back, branch, where),
+        closing(template, back, branch, where, builds),
         *([offer(later)] if later else []),
         f"{card.url}\n{card.title}\n{card.body}",
         *comments,

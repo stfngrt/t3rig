@@ -72,7 +72,7 @@ they still arrive.
 - t3rig's pages work only on this computer and on [paired devices](tasks.md#paired-devices), and other
   websites can't use them. That doesn't stop an agent that may run shell commands: it could answer a card
   there as you, renew the T3 sign-in, or pair a device.
-- A paired device can do all that the pages can, such as approving cards, which starts agents, except let a role do more:
+- A paired device can do all that the pages can, such as writing and approving cards, which starts agents, except let a role do more:
   t3rig refuses that, whether by a change, a new role, a copy, going back or bringing one back. It can rewrite what a role is
   told, also one that already runs at `auto`. Remove a lost device on the page "Settings".
 - Anyone who can open an issue writes its description, which agents do get. On a public project, read a

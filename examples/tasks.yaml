@@ -31,7 +31,7 @@ tasks:
       Run every check in the project's docs, and fix and repeat until they all pass.
       Leave changes in this worktree for review. (With merge_requests: commit, push
       this branch and open or update its merge request, without "Closes #".)
-      Report the diff, test results and remaining risks.
+      Put test results and remaining risks under "Still open" in the report.
   review:
     provider: codex
     returns_to: implement   # can send the work back, with its findings

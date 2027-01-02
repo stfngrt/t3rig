@@ -74,6 +74,20 @@ Recommended: Cancel
 Choices:
 - Cancel
 - Call off"""
+REPORT = """\
+## What's different
+{}
+
+## Findings
+{}
+
+## Still open
+{}"""
+CANCELLED = (
+    "The confirmation mail has a link that cancels the appointment, until the evening before. "
+    "The time is free again at once, a deposit is paid back, and you get a mail that says who "
+    "cancelled and when."
+)
 FOUND = "The link still works after the appointment, and then frees a time that's in the past."
 EDITION = {
     "stories": [
@@ -132,7 +146,7 @@ def build(card: str, *checks: str) -> None:
     do("wait", card, "implement")
     bring_up_to_date(card)
     do("push", card)
-    do("end", card, "Built and tested. The merge request says what's different.")
+    do("end", card, REPORT.format("It does what the card asks.", "None", "Nothing"))
     for check in checks:
         do("wait", card, check)
         do("end", card, "It does what the card asks, and nothing else changed.")
@@ -155,15 +169,15 @@ class Camera:
         page.set_default_timeout(10_000)
         return page
 
-    def shoot(self, page: Page, name: str, parts: Sequence[str] = (), fit: bool = False) -> None:
+    def shoot(self, page: Page, name: str, parts: Sequence[str] = (), fit: int = 0) -> None:
         """Take what's on the page, or only the area that has these parts. `fit` makes the window
-        as high as the page, so that nothing is cut off."""
+        as high as the page, so that nothing is cut off, and at least this high."""
         page.mouse.move(0, 0)
         width = page.viewport_size["width"]
         if fit:
             page.set_viewport_size({"width": width, "height": 400})
             high = page.evaluate("document.documentElement.scrollHeight")
-            page.set_viewport_size({"width": width, "height": max(high, 520)})
+            page.set_viewport_size({"width": width, "height": max(high, fit)})
         if page.evaluate("document.documentElement.scrollWidth") > width:
             raise SystemExit(f"{name} is wider than its window")
         if wrong := page.locator(".error:visible:not(:empty)").all_inner_texts():
@@ -183,13 +197,14 @@ class Camera:
         width: int = USUAL,
         parts: Sequence[str] = (),
         first: Callable[[Page], None] = lambda page: None,
+        high: int = 520,
     ) -> None:
         """Open a page, wait for what's `ready`, do something `first`, and take it."""
         page = self.page(viewport={"width": width, "height": 900})
         page.goto(f"{self.address}{path}")
         page.locator(ready).first.wait_for()
         first(page)
-        self.shoot(page, name, parts, fit=True)
+        self.shoot(page, name, parts, fit=high)
         page.close()
 
     def phone(self) -> None:
@@ -261,6 +276,7 @@ def day(camera: Camera) -> None:
     settle()
     columns = [f"[data-state={name}]" for name in ("ready", "approve")]
     camera.take("board", "/board", ".card", WIDE, columns)
+    camera.take("new-card", "/board?new", ".new-card", WIDE, first=a_new_card, high=680)
     camera.take("needs-you", "/needs", "fieldset")
     camera.take("own-answer", "/needs", "fieldset", parts=["fieldset"], first=own_answer)
     camera.take("lead-answered", "/decisions?by=lead", ".decision", first=the_leads)
@@ -275,7 +291,8 @@ def day(camera: Camera) -> None:
     do("end", "12", FOUND, "--line", "T3RIG CHANGES")
     do("wait", "12", "implement")
     do("push", "12")
-    do("end", "12", "Fixed: the link stops working once the appointment has begun.")
+    fixed = "The link stops working once the appointment has begun, and a test checks that."
+    do("end", "12", REPORT.format(CANCELLED, fixed, "The mail wasn't tried in Outlook."))
     do("wait", "12", "Approve")
     settle()
     camera.take("merge-requests", "/merge-requests", ".merges h2")
@@ -299,6 +316,15 @@ def day(camera: Camera) -> None:
 def settle() -> None:
     """Let the pages catch up: t3rig polls each second, and lists merge requests beside that."""
     time.sleep(2)
+
+
+def a_new_card(page: Page) -> None:
+    page.get_by_label("Title").fill("Rent out bikes by the hour")
+    page.get_by_label("What do you want, and why?").fill(
+        "Tourists ask for a bike for an hour or two, and we only rent by the day.\n\n"
+        "Done when the booking form offers hours, with a price for each.\n\n"
+        "Not included: a deposit for it."
+    )
 
 
 def own_answer(page: Page) -> None:

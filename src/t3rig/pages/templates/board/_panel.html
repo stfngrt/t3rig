@@ -1,7 +1,7 @@
 {% from "board/_actions.html" import dots, controls, action with context %}
 <header class="panel-top">
   <div class="where">
-    {% if card %}<b class="pill">{{ column }}</b>{% endif %}
+    {% if card or copy %}<b class="pill">{{ column or copy.said }}</b>{% endif %}
     <span>{{ ref }}</span>
     {% if card %}<span>{{ card.workflow.split("::")[-1] or default or "no workflow" }}</span>{% endif %}
     <a href="/cards/{{ card_id|urlencode }}" title="The card's own page, for links">Own page</a>
@@ -15,10 +15,13 @@
   </div>
   {{ controls(card, state) }}
   {# `data-needs` is the tab with what the operator has to do now. panel.js shows it when that changes. #}
-  <div class="tabs" role="tablist" data-first="{{ 'text' if card.to_approve else 'now' }}" data-needs="{% if card.need and not card.waits %}{{ 'text' if card.to_approve and not card.asks else 'now' }}{% endif %}">
-    {% for key, label in [("now", "Now"), ("text", "The spec" if card.to_approve else "Description"), ("comments", "Comments")] %}
+  <div class="tabs" role="tablist" data-first="{{ 'text' if card.spec else 'now' }}" data-needs="{% if card.need and not card.waits %}{{ 'text' if card.spec and not card.asks else 'now' }}{% endif %}">
+    {% for key, label in [("now", "Now"), ("text", "The spec" if card.spec else "Description"), ("comments", "Comments")] %}
     <button type="button" role="tab" id="tab-{{ key }}" aria-controls="in-{{ key }}" data-tab="{{ key }}">{{ label }}</button>
     {% endfor %}
   </div>
+  {% elif copy %}
+  <h2 class="title">{{ copy.title }}</h2>
+  <div class="actions does"><a class="plain" href="{{ copy.url }}">Tracker</a></div>
   {% endif %}
 </header>

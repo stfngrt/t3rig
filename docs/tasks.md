@@ -485,6 +485,10 @@ The last line of an agent's reply decides what happens. t3rig tells the agent wh
 Right before `T3RIG DONE` or `T3RIG CHANGES`, a check can say with a `T3RIG SKIP` line that a later check
 [isn't needed again](#skipped-checks). t3rig tells it when it can.
 
+(report)=
+**The builder's report** has three headings, which t3rig asks for: "What's different", about the whole card each time, "Findings", with
+what it did about each, and "Still open". The pages show them as [the card's result](#result). Instructions don't have to ask for them.
+
 Anything else as the last line blocks the card, except for a task with `talks`. So does a failed run, except one that a
 [usage limit](#usage-limits) stopped.
 
@@ -806,7 +810,15 @@ Each card shows its next action, its steps with links to their threads, and the 
 files changed if the code host gives them for an open merge request. "⋯" has "Move to" and the workflow.
 Choose the title or "Answer" to open the card beside the board, or over it on a phone. "Now" has what it needs,
 its steps and decisions. "Description" becomes "The spec" and opens first for a spec to approve. "Comments" includes earlier questions.
-The address, such as `/board?card=12`, opens it again. Escape or Back returns to the board.
+The address, such as `/board?card=12`, opens it again. Escape or Back returns to the board. If a card finishes while it's open there, its
+[result](#result) stays, with a link to its page.
+
+**"New card"** writes one, at `/board?new`: a title, a text and the workflow. "Create in Ready" is your yes to it, like moving it there.
+
+- **Your text stays** if creating fails, and leaving with an unsent text asks first.
+- **A card is never created twice.** If t3rig can't tell whether it worked, trying again first looks for an open card with the same title and
+  text. If the card is there but couldn't be moved to Ready, the board says so.
+- **Nothing in the text acts as a command** to GitLab, as in [replies](#how-a-step-ends).
 
 The Ready column is the queue in its order, and its first card says what it waits for,
 such as "Starts when #29 is merged". So does a spec or plan further down that starts before it. `/api/board` has the same data as JSON, with the merge requests. Its `paused` is `null`, or
@@ -906,12 +918,26 @@ keeps all earlier rounds, with who answered each question: "You", with the name 
 - **An answer is kept on this computer at once,** also while the tracker or T3 can't be reached. t3rig posts it
   when it can.
 
-**For other stopped cards** there's a box, for most also in "Needs you". t3rig posts your text
-as a comment, as you wrote it, and moves the card to Ready:
+(result)=
+**The result at a glance** is there for a card in Approve and for a finished one, also beside the board:
+
+| Line | Where it comes from |
+|---|---|
+| What's different, with pictures | The builder's [last report](#report) |
+| Checks | The code host. GitHub gives the names, GitLab only how the pipeline ended |
+| Review | t3rig's own records, and below that what the last report says about the findings |
+| Still open | The builder's last report |
+| Code | The code host, with a link to the changes |
+
+If the last report doesn't have the headings, its beginning is shown instead. Nothing is guessed or taken from an older report. A finished
+card shows the checks as t3rig last saw them, and leaves the line out if it never did.
+
+**For other stopped cards** there's a box, for most also in "Needs you". Beside the board, the one for changes is below every tab. t3rig
+posts your text as a comment, as you wrote it, and moves the card to Ready:
 
 | The card | What you can do |
 |---|---|
-| Has a finished spec | Approve it. There's no text box, because a comment and Ready would approve it too. For changes, comment in the tracker, change the label back and move it to Ready |
+| Has a finished spec | Approve it, or send it back with what should change. It then goes to its author in a new thread, and nothing is built |
 | Waits in Approve | Send it back to its builder with what should change. Merging stays on the code host |
 | Couldn't go live | Try again. A comment is optional, since no agent reads it |
 | Stopped for another reason | Send an answer |
@@ -920,6 +946,10 @@ as a comment, as you wrote it, and moves the card to Ready:
   nothing is posted. The page says so, and your text stays in the box.
 - **Nothing is posted twice.** If the comment is posted but the card can't be moved, the page says so. Try
   again with the same text: t3rig first looks for it among the comments.
+- **A spec that goes back gets its author's label first,** then your comment, and moves last. If something fails halfway, it's still in
+  Needs answer. As long as it has that label, also if someone set it in the tracker, it can't be approved. To approve it after all, give it
+  the label of the workflow in `then` again.
+- **Approving sends no text.** With something in the box, nothing happens, and the page says why.
 - **If GitLab or GitHub can't be reached,** or t3rig itself has a problem, the page says which, whether
   something was posted, and then the program's own error. Your text stays in the box.
 - **The comment counts as yours,** so a text that starts with `t3rig:` or `t3rig ·`, or has a 🤖 line at the
@@ -937,8 +967,9 @@ is never used again. `/decisions/12` opens one, and a card's page lists its own.
 | You answer in T3 or in a comment | Has its number at once, and says that its words are missing until the lead writes them down |
 | "I see it differently" | Your text, which replaces the lead's answer |
 | You approve a spec on the pages | "Approved" |
+| You create a card in Ready | "Approved" |
 | You move a card to Ready on the pages | "Approved" from no column or for a spec, "Sent back" from Approve, "Go on" from Needs answer, "Start again" from any other |
-| You write to a stopped card, or send one back with changes | Your text |
+| You write to a stopped card, or send one or its spec back with changes | Your text |
 | You decide something else in T3 | What the lead [writes down](#lead-commands) |
 
 - **Trying again to go live** is no decision, and neither are other moves, or moves and merges on GitLab or GitHub.
@@ -980,7 +1011,7 @@ t3rig never deletes a copy. The copies only feed these pages: they never start w
 - `papers` has a row per day, with the [paper](#the-daily-paper) as JSON.
 - `finished_cards` has the copy of each [finished card](#finished-cards), and `merge_requests` what t3rig has
   seen of each merge request: title, link, card, state and times. `open_cards` has the open cards as last
-  seen, to notice when one is gone, and `filling` how far reading the older merge requests has come.
+  seen, to notice when one is gone, `request_states` how the checks of each merge request ended and its size, and `filling` how far reading the older merge requests has come.
 - `devices` has a row per [paired device](#paired-devices): its name, when it was paired and last used, and a
   hash of its token. `pairing` has the hash of the newest code. Neither can be read back from its hash.
 - `questions` has a row per [question](#questions), with its answer and who gave it, and `lead_rounds` the lead's own
@@ -1016,14 +1047,16 @@ packages.
 
 | | `Board`, for a tracker | `Merging`, for a code host |
 |---|---|---|
-| Reads | `cards`, `card`, `comments`, `comment_url`, `own_comments`, `labels` | `merge_request`, `merge_requests`, `every_merge_request`, `merge_request_notes`, `own_remarks`, `commit_url` |
-| Changes | `comment`, `move`, `update`, `close`, `setup`, `create_label`, `change_label` | Nothing |
+| Reads | `cards`, `card`, `comments`, `comment_url`, `own_comments`, `labels` | `merge_request`, `merge_requests`, `every_merge_request`, `merge_request_notes`, `own_remarks`, `commit_url`, `changes_url` |
+| Changes | `create`, `comment`, `move`, `update`, `close`, `setup`, `create_label`, `change_label` | Nothing |
 
 - **Every method is needed.** Only two may do less: `setup` may create nothing, and `move` may refuse to
   put a card in no column. It then raises `TrackerError`, says what to do instead and changes nothing.
 - **Never an incomplete list:** if a page of it can't be read, raise `TrackerError`. A card that's
   missing from `cards` stops the work on it.
 - **Say when there's no such card:** `card` then raises `Missing`. After any other error t3rig asks again.
+- **`create` never makes a second card** when it's asked `again`: it first looks for an open one with the same title and text. Like
+  `comment`, it lets nothing in the text act as a command. The card has to be on the board afterwards.
 - **Only comments from people with access:** if the service can't say who that is, raise `TrackerError`.
   [Whose comments reach agents](permissions.md#who-reaches-agents) depends on this alone.
 - **A card's id** is letters, digits, `.`, `_` and `-`, such as `42` or `APP-12`. Its branch is

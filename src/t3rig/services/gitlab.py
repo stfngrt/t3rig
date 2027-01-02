@@ -6,7 +6,14 @@ from typing import Any
 from urllib.parse import quote
 
 from t3rig.services import forge
-from t3rig.services.boards import BoardConfig, Card, Comment, MergeRequest, Service
+from t3rig.services.boards import (
+    BoardConfig,
+    Card,
+    Comment,
+    MergeRequest,
+    Service,
+    same_text,
+)
 
 BOARD_NAME = "t3rig"
 PLANNER = 15  # GitLab's access level from which a member's comments reach agents.
@@ -57,12 +64,27 @@ class GitLab(forge.Forge):
         return cards
 
     def card(self, card_id: str) -> Card:
-        row = forge.run_json([*self.cli, f"{self.base}/issues/{quote(card_id, safe='')}"])
+        return self.read(
+            forge.run_json([*self.cli, f"{self.base}/issues/{quote(card_id, safe='')}"])
+        )
+
+    def read(self, row: dict[str, Any]) -> Card:
+        """An issue as a card, without where it is."""
         body, labels = row.get("description") or "", frozenset(row["labels"])
         return Card(str(row["iid"]), row["title"], body, row["web_url"], labels, None)
 
+    def create(self, title: str, body: str, label: str | None, again: bool) -> Card:
+        for card in self.cards() if again else ():
+            if same_text(card.title, title) and same_text(card.body, body):
+                return card
+        fields = {"title": title, "description": without_quick_actions(body)}
+        return self.read(self.post("/issues", **fields, **({"labels": label} if label else {})))
+
     def commit_url(self, sha: str) -> str:
         return f"https://{self.config.host or SERVICE.host}/{self.config.repo}/-/commit/{sha}"
+
+    def changes_url(self, request_url: str) -> str:
+        return f"{request_url}/diffs"
 
     def merge_request(self, branch: str) -> MergeRequest | None:
         path = f"/merge_requests?source_branch={quote(branch, safe='')}&state=all"

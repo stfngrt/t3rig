@@ -127,7 +127,8 @@ In a script, use a function instead of the alias: `tryout() { uv run python test
   can also put a card in two columns.
 - **Labels:** there are none at first. `tryout t3rig one setup` creates the ones t3rig needs, and the Settings
   page those of a new role or workflow. `labels one` lists them, and `fail one labels` lets the next call
-  about them fail.
+  about them fail. `fail one labelling` does that to a change of a card's labels, `create` to a new card, and with `created` the card is
+  there but t3rig doesn't hear of it.
 - **Someone closes a card:** `close one 1`, with `--pull` to close its pull request without merging instead.
   `reopen one 1` opens the card again.
 - **Pull requests:** `pull` opens one without a card, from a new branch, which then stands for the card in

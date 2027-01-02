@@ -11,11 +11,11 @@ The page "Done" with a search field, two filters and four finished cards, each w
 On the page "Done", type any words from its title, its description or what the agents said. You can also filter by workflow
 and by how a card ended. The newest are on top.
 
-Click a card for its own page. It keeps the whole story: how and when it ended, the merge request, each step with what the agent
+Click a card for its own page. It keeps the whole story: how and when it ended, its [result](approve.md#check-it), the merge request, each step with what the agent
 said, your answers and the comments.
 
 ```{picture} finished
-The page of a finished card. It says that it's live since when, links to its merge request, and shows what the builder said last, the description, three steps and three decisions.
+The page of a finished card. It says that it's live since when, links to its merge request, and starts with the result: what's different, the checks, the review, what's still open and the code. Below are three steps, three decisions and the description.
 ```
 
 It's a copy from the moment the card ended. What someone writes on the card later is only in GitLab or GitHub. Its [decisions](../tasks.md#decisions)

@@ -13,6 +13,7 @@ from t3rig.pages.page import BoardServer, waited
 from t3rig.pages.snapshot import in_order
 from t3rig.services.boards import BoardConfig, TrackerError
 from t3rig.services.gitlab import without_quick_actions
+from t3rig.store.decisions import read
 from t3rig.t3.threads import TaskError
 from t3rig.work.prompts import HANDOVER, ORIGINAL, QUESTIONS, unmarked
 from tests.pages.test_markdown import HOSTILE, TAGS, Seen
@@ -340,8 +341,10 @@ def test_a_finished_spec_is_read_and_approved_on_its_page(talking):  # noqa: F81
     pages = Pages(talking)
     page = pages.get()
     assert "Dark <em>blue</em>" in page and "Approve this spec" in page
-    assert "<textarea" not in page and "<code>workflow::spec</code>" in page
-    refused(pages.send("Change it"), 400, "would approve")
+    assert "What should change" in page and "Nothing gets built" in page
+    refused(pages.send("Change it", accept=True), 400, "doesn't send your text")
+    refused(pages.send(" "), 400, "Write something")
+    assert pages.state() == "blocked" and "Change it" not in pages.notes()
     old = pages.card()["stop"]["key"]
     rows = talking.board.rows
     rows["1"] = replace(rows["1"], body="Something else")
@@ -349,6 +352,99 @@ def test_a_finished_spec_is_read_and_approved_on_its_page(talking):  # noqa: F81
     assert pages.state() == "blocked"
     pages.look()
     assert pages.send(accept=True).status_code == 200 and pages.state() == "ready"
+
+
+@pytest.fixture
+def spec(talking):  # noqa: F811
+    """A finished spec that waits for a yes."""
+    turn(talking, "## Intent\nDark blue\nT3RIG DONE")
+    talking.tick()
+    turn(talking, "clear\nT3RIG DONE")
+    pages = Pages(talking)
+    assert pages.rig.board.rows["1"].labels == {"workflow::change"}
+    return pages
+
+
+def decided(pages):
+    return [(d["about"], d["what"], d["said"]) for d in read(pages.rig.path, "1")]
+
+
+def to_its_author(pages, text):
+    """The next poll has the spec rewritten, with this in mind, and nothing is built."""
+    assert pages.state() == "ready" and pages.notes().count(text) == 1
+    assert pages.rig.board.rows["1"].labels == {"workflow::spec"}
+    before = len(pages.rig.t3.launched)
+    pages.look()
+    assert pages.card()["starts"] == "Goes back to its author"
+    pages.rig.tick()
+    assert pages.rig.runs["1"]["steps"][pages.rig.runs["1"]["step"]] == "spec"
+    assert len(pages.rig.t3.launched) == before + 1  # A new thread.
+    sent = pages.rig.t3.sent[-1][1]
+    assert all(part in sent for part in (text, "Dark blue", "my idea"))
+
+
+def test_a_spec_sent_back_goes_to_its_author(spec):
+    response = spec.send("Make it green")
+    assert response.status_code == 200 and "for the spec’s author" in response.text
+    to_its_author(spec, "Make it green")
+    assert decided(spec) == [("The spec: Title", "", "Make it green")]
+
+
+@pytest.mark.parametrize("step", ["update", "comment", "move"])
+@pytest.mark.parametrize("arrived", [False, True])
+def test_a_spec_isnt_built_when_sending_it_back_fails_halfway(spec, monkeypatch, step, arrived):
+    board, key = spec.rig.board, spec.card()["stop"]["key"]
+    real = getattr(board, step)
+
+    def failing(*args, **kwargs):
+        if arrived:
+            real(*args, **kwargs)
+        raise TrackerError("offline")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(board, step, failing)
+        refused(spec.send("Make it green"), 502, "offline", "still in the box")
+    if (step, arrived) == ("move", True):
+        return to_its_author(spec, "Make it green")
+    assert spec.state() == "blocked"
+    spec.rig.tick()
+    assert not spec.rig.runs and not decided(spec)
+    spec.look()
+    if step != "update" or arrived:  # Its author's label is back, so there's no yes to give.
+        assert "data-accept" not in spec.get() and not spec.card()["to_approve"]
+        refused(spec.send(accept=True), 409, "can't be approved")
+    assert spec.send("Make it green", key=key).status_code == 200
+    to_its_author(spec, "Make it green")
+
+
+@pytest.mark.parametrize("labels", [{"workflow::spec"}, {"workflow::spec", "workflow::change"}])
+def test_a_spec_whose_label_was_changed_back_by_hand_isnt_approved(spec, labels):
+    shown, rows = spec.card()["stop"]["key"], spec.rig.board.rows
+    assert "data-approve" in spec.server.fragment("board")
+    rows["1"] = replace(rows["1"], labels=frozenset(labels))
+    move = {"from": "blocked", "to": "ready", "approve": True}  # The board is out of date.
+    refused(spec.http.post("/api/cards/1/move", json=move), 409, "workflow::spec")
+    refused(spec.send(accept=True, key=shown), 409, "workflow::spec")
+    assert spec.state() == "blocked"
+    spec.look()
+    for name in ("board", "panel", "card"):
+        html = spec.server.fragment(name, "1")
+        assert "data-approve" not in html and "data-accept" not in html
+    assert "say what should change" in spec.get("/needs") and "The spec" in spec.get()
+    if len(labels) == 1:  # As the card's last comment says: a comment, and then the move.
+        assert spec.http.post("/api/cards/1/move", json=move | {"approve": False}).is_success
+        assert decided(spec) == [("The spec: Title", "Sent back", "")]
+    else:
+        assert spec.send("Make it green").status_code == 200
+        to_its_author(spec, "Make it green")
+
+
+def test_a_spec_whose_author_is_gone_stays(spec):
+    flows = {k: v for k, v in spec.rig.project.workflows.items() if k != "spec"}
+    spec.rig.project = replace(spec.rig.project, workflows=flows)
+    spec.look()
+    refused(spec.send("Make it green"), 409, "gone from tasks.yaml")
+    assert spec.state() == "blocked" and "Make it green" not in spec.notes()
 
 
 def test_a_card_without_a_known_workflow_has_a_box(runner):  # noqa: F811

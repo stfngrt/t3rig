@@ -4,7 +4,16 @@ website, no program, no code and no numbers as ids: its cards are `APP-12` and t
 from dataclasses import replace
 
 from t3rig.services import TRACKERS
-from t3rig.services.boards import BoardConfig, Card, Comment, Label, Missing, Service, TrackerError
+from t3rig.services.boards import (
+    BoardConfig,
+    Card,
+    Comment,
+    Label,
+    Missing,
+    Service,
+    TrackerError,
+    same_text,
+)
 
 ME, FRIEND, STRANGER = 1, 2, 3
 
@@ -20,6 +29,7 @@ class Memory:
         self.gone: set[str] = set()  # The closed cards.
         self.labels = {"other": Label("other", "#112233", "Not t3rig's")}
         self.locked = False  # Whether it can't say who has access.
+        self.hides = False  # Whether the next new card's answer is lost.
         self.broken = 0  # The page that can't be read. All its lists have one.
 
     def register(self, monkeypatch):
@@ -85,6 +95,17 @@ class MemoryBoard:
             for i, card, who, text in self.store.notes
             if i > after and who == ME
         ]
+
+    def create(self, title, body, label, again):
+        for card in self.cards() if again else ():
+            if same_text(card.title, title) and same_text(card.body, body):
+                return card
+        card_id = self.store.add(len(self.store.rows) + 1, labels=[label] if label else [])
+        self.change(self.store.rows[card_id], title=title, body=body)
+        if self.store.hides:
+            self.store.hides = False
+            raise TrackerError("timed out")
+        return self.store.rows[card_id]
 
     def comment(self, card_id, body):
         self.store.say(card_id, body)

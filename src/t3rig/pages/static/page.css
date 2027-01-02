@@ -255,6 +255,24 @@ body:has(.paused) .pause { display: none; }
 .act:not(:has(*)) { display: none; }
 .act:has(> .waits) { --c: var(--grey); --f: var(--grey); } /* Someone else is asked. */
 .need { color: color-mix(in oklab, var(--c) 70%, var(--text)); font-size: 1.125rem; font-weight: 700; }
+.card-page .back p { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.card-page .back button:not(.main) { background: var(--raised); border-color: var(--line); color: var(--text); } /* Saying yes is the main thing there. */
+
+.size { font-variant-numeric: tabular-nums; }
+.size .plus { color: var(--green); }
+.size .minus { color: var(--alarm); }
+
+/* What came of a card, in the panel and on its page. */
+.result { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.result > h2.part { margin: 0; color: var(--muted); font-size: .8125rem; }
+.result dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 7px 14px; margin: 0; font-size: .875rem; }
+.result dt { color: var(--muted); }
+.result dd { margin: 0; }
+.result dd.good { color: var(--green); }
+.result dd > :is(.said, b, span:not(.size)) { display: block; margin-top: 2px; }
+.result .said img { display: block; border-radius: 8px; }
+.result .said :is(a, img) + :is(a, img) { margin-top: 10px; }
+.open-card > .result { margin-bottom: 28px; }
 .read { padding: 28px 36px 36px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--round); }
 :is(.read, .facts) .part { margin-top: 0; color: var(--muted); font-size: .8125rem; }
 .read * + .part { margin-top: 32px; }

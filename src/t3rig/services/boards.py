@@ -66,6 +66,16 @@ class Comment:
     merge_request: bool = False
 
 
+def same_text(one: str, other: str) -> bool:
+    """Whether a tracker shows one of these texts for the other. It can change the spaces, and
+    escape a line that it would take for a command, such as `/close`."""
+
+    def plain(body: str) -> list[str]:
+        return re.sub(r"(?m)^\\/", "/", body.replace("\r", "")).split()
+
+    return plain(one) == plain(other)
+
+
 def by_person(body: str) -> bool:
     """Whether a person wrote this comment. Agents post from the operator's account too, and sign
     with a line that starts with 🤖, at the top or the bottom. A
@@ -124,6 +134,14 @@ class Board(Protocol):
         go on next time: pass that as `after`. With None there are no comments, only the place."""
         ...
 
+    def create(self, title: str, body: str, label: str | None, again: bool) -> Card:
+        """Open a card with this text, and with this label if there's one, so that `cards` lists
+        it. It's in no column, unless it was found. `again`: an earlier try failed, but may have
+        worked all the same. An open card with the same title and text (see `same_text`) is then
+        given back, with its own labels and column, and no second one is made. As in `comment`,
+        nothing in the text may act as a command."""
+        ...
+
     def comment(self, card_id: str, body: str) -> None:
         """Post this Markdown on the card. It can hold an agent's reply, so nothing in it may act
         as a command to the tracker."""
@@ -172,6 +190,14 @@ class Board(Protocol):
 
 
 @dataclass(frozen=True)
+class Check:
+    """One of the checks that the code host ran on a merge request's newest commit."""
+
+    name: str
+    result: str  # "passed", "skipped", "failed", "running", or "unclear" for any other end.
+
+
+@dataclass(frozen=True)
 class MergeRequest:
     """The newest merge request from a card's branch, as far as t3rig needs it."""
 
@@ -193,6 +219,7 @@ class MergeRequest:
     refused: str = ""  # Another reason why the host doesn't allow the merge, for a person.
     mergeable: bool = False  # The host says that nothing is in the way.
     size: tuple[int, int, int] | None = None  # Lines added and removed, files changed.
+    checks: tuple[Check, ...] = ()  # Only of an open one, and only if the host has their names.
 
     def card(self, known: Collection[str]) -> str | None:
         """The card whose branch this is from, by id, also if that card is gone from the board."""
@@ -211,6 +238,10 @@ class Merging(Protocol):
 
     def commit_url(self, sha: str) -> str:
         """The link to a commit, whose id can be shortened. It contacts nothing."""
+        ...
+
+    def changes_url(self, request_url: str) -> str:
+        """The link to what a merge request changes, from its own link. It contacts nothing."""
         ...
 
     def merge_request(self, branch: str) -> MergeRequest | None:

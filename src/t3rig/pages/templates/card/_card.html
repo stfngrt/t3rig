@@ -1,17 +1,20 @@
-{% from "shared/_answer.html" import answer, unreviewed %}
+{% from "shared/_answer.html" import answer, back, unreviewed %}
+{% from "card/_result.html" import glance %}
 {% from "decisions/_decision.html" import of_card %}
 {% from "shared/_round.html" import ask, current, earlier as rounds %}
 {% set ready = board.columns|selectattr("state", "equalto", "ready")|map(attribute="name")|first %}
 {% set results = {"done": "done", "changes": "sent the card back", "blocked": "stopped", "waiting": "waits for other cards", "withdrawn": "withdrawn", "current": ("waits for your answer" if card.need and (not card.round or card.round.mine or card.needs_input) else "waits for an answer") if card and card.talking else "at work", "next": "comes next"} %}
-{% set state = board.columns|selectattr("name","equalto",column)|map(attribute="state")|first if card else "" %}
+{% set state = board.columns|selectattr("name","equalto",column)|map(attribute="state")|first if card else "done" if copy else "" %}
+{# A spec and a merge request have one box, below every tab of the panel. #}
+{% set sends_back = card and card.stop and card.stop.kind in ["spec", "approve"] and not card.round %}
 <div data-unit="{{ ref }}" class="{{ 'panel-card' if panel else 'open-card' }}" data-state="{{ state }}">
 {% if panel %}
 {% include "board/_panel.html" %}
 <div class="tab" id="in-now" role="tabpanel" aria-labelledby="tab-now" tabindex="0">
 {% endif %}
 {% if not card %}
-<header class="top"><h1>{{ ref }} isn’t on the board any more</h1></header>
-{% if finished %}<p><a href="/cards/{{ card_id|urlencode }}">See what came of it</a></p>{% endif %}
+{% if not (panel and copy) %}<header class="top"><h1>{{ ref }} isn’t on the board any more</h1></header>{% endif %}
+{% if copy %}{% if panel and result %}{{ glance(result, 4) }}{% endif %}<p><a href="/cards/{{ card_id|urlencode }}">See what came of it</a></p>{% endif %}
 {% if panel %}</div>{% endif %}
 {% else %}
 {% if not panel %}
@@ -25,12 +28,12 @@
   </p>
 </header>
 {% endif %}
-{% if finished %}<p><a href="/cards/{{ card_id|urlencode }}">It’s finished: see what came of it</a></p>{% endif %}
+{% if copy %}<p><a href="/cards/{{ card_id|urlencode }}">It’s finished: see what came of it</a></p>{% endif %}
 <div class="act">
 {% if card.need %}<p class="need{% if card.waits %} waits{% endif %}">{{ card.need_here if card.stop and card.need_here else card.need }}</p>
 {% elif card.waiting_for %}<p>Waiting for {{ card.waiting_for|join(", ") }}</p>
 {% elif card.starts %}<p>{{ card.starts }}</p>{% endif %}
-{{ unreviewed(card) }}
+{% if not result %}{{ unreviewed(card) }}{% endif %}
 {% if card.need and card.stop and card.stop.since %}<p class="fact">{{ card.stop.since|waited }}</p>{% endif %}
 {% if card.reason %}{% if panel %}<h3>Why it stopped</h3>{% endif %}<div class="said">{{ card.reason|markdown(4 if panel else 3) }}</div>{% endif %}
 {% if card.asks %}<section>{% for each in card.asks %}{{ current(each, "mine") }}{% endfor %}</section>{% endif %}
@@ -44,8 +47,10 @@
 {% endif %}
 </section>
 {% endif %}
-{% if card.stop and not card.round %}{{ answer(card, ready, panel) }}{% endif %}
+{% if sends_back and not panel %}{{ back(card, ready) }}
+{% elif card.stop and not card.round and not sends_back %}{{ answer(card, ready) }}{% endif %}
 </div>
+{% if result %}{{ glance(result, 4 if panel else 3) }}{% endif %}
 <aside class="facts">{% if card.steps %}
 <h2 class="part">Steps</h2>
 <ol class="way">
@@ -55,7 +60,7 @@
   {% endfor %}
 </ol>
 {% endif %}
-{% if panel and card.size %}{% from "board/_actions.html" import size %}{{ size(card.size) }}{% endif %}
+{% if panel and card.size and not result %}{% from "board/_actions.html" import size %}{{ size(card.size) }}{% endif %}
 {{ of_card(decisions) }}</aside>
 {% if panel %}
 </div>
@@ -72,9 +77,10 @@
 </div>
 <div class="tab" id="in-text" role="tabpanel" aria-labelledby="tab-text" tabindex="0" hidden>
 {% else %}
-<h2 class="part">{{ "The spec" if card.to_approve else "Description" }}</h2>
+<h2 class="part">{{ "The spec" if card.spec else "Description" }}</h2>
 {% endif %}
 {% if body.strip() %}<div class="said">{{ body|unmarked|markdown(3) }}</div>{% else %}<p class="fact">It has none.</p>{% endif %}
 </div>
+{% if sends_back and panel %}{{ back(card, ready, panel) }}{% endif %}
 {% endif %}
 </div>

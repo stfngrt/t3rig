@@ -1,5 +1,6 @@
-"""Moving cards, choosing their workflow and answering them from the pages, and changing the lead's
-entries in "Decisions". The tracker still holds the state: each change is made there first."""
+"""Writing cards, moving them, choosing their workflow and answering them from the pages, and
+changing the lead's entries in "Decisions". The tracker still holds the state: each change is made
+there first."""
 
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -11,7 +12,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel
 
 from t3rig.config.project import APPROVE
-from t3rig.pages.snapshot import many, stop
+from t3rig.pages.snapshot import chosen, many, stop
 from t3rig.services import CODE_HOSTS, TRACKERS
 from t3rig.services.boards import Card, TrackerError, by_person, card_ref
 from t3rig.store import decisions
@@ -23,6 +24,7 @@ if TYPE_CHECKING:
     from t3rig.pages.page import BoardServer
 
 TARGETS = ("", "ready", "blocked", "done")  # "" is no column. Only t3rig uses the others.
+MAX_TITLE = 255  # Characters. GitLab takes no more, and GitHub one.
 MAX_ANSWER = 30_000  # Characters. The trackers' programs take the text as one argument.
 
 
@@ -62,29 +64,34 @@ def moves(server: "BoardServer") -> APIRouter:
     scheduler = server.scheduler
 
     @contextmanager
-    def fresh(
-        card_id: str,
-        failed: Callable[[Exception], HTTPException] = lambda error: HTTPException(502, str(error)),
-    ) -> Iterator[Card]:
-        """The card as the tracker has it now, for one change. The page can be out of date.
-        `failed` words what goes wrong."""
-        with server.lock, server.changing(f"a change to {card_ref(card_id)}"):
+    def changing(what: str, failed: Callable[[Exception], HTTPException]) -> Iterator[None]:
+        """One change to the tracker. `failed` words what goes wrong."""
+        with server.lock, server.changing(what):
             if server.closing:  # The lock can come late, and a stop doesn't wait for this one.
                 raise HTTPException(
                     503, "Nothing was changed: t3rig is being stopped. Try again once it runs"
                 )
             try:
-                scheduler.cards = {card.id: card for card in scheduler.board.cards()}
-                if card_id not in scheduler.cards:
-                    raise HTTPException(409, f"{card_ref(card_id)} isn't on the board any more")
-                card = scheduler.cards[card_id]
-                if card.conflict:
-                    raise HTTPException(409, f"{card.ref} is {card.problem}")
-                yield card
+                yield
             except (TrackerError, TaskError) as error:
                 raise failed(error) from error
             finally:
                 server.refresh()  # After a failure too: the page then shows what's really there.
+
+    @contextmanager
+    def fresh(
+        card_id: str,
+        failed: Callable[[Exception], HTTPException] = lambda error: HTTPException(502, str(error)),
+    ) -> Iterator[Card]:
+        """The card as the tracker has it now, for one change. The page can be out of date."""
+        with changing(f"a change to {card_ref(card_id)}", failed):
+            scheduler.cards = {card.id: card for card in scheduler.board.cards()}
+            if card_id not in scheduler.cards:
+                raise HTTPException(409, f"{card_ref(card_id)} isn't on the board any more")
+            card = scheduler.cards[card_id]
+            if card.conflict:
+                raise HTTPException(409, f"{card.ref} is {card.problem}")
+            yield card
 
     def device(request: Request) -> str | None:
         """The name of the paired device that asks, if it's one."""
@@ -100,10 +107,11 @@ def moves(server: "BoardServer") -> APIRouter:
             return
         try:
             steps = scheduler.history.read(cards=[card.id])
-            spec = (stop(scheduler, card, steps) or {}).get("kind") == "spec"
+            at = stop(scheduler, card, steps) or {}
             what, about = "Start again", card.title
-            if spec:
-                what, about = "Approved", f"The spec: {card.title}"
+            if at.get("kind") == "spec":
+                what = "Sent back" if at["returned"] else "Approved"
+                about = f"The spec: {card.title}"
             elif card.state is None:
                 what = "Approved"
             elif card.state == APPROVE:
@@ -124,13 +132,86 @@ def moves(server: "BoardServer") -> APIRouter:
         except TaskError as error:  # The card has moved all the same.
             server.log(f"Couldn't keep the decision about {card.ref}: {error}")
 
+    def relabel(card: Card, choice: str) -> Card:
+        """Give the card this label for its workflow, or none, in place of those it has."""
+        now = chosen(card)
+        add = choice if choice not in now else ""
+        old = sorted(now - {choice})  # Usually one, but people can put several on a card.
+        for label in old or ([None] if add else []):
+            scheduler.board.update(card, add=add or None, remove=label)
+            add = ""
+        card = replace(card, labels=card.labels - now | ({choice} if choice else set()))
+        scheduler.cards[card.id] = card
+        return card
+
+    def check_length(text: str, what: str = "posted") -> None:
+        if len(text) > MAX_ANSWER:
+            raise HTTPException(
+                400, f"That's {len(text):,} characters. At most {MAX_ANSWER:,} can be {what}"
+            )
+
+    @router.post("/api/cards", response_class=JSONResponse)
+    def create(
+        request: Request,
+        title: Annotated[str, Body()],
+        text: Annotated[str, Body()] = "",
+        choice: Annotated[str, Body()] = "",
+        to: Annotated[str, Body()] = "",
+        again: Annotated[bool, Body()] = False,
+    ) -> dict[str, str]:
+        """A new card, with what couldn't be done after that as its `problem`. `to` is "ready" for
+        the person's yes, or "". `again`: the page can't tell whether an earlier try worked."""
+        title, text = " ".join(written(title).split()), written(text)
+        if not title:
+            raise HTTPException(400, "Give it a title first")
+        if len(title) > MAX_TITLE:
+            raise HTTPException(400, f"The title can have at most {MAX_TITLE} characters")
+        check_length(text, "sent")
+        if to not in ("", "ready"):
+            raise HTTPException(400, "A new card starts in Ready or in no column")
+        if choice and choice not in scheduler.project.selectors:
+            raise HTTPException(400, "This project has no such workflow")
+        if to:
+            try:
+                scheduler.project.select(frozenset({choice} if choice else ()))
+            except TaskError as error:
+                raise HTTPException(
+                    400, "Choose a workflow: this project has no default one"
+                ) from error
+        tracker = TRACKERS[scheduler.project.tracker.kind].name
+
+        def failed(error: Exception) -> HTTPException:
+            then = "The card may not have been created. Your text is still here."
+            then += " Try again: it's never created twice."
+            return failure(tracker if isinstance(error, TrackerError) else None, then, error)
+
+        with changing("a new card", failed):
+            card = scheduler.cards[card.id] = scheduler.board.create(
+                title, text, choice or None, again
+            )
+            made = {"id": card.id, "ref": card.ref, "problem": ""}
+            if card.state or card.conflict or card.id in scheduler.runs:
+                return made  # Found, and it has gone on since the try that made it.
+            try:
+                card = relabel(card, choice)
+                if to:
+                    scheduler.move(card, "ready")
+                    decided(request, card)
+            except TrackerError as error:
+                ready = scheduler.project.tracker.states["ready"]
+                lacks = f"couldn't be moved to {ready}" if to else "may have another workflow"
+                made["problem"] = f"It's created, but it {lacks}. The error: {error}"
+        return made
+
     @router.post("/api/cards/{card_id}/move")
     def move(
         request: Request,
         card_id: str,
         origin: Annotated[str, Body(alias="from")],
         to: Annotated[str, Body()],
+        approve: Annotated[bool, Body()] = False,
     ) -> str:
+        """`approve`: the page offered this move as the yes to a spec."""
         names = {"": "Not started", **scheduler.project.tracker.states}
         if origin not in names or to not in names:
             raise HTTPException(400, "The board has no such column")
@@ -147,14 +228,28 @@ def moves(server: "BoardServer") -> APIRouter:
                 raise HTTPException(
                     409, f"{card.ref} has moved to {names[card.state or '']} in the meantime"
                 )
+            if approve:
+                steps = scheduler.history.read(cards=[card_id])
+                approvable(card, stop(scheduler, card, steps) or {})
             scheduler.move(card, to or None)
             if to == "ready":
                 decided(request, card)
         return server.fragment("board")
 
-    def waiting(card: Card, key: str, then: str) -> str:
-        """The `kind` of the stop that the page showed, if the card still waits there. `then` is
-        what to say if the code host fails."""
+    def approvable(card: Card, at: dict[str, Any]) -> None:
+        """Refuse the yes to a spec that isn't there, or that goes back to its author."""
+        if at.get("kind") != "spec":
+            raise HTTPException(409, f"{card.ref} has no spec to approve any more")
+        if at["returned"]:
+            raise HTTPException(
+                409,
+                f"{card.ref} has the label {at['workflow']}, which sends it back to the spec's "
+                "author, so it can't be approved. Give it the next workflow's label first",
+            )
+
+    def waiting(card: Card, key: str, then: str) -> dict[str, Any]:
+        """The stop that the page showed, if the card still waits there. `then` is what to say if
+        the code host fails."""
         names = {None: "Not started", **scheduler.project.tracker.states}
         nothing = "Nothing was posted now"
         if card.state not in ("blocked", APPROVE):
@@ -177,7 +272,7 @@ def moves(server: "BoardServer") -> APIRouter:
                 raise failure(host, then, error) from error
             if request and request.state == "merged":
                 raise HTTPException(409, f"{card.ref} is merged, so it goes live. {nothing}")
-        return now["kind"]
+        return now
 
     @router.post("/api/cards/{card_id}/answer", response_class=PlainTextResponse)
     def answer(
@@ -188,12 +283,10 @@ def moves(server: "BoardServer") -> APIRouter:
         accept: Annotated[bool, Body()] = False,
     ) -> str:
         """What a person does in the tracker: comment, then move the card to Ready. `key` is from
-        the stop that the page showed. `accept` says yes to a spec."""
+        the stop that the page showed. `accept` says yes to a spec. With a text, a spec goes back
+        to its author, whose label the card gets first: until it has moved, nothing can build it."""
         text = written(text)
-        if len(text) > MAX_ANSWER:
-            raise HTTPException(
-                400, f"That's {len(text):,} characters. At most {MAX_ANSWER:,} can be posted"
-            )
+        check_length(text)
         if text and not by_person(text):
             raise HTTPException(
                 400,
@@ -209,18 +302,22 @@ def moves(server: "BoardServer") -> APIRouter:
             return failure(tracker if isinstance(error, TrackerError) else None, nothing, error)
 
         with fresh(card_id, failed) as card:
-            kind = waiting(card, key, nothing)
-            if accept != (kind == "spec"):
-                raise HTTPException(
-                    400,
-                    "A comment would approve this spec"
-                    if kind == "spec"
-                    else f"{card.ref} has no recommended answers to accept",
-                )
+            at, before = waiting(card, key, nothing), card
+            kind = at["kind"]
+            if accept and kind != "spec":
+                raise HTTPException(400, f"{card.ref} has no recommended answers to accept")
             if accept and text:
-                raise HTTPException(400, "Send the text, or accept without one")
-            if not accept and not text and kind != "live":
+                raise HTTPException(400, "Approving doesn't send your text")
+            if accept:
+                approvable(card, at)
+            elif not text and kind != "live":
                 raise HTTPException(400, "Write something first")
+            elif kind == "spec":
+                if at["workflow"] not in scheduler.project.selectors:
+                    raise HTTPException(
+                        409, f"{at['workflow']}, which wrote this spec, is gone from tasks.yaml"
+                    )
+                card = relabel(card, at["workflow"])
             if text and not is_there(text, since_stop(scheduler.board.comments(card_id))):
                 try:
                     scheduler.board.comment(card_id, text)
@@ -236,7 +333,11 @@ def moves(server: "BoardServer") -> APIRouter:
                 again = "Try again: it isn't posted twice." if text else "Try again."
                 then = f"{posted} couldn't be moved to {ready}.{kept} {again}"
                 raise failure(tracker, then, error) from error
-            decided(request, card, text)
+            decided(request, before, text)
+        if kind == "spec" and text:
+            return f"Sent: {card.ref} is in {ready}, for the spec’s author"
+        if kind == "approve":
+            return f"Sent: {card.ref} goes on"
         return f"{'Posted' if text else 'Accepted' if accept else 'Done'}: {card.ref} is in {ready}"
 
     def person(text: str) -> str:
@@ -305,14 +406,7 @@ def moves(server: "BoardServer") -> APIRouter:
         with fresh(card_id) as card:
             if card_id in scheduler.runs:
                 raise HTTPException(409, f"t3rig is working on {card.ref}, so its workflow is set")
-            chosen = {x for x in card.labels if x.startswith(("workflow::", "task::"))}
-            add = choice if choice not in chosen else ""
-            old = sorted(chosen - {choice})  # Usually one, but people can put several on a card.
-            for label in old or ([None] if add else []):
-                scheduler.board.update(card, add=add or None, remove=label)
-                add = ""
-            labels = card.labels - chosen | ({choice} if choice else set())
-            scheduler.cards[card_id] = replace(card, labels=labels)
+            relabel(card, choice)
         return server.fragment("board")
 
     return router

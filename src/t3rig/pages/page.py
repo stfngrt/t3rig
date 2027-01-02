@@ -20,6 +20,7 @@ from t3rig.pages import decisions, done, merges, paper, result
 from t3rig.pages.devices import Devices
 from t3rig.pages.markdown import in_line, markdown
 from t3rig.pages.snapshot import (
+    MOVING,
     about_sign_in,
     held,
     in_order,
@@ -33,7 +34,7 @@ from t3rig.pages.snapshot import (
     with_lead,
 )
 from t3rig.services import CODE_HOSTS, uploads
-from t3rig.services.boards import Card, card_ref
+from t3rig.services.boards import card_ref
 from t3rig.store import decisions as kept_decisions
 from t3rig.store import finished
 from t3rig.store.state import load_state, save_state
@@ -140,9 +141,9 @@ class BoardServer:
         self.t3 = t3 or scheduler.t3  # For the paper, whose writing runs beside the polls.
         self.options = scheduler.path.with_suffix(".paper.json")
         self.every: str = load_state(self.options).get("at", "")  # When the paper is due, "07:00".
-        # Cards whose move to Ready failed and may have worked all the same, by id: each as it was
-        # before, and what keeps the decision behind it.
-        self.unsure: dict[str, tuple[Card, Callable[[], None]]] = {}
+        # Cards whose move to Ready failed and may have worked all the same, by id, with
+        # what keeps the decision behind it.
+        self.unsure: dict[str, Callable[[], None]] = {}
         self.tried: date | None = None  # The last day the paper was started because it was due.
         self.writing = False
         self.written = ""
@@ -229,12 +230,12 @@ class BoardServer:
 
     def settle(self) -> None:
         """Keep the person's decisions whose move the tracker carried out without saying so."""
-        for card_id, (before, keep) in list(self.unsure.items()):
+        for card_id, keep in list(self.unsure.items()):
             card = self.scheduler.cards.get(card_id)
             if card and card.conflict:
                 continue
             del self.unsure[card_id]
-            if card and card.state not in (before.state, None, "done"):
+            if card and card.state in MOVING:
                 keep()
 
     def look_up(self) -> None:

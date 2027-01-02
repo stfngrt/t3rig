@@ -816,8 +816,8 @@ The address, such as `/board?card=12`, opens it again. Escape or Back returns to
 **"New card"** writes one, at `/board?new`: a title, a text and the workflow. "Create in Ready" is your yes to it, like moving it there.
 
 - **Your text stays** if creating fails, and leaving with an unsent text asks first.
-- **A card is never created twice.** If t3rig can't tell whether it worked, trying again first looks for an open card with the same title and
-  text, also after you closed the panel or the page. If the card is there but couldn't be moved to Ready, the board says so.
+- **A card is never created twice.** t3rig can't always tell whether a try worked. So if there's an open card with exactly the same title and
+  text, you get that one, and the board says so. If the card is there but couldn't be moved to Ready, the board says so.
 - **Nothing in the text acts as a command** to GitLab, as in [replies](#how-a-step-ends).
 
 The Ready column is the queue in its order, and its first card says what it waits for,
@@ -929,7 +929,7 @@ keeps all earlier rounds, with who answered each question: "You", with the name 
 | Still open | The builder's last report |
 | Code | The code host, with a link to the changes |
 
-If the last report doesn't have the headings, its beginning is shown instead. Nothing is guessed or taken from an older report. A finished
+If the last report doesn't have all three headings, its beginning is shown instead. Nothing is guessed or taken from an older report. A finished
 card shows the checks as t3rig last saw them, of the very commit that was merged, and leaves the line out if it never saw those.
 
 **For other stopped cards** there's a box, for most also in "Needs you". Beside the board, the one for changes is below every tab. t3rig
@@ -1048,7 +1048,7 @@ packages.
 
 | | `Board`, for a tracker | `Merging`, for a code host |
 |---|---|---|
-| Reads | `cards`, `card`, `comments`, `comment_url`, `own_comments`, `labels` | `merge_request`, `merge_requests`, `every_merge_request`, `merge_request_notes`, `own_remarks`, `commit_url`, `changes_url` |
+| Reads | `cards`, `card`, `comments`, `comment_url`, `own_comments`, `stored`, `labels` | `merge_request`, `merge_requests`, `every_merge_request`, `merge_request_notes`, `own_remarks`, `commit_url`, `changes_url` |
 | Changes | `create`, `comment`, `move`, `update`, `close`, `setup`, `create_label`, `change_label` | Nothing |
 
 - **Every method is needed.** Only two may do less: `setup` may create nothing, and `move` may refuse to
@@ -1056,7 +1056,7 @@ packages.
 - **Never an incomplete list:** if a page of it can't be read, raise `TrackerError`. A card that's
   missing from `cards` stops the work on it.
 - **Say when there's no such card:** `card` then raises `Missing`. After any other error t3rig asks again.
-- **`create` never makes a second card** when it's asked `again`: it first looks for an open one with the same title and text. Like
+- **`create` never makes a second card:** it first looks for an open one with the same title and text. Like
   `comment`, it lets nothing in the text act as a command. The card has to be on the board afterwards.
 - **Only comments from people with access:** if the service can't say who that is, raise `TrackerError`.
   [Whose comments reach agents](permissions.md#who-reaches-agents) depends on this alone.

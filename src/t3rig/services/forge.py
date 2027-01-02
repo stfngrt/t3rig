@@ -131,6 +131,9 @@ class Forge:
             remove=self.config.states[old] if old else None,
         )
 
+    def stored(self, body: str) -> str:
+        return body
+
     def post(self, path: str, **fields: str) -> Any:
         return self.send("POST", path, **fields)
 

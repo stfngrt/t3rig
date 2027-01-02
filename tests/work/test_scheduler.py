@@ -58,8 +58,11 @@ class FakeBoard:
     def own_comments(self, after):
         return len(self.said), [] if after is None else self.said[after:]
 
-    def create(self, title, body, label, again):
-        for card in self.cards() if again else ():
+    def stored(self, body):
+        return body
+
+    def create(self, title, body, label):
+        for card in self.cards():
             if (card.title, card.body) == (title, body):
                 return card
         number = str(len(self.rows) + 1)

@@ -73,11 +73,12 @@ class GitLab(forge.Forge):
         body, labels = row.get("description") or "", frozenset(row["labels"])
         return Card(str(row["iid"]), row["title"], body, row["web_url"], labels, None)
 
-    def create(self, title: str, body: str, label: str | None, again: bool) -> Card:
-        for card in self.cards() if again else ():
+    def create(self, title: str, body: str, label: str | None) -> Card:
+        body = self.stored(body)
+        for card in self.cards():
             if same_text(card.title, title) and same_text(card.body, body):
                 return card
-        fields = {"title": title, "description": without_quick_actions(body)}
+        fields = {"title": title, "description": body}
         return self.read(self.post("/issues", **fields, **({"labels": label} if label else {})))
 
     def commit_url(self, sha: str) -> str:
@@ -234,8 +235,11 @@ class GitLab(forge.Forge):
         iids = sorted({n["noteable_iid"] for n in notes if n["noteable_type"] == kind})
         return list(self.pages(path + "&".join(f"iids[]={i}" for i in iids))) if iids else []
 
+    def stored(self, body: str) -> str:
+        return without_quick_actions(body)
+
     def comment(self, card_id: str, body: str) -> None:
-        self.post(f"/issues/{card_id}/notes", body=without_quick_actions(body))
+        self.post(f"/issues/{card_id}/notes", body=self.stored(body))
 
     def update(
         self,

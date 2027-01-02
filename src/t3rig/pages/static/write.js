@@ -7,26 +7,15 @@
     }
   };
 
-  // Tries that may have made a card without this browser hearing of it. They're kept until one is answered,
-  // also when the panel is closed or the page is left, so that the next try with the same text looks for it.
-  const UNSURE = "t3rig-unsure-cards";
-  const unsure = () => JSON.parse(localStorage.getItem(UNSURE) ?? "[]");
-  const note = (texts) => localStorage.setItem(UNSURE, JSON.stringify(texts.slice(-9)));
-
   const create = async (form, to) => {
     const { title, body, flow } = form.elements;
     const output = form.querySelector("output");
-    const words = JSON.stringify([title.value.trim(), body.value.trim()]);
-    const again = unsure().includes(words);
-    const asked = { title: title.value, text: body.value, choice: flow.value, to, again };
-    if (!again) note([...unsure(), words]); // Before it's sent: the page can be left meanwhile.
+    const asked = { title: title.value, text: body.value, choice: flow.value, to };
     output.textContent = "";
     lock(form, true);
     const response = await post("/api/cards", asked).catch(() => null);
     const made = response?.ok ? await response.json().catch(() => null) : null;
     lock(form, false);
-    // A refusal made nothing, but says nothing about an earlier try.
-    if (made || (!again && response?.status < 500 && !response.ok)) note(unsure().filter((x) => x !== words));
     if (!made) {
       const lost = "Can't reach t3rig, so it may not have been created. Try again: it's never created twice.";
       output.textContent = !response || response.ok ? lost : await refusal(response);

@@ -14,6 +14,7 @@ from t3rig.work import questions
 from t3rig.work.prompts import digest, fingerprint
 from t3rig.work.scheduler import Run, Scheduler, by_id, planned, unreviewed
 
+MOVING = ("ready", "running", "review")  # Where a card is once it has been moved to Ready.
 CONFLICT = "conflict"  # Stands in for the state of a card with several columns' labels.
 
 

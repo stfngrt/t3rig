@@ -12,13 +12,13 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel
 
 from t3rig.config.project import APPROVE
-from t3rig.pages.snapshot import chosen, many, stop
+from t3rig.pages.snapshot import MOVING, chosen, many, stop
 from t3rig.services import CODE_HOSTS, TRACKERS
-from t3rig.services.boards import Card, TrackerError, by_person, card_ref
+from t3rig.services.boards import Card, TrackerError, by_person, card_ref, same_text
 from t3rig.store import decisions
 from t3rig.t3.threads import TaskError
 from t3rig.work import questions
-from t3rig.work.prompts import is_there, unmarked
+from t3rig.work.prompts import unmarked
 
 if TYPE_CHECKING:
     from t3rig.pages.page import BoardServer
@@ -156,7 +156,7 @@ def moves(server: "BoardServer") -> APIRouter:
             with suppress(TrackerError):
                 there = {x.id: x for x in scheduler.board.cards()}.get(card.id)
             if there is None or there.state != "ready":
-                server.unsure[card.id] = (before, keep)  # The next look at the board tells.
+                server.unsure[card.id] = keep  # The next look at the board tells.
                 raise
             scheduler.cards[card.id] = there
         keep()
@@ -186,10 +186,10 @@ def moves(server: "BoardServer") -> APIRouter:
         text: Annotated[str, Body()] = "",
         choice: Annotated[str, Body()] = "",
         to: Annotated[str, Body()] = "",
-        again: Annotated[bool, Body()] = False,
     ) -> dict[str, str]:
-        """A new card, with what couldn't be done after that as its `problem`. `to` is "ready" for
-        the person's yes, or "". `again`: the page can't tell whether an earlier try worked."""
+        """A new card, or the open one with the same title and text: nobody can always tell whether
+        an earlier try worked. `to` is "ready" for the person's yes, or "". `problem` has what the
+        person should know besides."""
         title, text = " ".join(written(title).split()), written(text)
         if not title:
             raise HTTPException(400, "Give it a title first")
@@ -215,10 +215,11 @@ def moves(server: "BoardServer") -> APIRouter:
             return failure(tracker if isinstance(error, TrackerError) else None, then, error)
 
         with changing("a new card", failed):
-            card = scheduler.cards[card.id] = scheduler.board.create(
-                title, text, choice or None, again
-            )
+            card = scheduler.board.create(title, text, choice or None)
             made = {"id": card.id, "ref": card.ref, "problem": ""}
+            if card.id in scheduler.cards:
+                made["problem"] = "No new card was made: this one has the same title and text"
+            scheduler.cards[card.id] = card
             if card.state or card.conflict or card.id in scheduler.runs:
                 return made  # Found, and it has gone on since the try that made it.
             try:
@@ -332,7 +333,7 @@ def moves(server: "BoardServer") -> APIRouter:
 
         asked = (key, text, accept)
         with fresh(card_id, failed) as card:
-            if card.state not in ("blocked", APPROVE) and answered.get(card_id, ())[:3] == asked:
+            if card.state in MOVING and answered.get(card_id, ())[:3] == asked:
                 return answered[card_id][3]  # An earlier try did it, without hearing so.
             at, before = waiting(card, key, nothing), card
             kind = at["kind"]
@@ -350,7 +351,10 @@ def moves(server: "BoardServer") -> APIRouter:
                         409, f"{at['workflow']}, which wrote this spec, is gone from tasks.yaml"
                     )
                 card = relabel(card, at["workflow"])
-            if text and not is_there(text, since_stop(scheduler.board.comments(card_id))):
+            stored = scheduler.board.stored(text)
+            if text and not any(
+                same_text(body, stored) for _, body in since_stop(scheduler.board.comments(card_id))
+            ):
                 try:
                     scheduler.board.comment(card_id, text)
                 except TrackerError as error:

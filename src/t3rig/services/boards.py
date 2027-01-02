@@ -67,14 +67,9 @@ class Comment:
 
 
 def same_text(one: str, other: str) -> bool:
-    """Whether a tracker shows one of these texts for the other. It can change the spaces at
-    both ends, and escape a line that it would take for a command, such as `/close`. Any other
-    space counts, since Markdown gives it a meaning."""
-
-    def plain(body: str) -> str:
-        return re.sub(r"(?m)^\\/", "/", body.replace("\r", "")).strip()
-
-    return plain(one) == plain(other)
+    """Whether these are the same, but for the line ends and the spaces at both ends. Any other
+    space counts, since Markdown gives it a meaning. See `Board.stored`."""
+    return one.replace("\r", "").strip() == other.replace("\r", "").strip()
 
 
 def by_person(body: str) -> bool:
@@ -135,12 +130,16 @@ class Board(Protocol):
         go on next time: pass that as `after`. With None there are no comments, only the place."""
         ...
 
-    def create(self, title: str, body: str, label: str | None, again: bool) -> Card:
+    def create(self, title: str, body: str, label: str | None) -> Card:
         """Open a card with this text, and with this label if there's one, so that `cards` lists
-        it. It's in no column, unless it was found. `again`: an earlier try failed, but may have
-        worked all the same. An open card with the same title and text (see `same_text`) is then
-        given back, with its own labels and column, and no second one is made. As in `comment`,
-        nothing in the text may act as a command."""
+        it, in no column. If there's an open one with the same title and text (see `same_text`),
+        give that back as it is, and make none: an earlier try may have worked without an answer. As
+        in `comment`, nothing in the text may act as a command."""
+        ...
+
+    def stored(self, body: str) -> str:
+        """This text as the service has it once `comment` or `create` has sent it, such as with an
+        escaped command. It contacts nothing."""
         ...
 
     def comment(self, card_id: str, body: str) -> None:

@@ -3,7 +3,7 @@ changing the lead's entries in "Decisions". The tracker still holds the state: e
 there first."""
 
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import replace
 from typing import TYPE_CHECKING, Annotated, Any
 
@@ -62,6 +62,8 @@ def failure(name: str | None, then: str, error: Exception) -> HTTPException:
 def moves(server: "BoardServer") -> APIRouter:
     router = APIRouter(default_response_class=HTMLResponse)
     scheduler = server.scheduler
+    # The last answer to each card that was to move it, with what its page is told once it has.
+    answered: dict[str, tuple[str, str, bool, str]] = {}
 
     @contextmanager
     def changing(what: str, failed: Callable[[Exception], HTTPException]) -> Iterator[None]:
@@ -86,6 +88,7 @@ def moves(server: "BoardServer") -> APIRouter:
         """The card as the tracker has it now, for one change. The page can be out of date."""
         with changing(f"a change to {card_ref(card_id)}", failed):
             scheduler.cards = {card.id: card for card in scheduler.board.cards()}
+            server.settle()
             if card_id not in scheduler.cards:
                 raise HTTPException(409, f"{card_ref(card_id)} isn't on the board any more")
             card = scheduler.cards[card_id]
@@ -99,12 +102,13 @@ def moves(server: "BoardServer") -> APIRouter:
             return None
         return server.devices.known.get(known, {}).get("name") or "another device"
 
-    def decided(request: Request, card: Card, said: str = "") -> None:
-        """The person's yes, no or text, `said`, has moved this card to Ready. `card` is as it was
-        before. Trying again to go live decides nothing."""
+    def decision(request: Request, card: Card, said: str) -> Callable[[], None]:
+        """What keeps the decision behind this card's move to Ready: the person's yes, no or text,
+        `said`. `card` is as it was before. Trying again to go live decides nothing."""
         run = scheduler.runs.get(card.id, {})
         if "live" in run or card.state == "ready":
-            return
+            return lambda: None
+        name, at_once = device(request), scheduler.clock()
         try:
             steps = scheduler.history.read(cards=[card.id])
             at = stop(scheduler, card, steps) or {}
@@ -118,19 +122,44 @@ def moves(server: "BoardServer") -> APIRouter:
                 what, about = "Sent back", f"The merge request: {card.title}"
             elif card.state == "blocked":
                 what = "Go on"
-            decisions.record(
-                scheduler.path,
-                scheduler.clock(),
-                device(request),
-                what="" if said else what,
-                said=said,
-                about=about,
-                card=card.id,
-                card_title=card.title,
-                thread=run.get("link") or (steps[-1]["link"] if steps else None),
-            )
-        except TaskError as error:  # The card has moved all the same.
-            server.log(f"Couldn't keep the decision about {card.ref}: {error}")
+        except TaskError as error:
+            return lambda error=error: unkept(card, error)
+        fields = dict(
+            what="" if said else what,
+            said=said,
+            about=about,
+            card=card.id,
+            card_title=card.title,
+            thread=run.get("link") or (steps[-1]["link"] if steps else None),
+        )
+
+        def keep() -> None:
+            try:
+                decisions.record(scheduler.path, at_once, name, **fields)
+            except TaskError as error:
+                unkept(card, error)
+
+        return keep
+
+    def unkept(card: Card, error: TaskError) -> None:  # The card has moved all the same.
+        server.log(f"Couldn't keep the decision about {card.ref}: {error}")
+
+    def to_ready(request: Request, card: Card, before: Card | None = None, said: str = "") -> None:
+        """Move the card to Ready, and keep the person's decision. `before` is the card before any
+        other change for it. If the tracker fails, the move may have worked all the same."""
+        before = before or card
+        keep = decision(request, before, said)
+        try:
+            scheduler.move(card, "ready")
+        except TrackerError:
+            there = None
+            with suppress(TrackerError):
+                there = {x.id: x for x in scheduler.board.cards()}.get(card.id)
+            if there is None or there.state != "ready":
+                server.unsure[card.id] = (before, keep)  # The next look at the board tells.
+                raise
+            scheduler.cards[card.id] = there
+        keep()
 
     def relabel(card: Card, choice: str) -> Card:
         """Give the card this label for its workflow, or none, in place of those it has."""
@@ -195,8 +224,7 @@ def moves(server: "BoardServer") -> APIRouter:
             try:
                 card = relabel(card, choice)
                 if to:
-                    scheduler.move(card, "ready")
-                    decided(request, card)
+                    to_ready(request, card)
             except TrackerError as error:
                 ready = scheduler.project.tracker.states["ready"]
                 lacks = f"couldn't be moved to {ready}" if to else "may have another workflow"
@@ -231,9 +259,10 @@ def moves(server: "BoardServer") -> APIRouter:
             if approve:
                 steps = scheduler.history.read(cards=[card_id])
                 approvable(card, stop(scheduler, card, steps) or {})
-            scheduler.move(card, to or None)
             if to == "ready":
-                decided(request, card)
+                to_ready(request, card)
+            else:
+                scheduler.move(card, to or None)
         return server.fragment("board")
 
     def approvable(card: Card, at: dict[str, Any]) -> None:
@@ -301,7 +330,10 @@ def moves(server: "BoardServer") -> APIRouter:
             """Before anything was posted: what fails after that is caught where it happens."""
             return failure(tracker if isinstance(error, TrackerError) else None, nothing, error)
 
+        asked = (key, text, accept)
         with fresh(card_id, failed) as card:
+            if card.state not in ("blocked", APPROVE) and answered.get(card_id, ())[:3] == asked:
+                return answered[card_id][3]  # An earlier try did it, without hearing so.
             at, before = waiting(card, key, nothing), card
             kind = at["kind"]
             if accept and kind != "spec":
@@ -326,19 +358,21 @@ def moves(server: "BoardServer") -> APIRouter:
                     then += " Try again: it's never posted twice."
                     raise failure(tracker, then, error) from error
             ready = scheduler.project.tracker.states["ready"]
+            done = "Posted" if text else "Accepted" if accept else "Done"
+            done = f"{done}: {card.ref} is in {ready}"
+            if kind == "spec" and text:
+                done = f"Sent: {card.ref} is in {ready}, for the spec’s author"
+            elif kind == "approve":
+                done = f"Sent: {card.ref} goes on"
+            answered[card_id] = (*asked, done)
             try:
-                scheduler.move(card, "ready")
+                to_ready(request, card, before, text)
             except TrackerError as error:
                 posted = f"Your comment is on {card.ref}, but it" if text else card.ref
                 again = "Try again: it isn't posted twice." if text else "Try again."
                 then = f"{posted} couldn't be moved to {ready}.{kept} {again}"
                 raise failure(tracker, then, error) from error
-            decided(request, before, text)
-        if kind == "spec" and text:
-            return f"Sent: {card.ref} is in {ready}, for the spec’s author"
-        if kind == "approve":
-            return f"Sent: {card.ref} goes on"
-        return f"{'Posted' if text else 'Accepted' if accept else 'Done'}: {card.ref} is in {ready}"
+        return done
 
     def person(text: str) -> str:
         """What the person wrote, as it can be kept."""

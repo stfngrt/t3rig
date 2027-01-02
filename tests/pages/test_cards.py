@@ -403,9 +403,12 @@ def test_a_spec_isnt_built_when_sending_it_back_fails_halfway(spec, monkeypatch,
 
     with monkeypatch.context() as patch:
         patch.setattr(board, step, failing)
-        refused(spec.send("Make it green"), 502, "offline", "still in the box")
-    if (step, arrived) == ("move", True):
+        response = spec.send("Make it green")
+    if (step, arrived) == ("move", True):  # The board says that it worked.
+        assert response.status_code == 200 and "for the spec’s author" in response.text
+        assert decided(spec) == [("The spec: Title", "", "Make it green")]
         return to_its_author(spec, "Make it green")
+    refused(response, 502, "offline", "still in the box")
     assert spec.state() == "blocked"
     spec.rig.tick()
     assert not spec.rig.runs and not decided(spec)
@@ -415,6 +418,36 @@ def test_a_spec_isnt_built_when_sending_it_back_fails_halfway(spec, monkeypatch,
         refused(spec.send(accept=True), 409, "can't be approved")
     assert spec.send("Make it green", key=key).status_code == 200
     to_its_author(spec, "Make it green")
+
+
+@pytest.mark.parametrize("polled", [False, True])
+def test_a_move_that_worked_unheard_is_decided_once_the_board_can_be_read(
+    spec, monkeypatch, polled
+):
+    board, key = spec.rig.board, spec.card()["stop"]["key"]
+    real = board.move
+
+    def offline(*_):
+        raise TrackerError("offline")
+
+    def failing(card, state):
+        real(card, state)
+        patch.setattr(board, "cards", offline)
+        raise TrackerError("offline")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(board, "move", failing)
+        refused(spec.send("Make it green"), 502, "offline", "still in the box")
+        spec.server.step()
+    assert not decided(spec)
+    if polled:
+        spec.server.step()
+        assert decided(spec) == [("The spec: Title", "", "Make it green")]
+    response = spec.send("Make it green", key=key)
+    assert response.status_code == 200 and "for the spec’s author" in response.text
+    assert decided(spec) == [("The spec: Title", "", "Make it green")]
+    assert spec.notes().count("Make it green") == 1
+    refused(spec.send("Make it blue", key=key), 409)
 
 
 @pytest.mark.parametrize("labels", [{"workflow::spec"}, {"workflow::spec", "workflow::change"}])

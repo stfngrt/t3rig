@@ -16,10 +16,11 @@
 {# A spec or a merge request goes back with what should change. In the panel, "Approve" is at the top. #}
 {% macro back(card, ready, panel=false) %}
 <form class="answer back"{% if panel and card.to_approve %} id="approve-spec"{% endif %} data-answer="{{ card.id }}" data-key="{{ card.stop.key }}" autocomplete="off">
-  {% if card.to_approve and not panel %}
+  {# cards.js brings this up to date when it keeps the form. #}
+  <div data-yes>{% if card.to_approve and not panel %}
   <p class="fact">Approving moves the card to {{ ready }}, and the build starts.</p>
   <button type="button" class="main" data-accept>Approve this spec</button>
-  {% endif %}
+  {% endif %}</div>
   <label>What should change<textarea name="text" rows="{{ 1 if panel else 4 }}" autocomplete="off"></textarea></label>
   <p><span class="fact">{{ "It goes back to the spec’s author. Nothing gets built." if card.spec else "It goes back to its builder." }}</span><button>Send back with changes</button></p>
   <output role="status"></output>

@@ -1080,6 +1080,11 @@ def test_a_card_is_written_with_the_keyboard_alone_and_never_twice(go, run, page
     page.get_by_role("button", name="Create in Ready").press("Enter")
     expect(said).to_contain_text("never created twice")
     expect(page.locator(".card")).to_have_count(1)
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.goto(f"{address}/board?new")  # Also when the panel starts anew.
+    title.fill("A green door")
+    text.fill("So people find it.\n\n/close")
+    flow.select_option("workflow::build")
     page.get_by_role("button", name="Create in Ready").press("Enter")
     panel = page.locator(".panel")
     expect(panel.get_by_role("heading", name="A green door")).to_be_visible()
@@ -1135,6 +1140,29 @@ def test_a_spec_goes_back_to_its_author_from_a_paired_phone(go, phone):  # noqa:
     go("wait", "one", "1", "spec")
     shown = go("show", "one", "1", "--full")
     assert shown.count("Make it green.") >= 1 and "implement" not in shown
+
+
+def test_a_draft_stays_when_its_spec_cant_be_approved_any_more(go, run, page):  # noqa: F811
+    address = run()
+    go("add", "one", "1", "--title", "Plan it", "--label", "workflow::spec")
+    go("wait", "one", "1", "spec")
+    go("end", "one", "1", "## Summary\nA red shed.")
+    go("wait", "one", "1", "challenge")
+    go("end", "one", "1", "Looks right.")
+    go("wait", "one", "1", "Needs answer")
+    page.goto(f"{address}/cards/1")
+    yes, box = page.get_by_role("button", name="Approve"), page.get_by_label("What should change")
+    expect(yes).to_be_visible()
+    box.fill("Gren")
+    go("label", "one", "1", "workflow::spec")
+    go("label", "one", "1", "--remove", "workflow::build")
+    expect(yes).to_have_count(0)
+    expect(box).to_have_value("Gren")
+    expect(box).to_be_focused()
+    go("label", "one", "1", "workflow::build")
+    go("label", "one", "1", "--remove", "workflow::spec")
+    expect(yes).to_be_visible()
+    expect(box).to_have_value("Gren")
 
 
 REPORT = """## What's different

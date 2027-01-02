@@ -1,6 +1,7 @@
 """`scripts/move_tracker.py`, on the try-outs' stand-ins for both hosts, each with its own cards."""
 
 import re
+from dataclasses import replace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -205,9 +206,6 @@ def test_it_refuses_what_it_cant_move(moving, capsys):
     save_state(moving.state, state | {"places": {"6": False}})
     refused("still being worked on: #6")
     save_state(moving.state, state)
-    moving.gitlab.move("5", "Needs answer")
-    refused("in a column: #5")
-    moving.gitlab.move("5", "none")
     moving.gitlab.close("4", False)
     refused("ended without a copy: #4")
     moving.gitlab.reopen("4")
@@ -224,10 +222,74 @@ def test_it_refuses_what_it_cant_move(moving, capsys):
 
 
 def test_an_issue_of_someone_else_doesnt_count_as_moved(moving):
-    moving.github.add("20", "Not ours", f"Moved from {OLD}6.", [], "none")
+    """Nor one with the very same text, which waits in Ready already."""
+    moving.github.add("20", "Third", f"---\n\nMoved from {OLD}5.", [], "Ready")
     moving.github.cards["20"]["author"] = 2
     assert moving.run("--go") == 0
-    assert [x["title"] for x in moving.issues()] == ["Not ours", "First", "Second", "Third"]
+    assert [x["title"] for x in moving.issues()] == ["Third", "First", "Second", "Third"]
+    assert moving.issues()[0]["body"] == moving.issues()[3]["body"]
+    assert moving.gitlab.notes[-1]["body"].endswith("/issues/23.")
+
+
+@pytest.mark.parametrize("files", range(4))  # The database, the lead, the paper, the state.
+def test_a_run_that_stops_between_its_files_goes_on(moving, capsys, monkeypatch, files):
+    """The cards are all moved by then. Only files that this script left are replaced."""
+    really, placed = move_tracker.os.replace, []
+
+    def stops(source, target):
+        if str(target).startswith(str(moving.target.with_suffix(""))):
+            if len(placed) == files:
+                raise OSError("no space left")
+            placed.append(target)
+        really(source, target)
+
+    save_state(moving.state.with_suffix(".paper.json"), {"at": "07:00"})
+    with monkeypatch.context() as patched:
+        patched.setattr("os.replace", stops)
+        assert moving.run("--go") == 1
+    assert "no space left" in capsys.readouterr().err and len(placed) == files
+    assert not moving.target.exists()
+    assert moving.run("--go") == 0, capsys.readouterr().err
+    assert [x["title"] for x in moving.issues()] == ["First", "Second", "Third"]
+    assert load_state(lead_file(moving.target)) == {"thread": "lead"}
+    with database(moving.target) as db:
+        assert db.execute("SELECT count(*) FROM former_state").fetchone() == (1,)
+    assert moving.run("--go") == 1 and "already has" in capsys.readouterr().err
+
+
+def test_files_from_elsewhere_are_left_alone(moving, capsys):
+    decisions.write(moving.target, move_tracker.datetime.now(move_tracker.UTC), "Red", "red")
+    assert moving.run("--go") == 1 and "already has" in capsys.readouterr().err
+    assert not moving.github.cards and len(decisions.read(moving.target)) == 1
+
+
+def test_an_idle_card_moves_from_any_column(moving, capsys):
+    moving.gitlab.move("5", "Needs answer")
+    assert moving.run() == 0
+    assert "It's in Needs answer, and the new one won't be" in capsys.readouterr().out
+    assert moving.run("--go") == 0
+    assert moving.issues()[2]["title"] == "Third" and not moving.issues()[2]["labels"]
+
+
+def test_comments_from_outside_are_kept_but_no_agent_gets_them(moving):
+    moving.gitlab.comment("6", "Green is nicer, @someone", "card")
+    moving.gitlab.notes[-1]["author"] = {"id": 7, "name": "A visitor"}
+    assert moving.run("--go") == 0
+    first = moving.issues()[0]
+    assert "Make it blue" in first["body"] and "Green" not in first["body"]
+    (aside,) = moving.github.notes
+    assert aside["noteable_iid"] == first["number"] and "**A visitor, " in aside["body"]
+    assert "> Green is nicer, `@someone`" in aside["body"]
+
+    moving.github.move("10", "Ready")
+    board, t3 = TRACKERS["github"].connect(moving.new.tracker), MemoryT3()
+    code = code_host(moving.new, board)
+    project = replace(moving.new, worktrees=False, merge_requests=False)  # It needs no git here.
+    rig = Scheduler(project, board, t3, moving.target, print, code)
+    moving.github.comment("10", "Start with the door", "card")
+    rig.tick()
+    texts = str(t3.__dict__)
+    assert "Make it blue" in texts and "Start with the door" in texts and "Green" not in texts
 
 
 def test_nothing_asks_the_new_tracker_about_an_old_card(moving, capsys, monkeypatch):
@@ -238,6 +300,9 @@ def test_nothing_asks_the_new_tracker_about_an_old_card(moving, capsys, monkeypa
     about |= {"attempt": "a", "turn": "u", "step": "implement", "link": ""}
     (row,) = questions.ask(moving.state, about, asked, at, True)
     questions.answer_as_lead(moving.state, row, "Yes", "the card", "", at)
+    decisions.write(moving.state, at, "Round", "round", card=("7", "Gone from GitLab"))
+    moving.gitlab.add("8", "Never worked on", "", [], "none")
+    moving.gitlab.close("8", False)
     assert moving.run("--go") == 0
     questions.object_to(moving.target, row["id"], "No, green", at)
     monkeypatch.setenv("T3CODE_THREAD_ID", "lead")
@@ -247,6 +312,9 @@ def test_nothing_asks_the_new_tracker_about_an_old_card(moving, capsys, monkeypa
     assert t3rig([*decide, *new, "--card", "3"]) == 0
     assert t3rig([*decide, *new, "--card", "6"]) == 1  # It's another number now.
     assert "no card #6" in capsys.readouterr().err
+    for card in ("7", "8"):  # Only a decision and GitLab itself know of these.
+        assert t3rig([*decide, *new, "--card", card]) == 1
+        assert f"no card #{card}" in capsys.readouterr().err
     assert not moving.calls
     t3, board = MemoryT3(), TRACKERS["github"].connect(moving.new.tracker)
     code = code_host(moving.new, board)

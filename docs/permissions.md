@@ -97,7 +97,8 @@ pairing, that address shows and changes nothing. It's meant for a home network, 
 ## Whose comments reach agents
 
 Only comments from people with access to the project are given to agents, on cards and on merge requests.
-The rest are left out, also those from bots without access.
+The rest are left out, also those from bots without access. If `scripts/move_tracker.py` brought such comments along
+from another tracker, they're in one comment of t3rig's account, which agents don't get either.
 
 | Host | Who has access |
 |---|---|

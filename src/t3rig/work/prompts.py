@@ -14,7 +14,8 @@ ORIGINAL = "<!-- t3rig: original request -->"  # In a description: what a person
 HANDOVER = "<!-- t3rig: approved work starts here -->"  # In a comment: older ones are settled.
 QUESTIONS = "<!-- t3rig: question round -->"  # In a comment: the answers are the ones after it.
 OBJECTION = "<!-- t3rig: objection -->"  # In the operator's comment: it answers no question.
-MARKERS = (ORIGINAL, HANDOVER, QUESTIONS, OBJECTION)
+OUTSIDE = "<!-- t3rig: from people without access -->"  # In a comment: no agent may get it.
+MARKERS = (ORIGINAL, HANDOVER, QUESTIONS, OBJECTION, OUTSIDE)
 ANSWERED = "The answers to your questions"  # How the message with them starts,
 OBJECTED = "The operator sees an answer of the lead's differently"  # and one with an objection.
 UNSENT = "t3rig: the answers on this card weren't sent"  # How that comment starts.
@@ -85,9 +86,15 @@ def with_spec(body: str, spec: str) -> str:
     return f"{spec.replace(ORIGINAL, '').strip()}\n\n---\n{ORIGINAL}{original}"
 
 
+def for_agents(comments: list[tuple[int, str]]) -> list[tuple[int, str]]:
+    """Without what scripts/move_tracker.py brought along from people without access."""
+    return [(i, text) for i, text in comments if OUTSIDE not in text]
+
+
 def open_comments(comments: list[tuple[int, str]]) -> list[tuple[int, str]]:
-    """The comments since the card was last handed to a new workflow. What came before is in the
-    description by then."""
+    """The comments for agents since the card was last handed to a new workflow. What came before is
+    in the description by then."""
+    comments = for_agents(comments)
     last = max((i for i, (_, text) in enumerate(comments) if HANDOVER in text), default=-1)
     return comments[last + 1 :]
 

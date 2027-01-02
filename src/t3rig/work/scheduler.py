@@ -73,6 +73,7 @@ from t3rig.work.prompts import (
     digest,
     fingerprint,
     fit,
+    for_agents,
     is_there,
     newest,
     news,
@@ -1082,7 +1083,7 @@ class Scheduler:
             if before := finished.former(self.path, child):
                 said = [comment["text"] for comment in before["comments"]]
             else:
-                said = [text for _, text in self.board.comments(child)]
+                said = [text for _, text in for_agents(self.board.comments(child))]
             results.append(
                 f"Child {card_ref(child)} reached Done. Latest comment:\n"
                 + (said[-1] if said else "(none)")

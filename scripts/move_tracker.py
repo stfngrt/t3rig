@@ -8,7 +8,8 @@ t3rig is stopped:
 becomes a GitHub issue in no column, and the old one is closed with a link to it. What t3rig keeps
 of the finished cards is copied into files for the new tracker, so the old files stay as they were.
 
-It can be run again after a failure: a new issue says where it's from, so no card is made twice.
+It can be run again after a failure: a new issue says where it's from, so no card is made twice, and
+the new tracker's state file comes last, so without it the other new files don't count yet.
 """
 
 import argparse
@@ -34,10 +35,10 @@ from t3rig.services.gitlab import GitLab
 from t3rig.store.finished import fill_card, rows
 from t3rig.store.state import database, load_state, running, save_state, single_runner
 from t3rig.t3.threads import TaskError
-from t3rig.work.prompts import is_there, unmarked
+from t3rig.work.prompts import OUTSIDE, is_there, unmarked
 from t3rig.work.scheduler import state_file
 
-LONGEST = 65_536  # Characters of an issue's text that GitHub takes.
+LONGEST = 65_536  # Characters of an issue's text or a comment that GitHub takes.
 KEPT = (".lead.json", ".pause.json", ".paper.json")  # Beside the state and the database.
 # What has to change in a text that moves. The first part is left alone: code, links and addresses.
 CHANGED = re.compile(
@@ -57,9 +58,10 @@ class Plan:
     target: Path  # and the new one's.
     saved: dict[str, Any]  # What's in the old one.
     bodies: dict[str, str]  # The text of each new issue, by its card.
+    asides: dict[str, str]  # The comment of each new issue with what people without access wrote.
     cards: list[Card]  # The open ones, in their order.
     moved: dict[str, tuple[str, str]]  # By card, the new one's number and link.
-    known: set[str]  # Every card of the old tracker that t3rig knows something of.
+    known: set[str]  # Every card the old tracker ever had.
 
 
 def text_for_github(text: str, url: str) -> str:
@@ -80,13 +82,26 @@ def body_of(card: Card, notes: list[dict[str, Any]]) -> str:
     the new one, where t3rig would take them for the operator's answers."""
     pieces = [text_for_github(card.body, card.url).strip(), "---", f"Moved from {card.url}."]
     if notes:
-        pieces.append("## Comments from there")
+        pieces += ["## Comments from there", *quoted(card, notes)]
+    return "\n\n".join(filter(None, pieces))
+
+
+def aside_of(card: Card, notes: list[dict[str, Any]]) -> str:
+    """The new issue's comment with what people without access wrote. Agents get the issue's text,
+    and what the own account wrote, but not this: see `for_agents`."""
+    said = "Comments from there by people without access to the project. Agents don't get them."
+    return "\n\n".join([f"🤖 The move to GitHub\n\n{said}", *quoted(card, notes), OUTSIDE])
+
+
+def quoted(card: Card, notes: list[dict[str, Any]]) -> list[str]:
+    """These comments, each with who wrote it and when."""
+    pieces = []
     for note in notes:
         at = datetime.fromisoformat(note["created_at"]).astimezone(UTC)
         said = text_for_github(unmarked(note["body"]), card.url).strip()
         pieces.append(f"**{note['author']['name']}, {at.day} {at:%B %Y, %H:%M} UTC:**")
         pieces.append("\n".join(f"> {line}".rstrip() for line in said.splitlines()))
-    return "\n\n".join(filter(None, pieces))
+    return pieces
 
 
 def moved_before(there: GitHub, issues: list[dict[str, Any]], repo: str) -> dict[str, tuple]:
@@ -106,6 +121,19 @@ def reading(state: Path) -> sqlite3.Connection:
     return sqlite3.connect(f"{state.with_suffix('.db').absolute().as_uri()}?mode=ro", uri=True)
 
 
+def left_over(state: Path, target: Path) -> bool:
+    """Whether the new files are from a run of this that stopped while it put them in place. The
+    database is there first and says where it's from, and the state file comes last."""
+    names = {path.name for path in target.parent.glob(f"{target.stem}.*")}
+    if not names <= {target.with_suffix(end).name for end in (".db", *KEPT)}:
+        return False
+    try:
+        with closing(reading(target)) as db:
+            return db.execute("SELECT name FROM former_state").fetchall() == [(state.stem,)]
+    except sqlite3.Error:
+        return False
+
+
 def look(old: Project, new: Project) -> Plan:
     """Read everything, change nothing, and refuse what can't be moved."""
     kinds = (old.tracker.kind, new.tracker.kind, new.tracker.project_id)
@@ -117,45 +145,55 @@ def look(old: Project, new: Project) -> Plan:
     state, target = state_file(old), state_file(new)
     if not state.exists() or not state.with_suffix(".db").exists():
         raise TaskError(f"t3rig has kept nothing for {repo_address(old.tracker)}")
-    if there_already := sorted(path.name for path in target.parent.glob(f"{target.stem}.*")):
+    there_already = sorted(path.name for path in target.parent.glob(f"{target.stem}.*"))
+    if there_already and not left_over(state, target):
         raise TaskError(f"{target.parent} already has {', '.join(there_already)}")
     saved = load_state(state)
     if busy := sorted({*saved.get("runs", {}), *saved.get("places", {}), *saved.get("ended", {})}):
         raise TaskError(f"still being worked on: {listed(busy)}")
     cards = here.cards()
-    if placed := [card.id for card in cards if card.conflict or card.state not in (None, "ready")]:
-        raise TaskError(f"in a column: {listed(placed)}. Close them or take them out of it first")
-    opened = here.pages("/issues?state=opened")
-    if secret := [str(row["iid"]) for row in opened if row.get("confidential")]:
+    every = list(here.pages("/issues?order_by=created_at&sort=asc"))
+    if secret := [
+        str(row["iid"]) for row in every if row["state"] == "opened" and row.get("confidential")
+    ]:
         raise TaskError(f"confidential, and GitHub shows issues to everyone: {listed(secret)}")
     if doubled := [card.id for card in cards if len(tags(card)) > 1]:
         raise TaskError(f"more than one workflow or task label: {listed(doubled)}")
     issues = list(there.pages("/issues?state=all&sort=created&direction=asc"))
     moved = moved_before(there, issues, old.tracker.repo)
     with closing(reading(state)) as db:
+        mentioned: set[str] = set()
         worked = {card for (card,) in db.execute("SELECT card FROM steps")}
         worked |= {card for (card,) in db.execute("SELECT card FROM open_cards")}
         copied = {card for (card,) in db.execute("SELECT card FROM finished_cards")}
+        # Also the ones that only these know, which may be gone from the tracker.
+        for table in ("decisions", "questions", "merge_requests"):
+            named = db.execute(f"SELECT card FROM {table} WHERE card > ''")
+            mentioned |= {card for (card,) in named}
     open_ = {card.id for card in cards}
     if unkept := worked - copied - open_ - moved.keys():
         raise TaskError(
             f"ended without a copy: {listed(sorted(unkept))}. Let t3rig run for two polls first"
         )
-    known = worked | copied | open_ | moved.keys()
+    known = worked | copied | mentioned | open_ | moved.keys() | {str(x["iid"]) for x in every}
     highest, newest = max(map(int, known), default=0), max((x["number"] for x in issues), default=0)
     if newest < highest:
         raise TaskError(
             f"GitHub's next number is {newest + 1}, and there was a card #{highest}: two would "
             "have the same number"
         )
-    bodies = {
-        card.id: body_of(card, here.written(f"/issues/{card.id}"))
-        for card in cards
-        if card.id not in moved
-    }
-    if long := [card for card, body in bodies.items() if len(body) > LONGEST]:
+    bodies, asides = {}, {}
+    for card in cards:
+        notes = here.written(f"/issues/{card.id}")
+        trusted = here.from_trusted(notes, "author")
+        if card.id not in moved:
+            bodies[card.id] = body_of(card, trusted)
+        if others := [note for note in notes if note not in trusted]:
+            asides[card.id] = aside_of(card, others)
+    texts = [*bodies.items(), *asides.items()]
+    if long := sorted({card for card, text in texts if len(text) > LONGEST}):
         raise TaskError(f"too long for GitHub, with the comments: {listed(long)}")
-    return Plan(here, there, state, target, saved, bodies, cards, moved, known)
+    return Plan(here, there, state, target, saved, bodies, asides, cards, moved, known)
 
 
 def listed(cards: Sequence[str]) -> str:
@@ -169,10 +207,16 @@ def tags(card: Card) -> list[str]:
 def move(plan: Plan, card: Card) -> None:
     """Make the new issue, if there's none yet, and close the old one with a link to it."""
     if card.id not in plan.moved:
-        label = next(iter(tags(card)), None)
-        made = plan.there.create(card.title, plan.bodies[card.id], label)
-        plan.moved[card.id] = made.id, made.url
-    url = plan.moved[card.id][1]
+        # Not `create`, which takes an open issue with the same text, whoever wrote it.
+        fields = {"title": card.title, "body": plan.bodies[card.id]}
+        if label := next(iter(tags(card)), None):
+            fields["labels[]"] = label
+        made = plan.there.post("/issues", **fields)
+        plan.moved[card.id] = str(made["number"]), made["html_url"]
+    number, url = plan.moved[card.id]
+    aside = plan.asides.get(card.id)
+    if aside and not is_there(aside, plan.there.comments(number)):
+        plan.there.comment(number, aside)
     said = f"🤖 The move to GitHub\n\nThis card goes on at {url}."
     if not is_there(said, plan.here.comments(card.id)):
         plan.here.comment(card.id, said)
@@ -246,8 +290,9 @@ def go(plan: Plan, old: Project, new: Project) -> None:
             if (path := plan.state.with_suffix(end)).exists():
                 copyfile(path, copy.with_suffix(end))
         save_state(copy, new_state(plan.saved, old, new))
-        for path in sorted(Path(folder).iterdir()):
-            os.replace(path, plan.target.parent / path.name)
+        for end in (".db", *KEPT, plan.target.suffix):  # In this order: see `left_over`.
+            if (path := copy.with_suffix(end)).exists():
+                os.replace(path, plan.target.with_suffix(end))
 
 
 def describe(plan: Plan) -> None:
@@ -257,8 +302,10 @@ def describe(plan: Plan) -> None:
             print(f"{about}: {plan.moved[card.id][1]} is there already. Close the old one.")
             continue
         label = "".join(f" with {tag}" for tag in tags(card))
-        ready = ". It's in Ready, and the new one won't be" if card.state else ""
-        print(f"{about}: a new issue{label}, {len(plan.bodies[card.id])} characters{ready}")
+        placed = [plan.here.config.states[card.state]] if card.state else []
+        names = card.conflict or placed
+        column = f". It's in {' and '.join(names)}, and the new one won't be" if names else ""
+        print(f"{about}: a new issue{label}, {len(plan.bodies[card.id])} characters{column}")
     with closing(reading(plan.state)) as db:
         for table in ("finished_cards", "decisions", "questions", "papers", "devices"):
             (count,) = db.execute(f"SELECT count(*) FROM {table}").fetchone()

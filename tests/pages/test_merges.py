@@ -251,6 +251,18 @@ def test_the_state_and_size_are_of_the_merge_request_that_the_card_links_to(appr
     assert approve.runs["1"]["mr"]["url"] in html
     assert "Tests running" not in html and "+148" not in html
 
+    # Also while it's built again, when the card links to none.
+    one = request("1", "issue-1", size=(5, 6, 1))
+    says(approve, one, request("2", "issue-1", day=2, size=(148, 12, 6)))
+    approve.board.rows["1"] = replace(approve.board.rows["1"], state="ready")
+    approve.tick()
+    assert approve.board.rows["1"].state == "running"
+    server = BoardServer(approve, 30)
+    server.look_up()
+    for html in (server.fragment("board"), server.fragment("panel", "1")):
+        assert "+5<" in html and "+148" not in html
+    assert one.url in server.fragment("card", "1")
+
 
 def test_each_state_is_shown_for_each_hosts_answer(approve, monkeypatch):
     for kind, fields, missing, label, then in ANSWERS:

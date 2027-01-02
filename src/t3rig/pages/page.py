@@ -430,6 +430,7 @@ class BoardServer:
         found = [(card, c["name"]) for c in board["columns"] for card in c["cards"]]
         card, column = next(((x, name) for x, name in found if x["id"] == card_id), (None, ""))
         source = self.scheduler.cards.get(card_id)
+        tracked = card["tracked"] if card else None
         listed = board.get("merge_requests") or {"open": [], "merged": []}
         rows = [r for r in listed["open"] + listed["merged"] if r["ref"] == card_ref(card_id)]
         return {
@@ -437,7 +438,7 @@ class BoardServer:
             "ref": card_ref(card_id),
             "column": column,
             "body": source.body if source else "",
-            "request": next(iter(rows), None),
+            "request": next((r for r in rows if r["url"] == tracked), next(iter(rows), None)),
             "default": self.scheduler.project.default,
             "earlier": self.rounds(card_id, card and card["asked"]),
             "decisions": decisions.of_card(self.scheduler.path, card_id),

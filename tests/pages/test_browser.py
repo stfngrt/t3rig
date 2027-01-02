@@ -218,12 +218,88 @@ def test_the_panel_shows_what_a_card_needs_and_switches_while_sending(go, asked,
     expect(panel.get_by_text("A green fence")).to_be_visible()
     expect(page.locator(".message")).to_have_count(0)
 
+    # Escape in a menu first takes its choice back, and then closes the panel.
+    panel.locator(".dots").click()
+    menu = panel.get_by_label("Move #2 to")
+    menu.focus()
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("Escape")
+    expect(panel).to_be_visible()
+    menu.click()  # Opens its list.
+    page.keyboard.press("Escape")
+    expect(panel).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(panel).to_be_hidden()
+    page.locator('.card[data-id="2"] h3 a').click()
+
     page.route("**/api/cards/2/answer", held.append)
     panel.get_by_role("button", name="Approve").click()
     page.locator('.card[data-id="1"] h3 a').click()
     expect(question(page, "How many posts?")).to_be_visible()
     held.pop().continue_()
     go("wait", "one", "2", "implement")
+
+
+def test_the_open_card_shows_a_new_question_but_interrupts_no_writing(go, run, page):  # noqa: F811
+    address = run()
+    brush = "### Question 1: Which brush?" + ROUND.partition("### Question 3: Which brush?")[2]
+    go("add", "one", "1", "--title", "Paint it")
+    go("wait", "one", "1", "ready-check")
+    page.goto(f"{address}/board?card=1")
+    panel = page.locator(".panel")
+    comments = panel.get_by_role("tab", name="Comments")
+    comments.click()
+    go("end", "one", "1", brush, "--line", "")
+    go("wait", "one", "1", "Needs answer")
+    expect(panel.locator(".pill")).to_have_text("Needs answer")
+    expect(comments).to_have_attribute("aria-selected", "true")  # The lead has the question.
+    go("t3rig", "one", "pass-on", "1", "1")
+    expect(question(page, "Which brush?")).to_be_visible()
+    expect(panel.get_by_role("tab", name="Now")).to_be_focused()
+
+    # The lead answers the next one, and the operator writes what they'd say instead.
+    question(page, "Which brush?").get_by_text("Flat").click()
+    panel.get_by_role("button", name="Send 1 answer").click()
+    go("wait", "one", "1", "ready-check")
+    go("end", "one", "1", brush.replace("brush", "roller"), "--line", "")
+    go("wait", "one", "1", "Needs answer")
+    go("t3rig", "one", "answer", "1", "1", "--because", "docs/tools.md", "--accept")
+    go("wait", "one", "1", "ready-check")
+    comments.click()
+    earlier = panel.locator("#in-comments details", has_text="I see it differently")
+    earlier.first.locator("summary").first.click()
+    earlier.get_by_text("I see it differently").first.click()
+    box = panel.locator("#in-comments form[data-object] textarea")
+    box.fill("Rather round")
+    go("end", "one", "1", brush.replace("brush", "ladder"), "--line", "")
+    go("wait", "one", "1", "Needs answer")
+    go("t3rig", "one", "pass-on", "1", "1")
+    expect(panel.locator(".need")).to_have_text("Its agent asks you 1 question")
+    expect(box).to_be_focused()
+    expect(box).to_have_value("Rather round")
+    box.fill("")
+    go("t3rig", "one", "decide", "Two coats", "--said", "two", "--because", "rain", "--card", "1")
+    expect(question(page, "Which ladder?")).to_be_visible()
+
+
+def test_the_keyboard_never_lands_under_the_panel(go, run, page):  # noqa: F811
+    address = run()
+    for number in ("1", "2"):
+        go("add", "one", number, "--column", "none")
+    go("move", "one", "2", "Done")
+    page.set_viewport_size({"width": 1300, "height": 900})
+    page.goto(f"{address}/board?card=1")
+    expect(page.locator(".panel .tabs")).to_be_visible()
+    page.locator('.card[data-id="1"] h3 a').focus()
+    for _ in range(12):
+        page.keyboard.press("Tab")
+        if page.evaluate("document.activeElement.closest('.card')?.dataset.id") == "2":
+            break
+    right = "document.activeElement.closest('.card').getBoundingClientRect().right"
+    left = "document.querySelector('.panel').getBoundingClientRect().left"
+    assert page.evaluate(
+        f"document.activeElement.matches('[data-id=\"2\"] *') && {right} <= {left}"
+    )
 
 
 def test_a_message_in_use_stays_when_more_become_one(run, page):
@@ -260,6 +336,14 @@ def test_a_message_in_use_stays_when_more_become_one(run, page):
     expect(message).to_have_count(1)
     expect(message).to_contain_text("5 need you")
     expect(message.get_by_role("link")).to_be_focused()
+
+    # What's opened or done doesn't count any more.
+    page.evaluate(
+        "id => document.dispatchEvent(new CustomEvent('card:opened', { detail: id }))", "3"
+    )
+    expect(message).to_contain_text("4 need you")
+    need(1)
+    expect(message).to_contain_text("1 needs you")
 
 
 def test_the_bar_saves_once_and_only_new_needs_bring_a_message(go, run, page, tmp_path):  # noqa: F811

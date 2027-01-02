@@ -1,0 +1,20 @@
+{# What came of a card, at a glance: see result.py. #}
+{% from "board/_actions.html" import size %}
+{% macro glance(result, level) %}
+<section class="result">
+  <h2 class="part">{{ "What’s different" if result.different else "What " ~ result.by ~ " said last" }}</h2>
+  {% if result.different %}<div class="said">{{ result.different|unmarked|markdown(level) }}</div>
+  {% elif result.report.long %}<div class="long"><div class="said">{{ result.report.text|markdown(level) }}</div><button type="button" aria-expanded="false">Show all of it</button></div>
+  {% elif result.report.text %}<div class="said">{{ result.report.text|markdown(level) }}</div>
+  {% else %}<p class="fact">Nothing.</p>{% endif %}
+  <dl>
+    {% if result.checks %}<dt>Checks</dt><dd{% if result.checks[1] %} class="good"{% endif %}>{{ result.checks[0] }}</dd>{% endif %}
+    {% set review = result.review %}
+    <dt>Review</dt><dd>{{ review.said }}{% if review.back and result.findings %} What was done about it:<div class="said">{{ result.findings|unmarked|markdown(level) }}</div>{% endif %}
+      {%- if review.note %}<b>{{ review.note }}</b>{% endif %}
+      {%- for name, why in review.skipped.items() %}<span><b>{{ name }} was skipped.</b> {{ why|in_line }}</span>{% endfor %}</dd>
+    {% if result.open %}<dt>Still open</dt><dd class="said">{{ result.open|unmarked|markdown(level) }}</dd>{% endif %}
+    {% if result.changes %}<dt>Code</dt><dd>{% if result.size %}{{ size(result.size) }} · {% endif %}<a href="{{ result.changes }}">See the changes</a></dd>{% endif %}
+  </dl>
+</section>
+{% endmacro %}

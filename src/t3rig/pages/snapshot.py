@@ -6,7 +6,7 @@ from contextlib import suppress
 from datetime import datetime, timedelta
 from typing import Any
 
-from t3rig.config.project import APPROVE
+from t3rig.config.project import APPROVE, Project
 from t3rig.services.boards import Card, card_ref
 from t3rig.t3.mcp import SignIn
 from t3rig.t3.threads import TaskError
@@ -115,13 +115,46 @@ def until(scheduler: Scheduler, card_id: str) -> str:
     return f"{ref} is merged"
 
 
+def chosen(card: Card) -> set[str]:
+    """The card's labels that choose a workflow or a role. More than one starts nothing."""
+    return {label for label in card.labels if label.startswith(("workflow::", "task::"))}
+
+
+def what_runs(project: Project, choice: str) -> str:
+    """What a new card with this label goes through, in words. "" is the default workflow."""
+    try:
+        flow = project.select(frozenset({choice} if choice else ()))[1]
+    except TaskError:
+        return "this project has no default workflow, so nothing starts without one"
+    steps = [project.tasks[flow.steps[i]] for i in project.upcoming(flow)]
+    names = [step.name for step in steps]
+    said = f"{', '.join(names[:-1])}, then {names[-1]}" if names[1:] else names[0]
+    if flow.then:
+        if author := next((step for step in steps if step.writes_spec), None):
+            said = f"an agent {'asks you and ' if author.talks else ''}writes a spec"
+        return f"{said}. You approve it before anything is built"
+    return said if any(step.returns_to for step in steps) else f"{said}, without a review"
+
+
+def goes_back(scheduler: Scheduler, card: Card, last: dict[str, Any]) -> str:
+    """Who gets a card in Ready that the person sent back. `last` is its last step."""
+    run = scheduler.runs.get(card.id)
+    if card.state != "ready":
+        return ""
+    if run:
+        return "Goes back to its builder" if run["state"] == APPROVE and "live" not in run else ""
+    spec = last.get("result") == "done" and planned(scheduler.project, last)
+    return "Goes back to its author" if spec and last["workflow"] in chosen(card) else ""
+
+
 def stop(scheduler: Scheduler, card: Card, records: list[dict]) -> dict[str, Any] | None:
     """Where a card waits for the person's word, or None. `records` are its steps, the last one
     last. `key` tells this stop from any other, so that an answer can't reach a later one. `since`
-    is when it began, if t3rig knows. `workflow` is its last step's. `kind` is one of:
+    is when it began, if t3rig knows. `workflow` is its last step's. `returned`: a spec has its
+    author's label again, so moving it to Ready doesn't approve it. `kind` is one of:
 
     - questions: a conversation's question round
-    - spec: a finished spec, which moving the card to Ready approves
+    - spec: a finished spec, which moving the card to Ready approves, unless it's `returned`
     - live: going live didn't finish, and moving it to Ready tries again
     - approve: it waits at its merge request
     - stopped: anything else in Needs answer"""
@@ -130,26 +163,35 @@ def stop(scheduler: Scheduler, card: Card, records: list[dict]) -> dict[str, Any
     since = last.get("ended")
     if card.conflict or run and ("target" in run or run["state"] != card.state):
         return None  # On its way to another column.
+    returned = False
     if card.state == "blocked":
-        try:
-            scheduler.project.select(card.labels)
-            chosen = True
-        except TaskError:
-            chosen, since = False, None  # It didn't start, so its last step was long ago.
+        choice = None
+        with suppress(TaskError):
+            choice = scheduler.project.select(card.labels)[0]
+        author = last.get("workflow")
+        # Also beside another label: a tracker can fail between adding one and removing the other.
+        returned = author is not None and (choice == author or author in card.labels)
         if run and "live" in run:
             kind = "live"
         elif run:
             kind, about, since = "questions", run.get("asked"), run.get("asked_at")
-        elif chosen and last.get("result") == "done" and planned(scheduler.project, last):
+        elif (
+            (choice or returned)
+            and last.get("result") == "done"
+            and planned(scheduler.project, last)
+        ):
             kind, about = "spec", [about, digest(card)]  # The yes is to this very text.
         else:
             kind = "stopped"
+            if choice is None:
+                since = None  # It didn't start, so its last step was long ago.
     elif run and card.state == APPROVE and "live" not in run:
         kind = "approve"
     else:
         return None
     key = fingerprint(json.dumps([kind, about]))[:16]
-    return {"kind": kind, "key": key, "since": since, "workflow": last.get("workflow")}
+    found = {"kind": kind, "key": key, "since": since, "workflow": last.get("workflow")}
+    return found | {"returned": returned and kind == "spec"}
 
 
 def places_wanted(scheduler: Scheduler) -> bool:
@@ -189,7 +231,8 @@ def snapshot(scheduler: Scheduler) -> dict[str, Any]:
         ]
         # Its agent waits for an answer.
         talking = bool(run) and run["state"] == "blocked" and "live" not in run
-        to_approve = bool(waits_at) and waits_at["kind"] == "spec"
+        spec = bool(waits_at) and waits_at["kind"] == "spec"
+        to_approve = spec and not waits_at["returned"]
         working, upcoming = False, []
         if run:
             working = "thread" in run and "target" not in run
@@ -209,12 +252,15 @@ def snapshot(scheduler: Scheduler) -> dict[str, Any]:
                     "link": run.get("link") if run and current else None,
                 }
             )
+        back, note = goes_back(scheduler, card, (records or [{}])[-1]), notes.get(card.id, "")
+        if back:
+            note = back if note in {"", "Starts next"} else f"{back}. {note}"
         choice = (run or {}).get("choice") or (records[-1]["workflow"] if records else None)
         going_live = bool(run) and "live" in run
         decides = to_approve or card.state == APPROVE and not card.conflict and not going_live
-        note, skipped = "", {}
+        unseen, skipped = "", {}
         if decides and choice:
-            note, skipped = unreviewed(project, every.get(card.id, []), choice)
+            unseen, skipped = unreviewed(project, every.get(card.id, []), choice)
         shown = {
             "id": card.id,
             "ref": card.ref,
@@ -228,10 +274,11 @@ def snapshot(scheduler: Scheduler) -> dict[str, Any]:
             "needs_input": card.id in scheduler.asking and not card.conflict,
             "talking": talking and card.state == "blocked",
             "waiting_for": [card_ref(str(n)) for n in (run or {}).get("children", [])],
-            "starts": notes.get(card.id, ""),
+            "starts": note,
             "after_resume": after_resume(scheduler, card, run, notes.get(card.id, "")),
             "started": (run or {}).get("started"),
-            "to_approve": to_approve,
+            "spec": spec,  # It waits with a finished spec, and
+            "to_approve": to_approve,  # the person can approve it.
             "stop": waits_at,
             # Which round its agent waits at. See `rounds`.
             "asked": [run["attempt"], run.get("asked")] if talking and waits_at else None,
@@ -253,7 +300,7 @@ def snapshot(scheduler: Scheduler) -> dict[str, Any]:
             "merge_request_closed": bool((run or {}).get("closed")),
             "going_live": going_live and card.state == APPROVE,
             # Whether the work the person decides about was reviewed, as in the card's comment.
-            "unreviewed": note,
+            "unreviewed": unseen,
             "skipped": skipped,  # The checks that were skipped, with why.
             # Whether its builder is at work, or next.
             "building": run is not None and run["step"] == scheduler.place_from(run),
@@ -356,6 +403,8 @@ def need(card: dict[str, Any], state: str | None) -> str:
         return "Its agent asks you something"
     if card["to_approve"]:
         return "Its spec is ready: read it, then approve it"
+    if card["spec"]:
+        return "Its spec goes back to its author: say what should change"
     if card["going_live"]:
         return ""
     if card["merge_request"]:

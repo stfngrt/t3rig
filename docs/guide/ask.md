@@ -18,7 +18,19 @@ An agent knows only what's on the card and in the project. What you leave out, i
 
 One card should have one useful result. You don't have to know how it's built.
 
-You write cards in GitLab or GitHub, as ordinary issues. t3rig has no button for that. [A lead](lead.md) can write them for you.
+## Where you write it
+
+Press "New card" on the board page. Give it a title, write what you want and why, and choose the [workflow](#which-workflow-for-which-work).
+
+- **"Create in Ready"** is your yes: an agent starts as soon as there's a place.
+- **"Create in Not started"** keeps it for later.
+
+```{picture} new-card
+The panel "New card" beside the board, with a title, a text, the workflow "Default" with its steps below it, and the buttons "Create in Ready" and "Create in Not started".
+```
+
+It becomes an ordinary issue in GitLab or GitHub. You can write cards there too, for example to add pictures or to change a text later.
+[A lead](lead.md) can also write them for you.
 
 ## Ready is your yes
 
@@ -46,8 +58,9 @@ If you're in doubt, take the default.
 1. Write down what you have, even if it's one sentence, choose `spec`, and move the card to Ready.
 2. Answer the questions. They [come one by one](questions.md).
 3. The card stops in Needs answer with a {term}`spec`: the full description, with your own text kept below it. Read it on the card's page.
-4. Press "Approve this spec", and the build starts.
+4. Press "Approve", and the build starts.
 
-If the spec isn't right, comment on the card in GitLab, change its label back to `workflow::spec`, and move it to Ready.
+If the spec isn't right, write under "What should change" and press "Send back with changes". Its author writes it again with your
+text in mind, and nothing gets built. Then it comes back to you.
 
 **Why it works this way:** {doc}`../ideas/cards` and {doc}`../ideas/checking`.

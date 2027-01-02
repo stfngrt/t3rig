@@ -1,5 +1,15 @@
 {# The same targets as in moves.py, which refuses any other. #}
 {% set targets = ["", "ready", "blocked", "done"] %}
+{# `told`: each with what it runs, for a new card. #}
+{% macro workflows(now, told=false) %}
+{% for kind, label in [("workflow::", "Workflows"), ("task::", "Single tasks")] %}
+<optgroup label="{{ label }}">
+  {% for choice in choices if choice[:kind|length] == kind %}
+  <option value="{{ choice }}"{% if choice == now %} selected{% endif %}{% if told %} data-runs="{{ what_runs(choice) }}"{% endif %}>{{ choice[kind|length:] }}</option>
+  {% endfor %}
+</optgroup>
+{% endfor %}
+{% endmacro %}
 {% macro controls(card, state) %}
 {% if state != "conflict" %}
 <div class="controls" hidden>
@@ -15,13 +25,7 @@
     {% if card.workflow and card.workflow not in choices %}
     <option selected disabled>{{ card.workflow }} (unknown)</option>
     {% endif %}
-    {% for kind, label in [("workflow::", "Workflows"), ("task::", "Single tasks")] %}
-    <optgroup label="{{ label }}">
-      {% for choice in choices if choice[:kind|length] == kind %}
-      <option value="{{ choice }}"{% if choice == card.workflow %} selected{% endif %}>{{ choice[kind|length:] }}</option>
-      {% endfor %}
-    </optgroup>
-    {% endfor %}
+    {{ workflows(card.workflow) }}
   </select>
   {% endif %}
 </div>

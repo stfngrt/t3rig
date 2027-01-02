@@ -1105,6 +1105,7 @@ class Scheduler:
             comments += [text for _, text in remarks]
         branch = card_branch(card.id)
         pushes = branch if self.project.merge_requests else None
+        reports = building and not (flow.then or template.returns_to or template.writes_spec)
         if last:
             thread = {"threadId": last["thread"], "link": last["link"], "folder": last["folder"]}
         else:
@@ -1123,11 +1124,15 @@ class Scheduler:
             if last:
                 changed = last["about"] != digest(card)
                 new = told if last["told"] != fingerprint(told) else ""
-                return news(card, template, folder, texts, changed, pushes, self.where, new)
+                return news(
+                    card, template, folder, texts, changed, pushes, self.where, new, reports
+                )
             step = self.project.back_from(flow, run["step"], template.returns_to)
             back = None if step is None else flow.steps[step]
             later = {flow.steps[i]: sha for i, sha in self.later_looks(run, flow).items()}
-            return prompt(card, template, folder, texts, back, told, pushes, self.where, later)
+            return prompt(
+                card, template, folder, texts, back, told, pushes, self.where, later, reports
+            )
 
         ready = self.project.tracker.states["ready"]
         try:

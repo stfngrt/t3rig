@@ -32,6 +32,11 @@
     message.stay();
     return message;
   };
+  // What cards.js and write.js have to say. On other pages they show it themselves.
+  document.addEventListener("tell", (event) => {
+    event.preventDefault();
+    tell(...event.detail);
+  });
   let status;
   const say = (text) => {
     status?.remove();
@@ -258,11 +263,11 @@
     settle();
   };
 
-  const move = (card, to) => {
+  const move = (card, to, approve = false) => {
     const from = card.closest(".column").dataset.state;
     const question = `t3rig is working on ${card.dataset.ref}. Moving it stops its agent. Move it?`;
     if (from === to || (card.hasAttribute("data-working") && !confirm(question))) return false;
-    change(card, "move", { from, to }, to);
+    change(card, "move", { from, to, approve }, to);
     return true;
   };
 
@@ -328,8 +333,13 @@
     if (!button) return;
     const card = cardOf(button);
     if (!card || card.ariaBusy === "true") return;
+    const approve = button.matches("[data-approve]");
+    if (approve && card === panelView.current() && panelView.unsent()) {
+      tell("Not approved", "Approving doesn’t send your text.");
+      return;
+    }
     if (!button.closest(".panel")) refocus = card.dataset.id;
-    move(card, "ready");
+    move(card, "ready", approve);
   });
 
   const target = (event) => {

@@ -1,6 +1,6 @@
 // Answering a card on the board, its own page and "Needs you". They update by themselves, so what's written in
 // a box is kept, together with the round it's meant for. Questions one by one are in questions.js.
-// `post` comes from app.js.
+// `post` and `watchFolded` come from app.js.
 {
   const region = document.querySelector("[data-units]");
   const sent = document.querySelector("[data-sent]");
@@ -39,6 +39,14 @@
     const selection = focused?.name === "text" ? [focused.selectionStart, focused.selectionEnd, focused.scrollTop] : null;
     region.dispatchEvent(new CustomEvent("cards:before", { detail: next }));
     const gone = [];
+    // A long report that was opened stays open, as long as it's the same.
+    const long = [...region.querySelectorAll(".long.open")].map((x) => x.querySelector(".said").textContent);
+    for (const fold of next.querySelectorAll(".long")) {
+      if (!long.includes(fold.querySelector(".said").textContent)) continue;
+      fold.classList.add("open");
+      fold.querySelector(":scope > button").textContent = "Fold it again";
+      fold.querySelector(":scope > button").setAttribute("aria-expanded", true);
+    }
     const folds = new Map([...region.querySelectorAll("details[data-fold]")].map((details) => [details.dataset.fold, details.open]));
     for (const details of next.querySelectorAll("details[data-fold]")) details.open = folds.get(details.dataset.fold) ?? details.open;
     for (const old of region.querySelectorAll("[data-unit]")) {
@@ -54,7 +62,8 @@
           same.replaceWith(form);
         } else if (form.elements.text?.value || form.querySelector("output").textContent) {
           retire(form);
-          if (unit) (unit.querySelector("#in-now") ?? unit).append(form);
+          if (unit && form.matches(".panel .back")) unit.append(form);
+          else if (unit) (unit.querySelector("#in-now") ?? unit).append(form);
           else keep = true;
         }
       }
@@ -85,6 +94,7 @@
     next.querySelectorAll("form.round").forEach(rounds.tally);
     const again = focused && rounds.placeOf(focused);
     region.replaceChildren(...next.childNodes);
+    watchFolded(region);
     region.dispatchEvent(new Event("cards:shown"));
     if (focused?.isConnected) {
       focused.focus({ preventScroll: true });
@@ -135,11 +145,18 @@
     setTimeout(settle); // Once the box has the character.
   });
 
+  // On the board, a message. Says whether there was a place for it.
+  const tell = (...detail) => !document.dispatchEvent(new CustomEvent("tell", { detail, cancelable: true }));
+
   const send = async (form, accept) => {
     const output = form.querySelector("output");
     const box = form.elements.text;
     if (accept && box?.value.trim()) {
-      output.textContent = "Accepting doesn't send your text. Send it, or empty the box first.";
+      if (!tell("Not approved", "Approving doesn’t send your text.")) output.textContent = "Not approved: approving doesn’t send your text.";
+      return;
+    }
+    if (!accept && form.matches(".back") && !box.value.trim()) {
+      box.focus();
       return;
     }
     sending.add(form);
@@ -151,7 +168,7 @@
       const response = await post(`/api/cards/${encodeURIComponent(form.dataset.answer)}/answer`, body);
       if (response.ok) {
         const text = await response.text();
-        if (form.isConnected) sent.textContent = text;
+        if (form.isConnected && !(form.matches(".back") && !accept && tell(...text.split(": ")))) sent.textContent = text;
         if (box) box.value = "";
         const comments = document.querySelector("[data-comments]");
         if (comments && form.isConnected) htmx.trigger(comments, "reload");
@@ -175,9 +192,6 @@
   });
   document.addEventListener("click", (event) => {
     const button = event.target.closest("[data-accept]");
-    if (button) {
-      document.querySelector("#tab-now")?.click(); // Any refusal appears with the form here.
-      send(button.form, true);
-    }
+    if (button) send(button.form, true);
   });
 }

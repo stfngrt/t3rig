@@ -9,8 +9,9 @@ comments, and once the merge requests from before t3rig kept them.
 import json
 import sqlite3
 from collections.abc import Iterable
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from t3rig.services import repo_address
@@ -229,12 +230,28 @@ def keep_requests(scheduler: "Scheduler", requests: list[MergeRequest]) -> None:
     scheduler.last_listing = moment
     with database(scheduler.path) as db:
         write_requests(scheduler, db, requests)
+        for request in requests:
+            if request.state == "opened":
+                state = {"url": request.url, "pipeline": request.pipeline}
+                state["checks"] = json.dumps([asdict(check) for check in request.checks])
+                state["size"] = json.dumps(request.size) if request.size else None
+                put(db, "request_states", "url", state)
         listed = json.dumps([request.url for request in requests])
         db.execute(
             """UPDATE merge_requests SET wanted = 1 WHERE state = 'opened' AND NOT wanted
             AND url NOT IN (SELECT value FROM json_each(?))""",
             (listed,),
         )
+
+
+def last_state(state: Path, url: str) -> dict[str, Any] | None:
+    """The checks and the size of this merge request while it was last open, or None."""
+    with database(state) as db:
+        found = rows(db, "SELECT * FROM request_states WHERE url = ?", (url,))
+    if not found:
+        return None
+    size = json.loads(found[0]["size"] or "null")
+    return found[0] | {"checks": json.loads(found[0]["checks"]), "size": size}
 
 
 def write_requests(

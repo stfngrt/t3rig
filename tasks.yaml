@@ -110,8 +110,8 @@ tasks:
       Leave the operator's threads open if you didn't do what they ask, and say why.
 
       Wait until the pull request's checks pass (`gh pr checks <number> -R stfngrt/t3rig`), and fix what
-      fails. Then report in a few lines: what's done, how you fixed each finding, and what isn't done or
-      checked.
+      fails. Then report under the three headings t3rig gives you, a few lines each. The operator decides
+      by that report, so "What's different" says it as the merge request does, with the same pictures.
   review:
     provider: codex
     model: gpt-6.2-sol

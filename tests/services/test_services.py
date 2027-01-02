@@ -9,6 +9,7 @@ A tracker's stand-in is the service with its data. It has the account's own comm
 - `add(number, state, labels)`: a new card, last in the order. Gives its id.
 - `say(card_id, body, author)`: a comment. `STRANGER` has no access.
 - `is_open(card_id)`.
+- `hides`: set it, and the next new card is made, but t3rig gets an error.
 - `locked`: set it, and who has access can't be read.
 - `broken`: set it to a page's number, and that page of every list can't be read.
 
@@ -27,7 +28,7 @@ import pytest
 from t3rig.checkout.worktrees import card_branch
 from t3rig.config.project import APPROVE, STATES
 from t3rig.services import CODE_HOSTS, TRACKERS, repo_address
-from t3rig.services.boards import BoardConfig, Label, Missing, TrackerError
+from t3rig.services.boards import BoardConfig, Label, Missing, TrackerError, same_text
 from tests.helpers.memory_tracker import Memory
 from tests.pages.test_merges import GITHUB, GITLAB
 from tests.services.test_code_host import FRIEND, ME, STRANGER, Host
@@ -79,6 +80,7 @@ class Cards(Paged):
     def __init__(self, kind, project_id=None):
         super().__init__(kind, "owner/app")
         self.project_id, self.clears = project_id, not project_id
+        self.hides = False  # Whether the next new card's answer is lost.
         self.rows = {}
         self.named = [
             {"id": i, "name": f"other {i}", "color": "112233"} for i in range(MANY)
@@ -122,6 +124,7 @@ class Cards(Paged):
             about = {"iid": number, "title": row["title"], "description": row["body"]}
             return about | {"web_url": self.url(card_id), "labels": sorted(row["labels"])}
         about = {"number": number, "title": row["title"], "body": row["body"]}
+        about |= {"node_id": f"node-{number}"}
         labels = [{"name": x} for x in sorted(row["labels"])]
         return about | {"html_url": self.url(card_id), "labels": labels}
 
@@ -130,6 +133,16 @@ class Cards(Paged):
         row["body"] = row["body"] if body is None else body
         row["labels"] = row["labels"] - {remove} | ({add} if add else set())
         return {}
+
+    def create(self, title, body, label):
+        """A new issue. In a GitHub Project, it's only in the repository so far."""
+        card_id = self.add(len(self.rows) + 1, labels=[label] if label else [])
+        self.rows[card_id] |= {"title": title, "body": body, "outside": bool(self.project_id)}
+        found = self.issue(card_id)
+        if self.hides:
+            self.hides = False
+            raise TrackerError("timed out")
+        return found
 
     def answer(self, command):
         if command[1] == "issue":  # gh issue edit
@@ -149,6 +162,8 @@ class Cards(Paged):
         if match := re.fullmatch(r"/issues/(\d+)/notes", path):
             return self.talk(method, match[1], fields)
         if path == "/issues":
+            if method == "POST":
+                return self.create(fields["title"], fields["description"], fields.get("labels"))
             return [self.issue(i) for i, _ in self.listed()]
         if path == "/boards":
             if method == "POST":
@@ -172,6 +187,8 @@ class Cards(Paged):
         if path == "/issues/comments":
             return [event["note"] for event in self.events]
         if path == "/issues":
+            if method == "POST":
+                return self.create(fields["title"], fields["body"], fields.get("labels[]"))
             return [self.issue(i) for i, _ in self.listed()]
         return self.labelled(method, path, fields) or super().github(method, path, query, fields)
 
@@ -203,6 +220,10 @@ class Cards(Paged):
 
     def graphql(self, fields):
         """GitHub Projects. The options' ids are their names, and the items' those of the cards."""
+        if "addProjectV2ItemById" in fields["query"]:
+            card_id = fields["issue"].removeprefix("node-")
+            self.rows[card_id]["outside"] = False
+            return {"addProjectV2ItemById": {"item": {"id": card_id}}}
         if fields["query"].lstrip().startswith("mutation"):
             self.rows[fields["item"]]["status"] = fields["option"]
             return {"updated": True}
@@ -223,6 +244,7 @@ class Cards(Paged):
                 },
             }
             for i, row in self.rows.items()
+            if not row.get("outside")
         ]
         field = {"id": "f", "options": [{"id": x, "name": x} for x in COLUMNS.values()]}
         return {"node": {"field": field, "items": self.cut(items, fields)}}
@@ -376,6 +398,36 @@ def test_labels_and_the_description_change_alone(tracker):
     assert only(tracker) == replace(card, body="The spec")
 
 
+def test_a_new_card_is_listed_with_its_text_and_can_move(tracker):
+    tracker.add(1, "ready")
+    text = "Please.\n/close\n/label ~Ready\n\n- <b>äöü</b>"
+    made = tracker.board.create("Paint the fence", text, "workflow::change", False)
+    plain = tracker.board.create("Another", "", None, False)
+    found = {card.id: card for card in tracker.board.cards()}
+    assert len(found) == 3 and found[made.id] == made and found[plain.id] == plain
+    assert made.title == "Paint the fence" and same_text(made.body, text)
+    assert made.labels == {"workflow::change"} and made.state is None and made.url
+    assert plain.body == "" and not plain.labels
+    if tracker.config.kind == "gitlab":
+        assert "\n\\/close\n\\/label" in made.body
+    tracker.board.move(made, "ready")
+    assert next(c for c in tracker.board.cards() if c.id == made.id).state == "ready"
+
+
+def test_a_card_whose_creation_seemed_to_fail_isnt_created_twice(tracker):
+    tracker.hides = True
+    with pytest.raises(TrackerError):
+        tracker.board.create("Paint", "Green\n/close", "workflow::change", False)
+    first = tracker.board.create("Paint", "Green\n/close", "workflow::change", True)
+    assert only(tracker) == first
+    tracker.board.move(first, "ready")  # It can be moved, also in a GitHub Project.
+    assert tracker.board.create("Paint", "Green\n/close", None, True).state == "ready"
+    other = tracker.board.create("Paint", "Blue", None, True)  # Another text is another card.
+    tracker.board.close(other)
+    assert tracker.board.create("Paint", "Blue", None, True).id != other.id  # Only open ones.
+    assert len(tracker.board.cards()) == 2
+
+
 def test_a_closed_card_is_gone(tracker):
     first, second = tracker.add(1, "done"), tracker.add(2, "ready")
     tracker.board.close(tracker.board.cards()[0])
@@ -504,6 +556,12 @@ def test_a_code_hosts_settings_and_commit_links_are_right(host):
     assert service.name and service.problem(host.config, "code") is None
     assert repo_address(host.config) == f"{service.host}/{host.config.repo}"
     assert host.code.commit_url("abc") == host.commit
+
+
+def test_the_changes_have_a_link_of_their_own(host):
+    host.request = host.opened("a" * 40)
+    url = host.code.merge_request("issue-1").url
+    assert host.code.changes_url(url).startswith(f"{url}/")
 
 
 def test_a_forks_merge_request_is_never_the_cards(host):

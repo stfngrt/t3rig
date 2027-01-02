@@ -16,6 +16,7 @@ neither do the pages at `t3rig run`, which only show, move and answer cards and 
 
 | Who | How | Where it ends up |
 |---|---|---|
+| A person | Presses "New card" on the board page | In Ready or in no column, with the workflow they chose |
 | A person | Creates an issue in GitLab | In no column, without a workflow label, unless they set them |
 | An agent the operator talks to, such as the {term}`lead` | Writes it with `glab issue create` | Whatever labels it gives |
 | A planning {term}`step` | Its agent creates child cards with `glab`, if its instructions say so | The same |
@@ -136,7 +137,7 @@ the fixes with the findings, or reads work that nobody reviewed itself, before i
    above the original text. It starts with `## Summary`: at most five sentences on what the operator gets, what they don't, and what was decided
    for them. The spec says who decided what.
 2. The card goes to **Needs answer** with its label changed to `workflow::change`. Moving it to Ready
-   approves the spec and starts implement, in the same worktree. t3rig doesn't know whether the card has to
+   approves the spec and starts implement, in the same worktree. "Send back with changes" on the pages starts spec again instead. t3rig doesn't know whether the card has to
    wait for another one, so the lead says so when it brings the spec.
 
 ### How a card stops

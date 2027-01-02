@@ -1,4 +1,5 @@
 {% extends "shared/base.html" %}
+{% from "board/_actions.html" import workflows with context %}
 {% block head %}
 <link rel="stylesheet" href="/static/board.css">
 <link rel="stylesheet" href="/static/decisions.css">
@@ -6,6 +7,7 @@
 <script src="/static/cards.js" defer></script>
 <script src="/static/panel.js" defer></script>
 <script src="/static/board.js" defer></script>
+<script src="/static/write.js" defer></script>
 {% endblock %}
 {% block main %}
 <header class="bar">
@@ -17,6 +19,7 @@
     </div>
   </div>
   <div sse-swap="summary" aria-live="polite">{{ summary|safe }}</div>
+  <button type="button" class="write-one" data-new>New card</button>
 </header>
 <div class="board" sse-swap="board">{{ board|safe }}</div>
 <!-- Only the list is swapped, so an open log stays open. -->
@@ -29,4 +32,16 @@
   <div data-units></div>
 </aside>
 <div class="messages" role="status"></div>
+<template id="new-card">
+  <div class="panel-card">
+    <header class="panel-top"><div class="where"><b class="pill">New card</b><span></span><button type="button" class="close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></header>
+    <form class="tab new-card"><label>Title<input name="title" required maxlength="255" autocomplete="off"></label>
+      <label>What do you want, and why?<textarea name="body" rows="9"></textarea></label>
+      <p class="fact">An agent knows only what’s here and in the project. Say when it’s done, and what isn’t included.</p>
+      <label>Workflow<select name="flow" autocomplete="off"><option value="" data-runs="{{ what_runs('') }}">Default</option>{{ workflows("", told=true) }}</select></label><p class="fact" data-flow aria-live="polite">{{ what_runs("") }}</p>
+      <p class="does"><button class="main" value="ready">Create in {{ ready }}</button><button value="">Create in Not started</button></p>
+      <p class="fact">{{ ready }} is your yes: an agent starts as soon as there’s a place.</p>
+      <output role="status"></output></form>
+  </div>
+</template>
 {% endblock %}

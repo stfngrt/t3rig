@@ -74,6 +74,7 @@ tasks:
               instructions: Check the spec.}
   paper: {provider: claude-code, mode: auto, instructions: Write the paper.}
 """
+CHECKS = ("lint", "test")  # Their names. All end alike.
 REPOSITORY = Path(__file__).resolve().parents[2]
 SERVICE = "t3rig"  # The only one that the stand-in for systemd knows. It's never the real one.
 RESTART_SECONDS = 10  # As in the real service: when systemd starts it again after a crash.
@@ -266,6 +267,13 @@ class StandIns:
                 for key, card in self.cards.items()
                 if key in wanted and state in (None, card["state"])
             ]
+        if (method, path) == ("POST", "/issues"):
+            self.fail("create")
+            key = str(max(map(int, self.cards), default=0) + 1)
+            labels = list(filter(None, fields.get("labels", "").split(",")))
+            self.add(key, fields["title"], fields["description"], labels, "none")
+            self.fail("created")  # It's there, but t3rig hears nothing of it.
+            return self.cards[key]
         if (method, path) == ("GET", "/members/all"):
             return [{"id": 1, "access_level": 50}]
         if (method, path) == ("GET", "/events"):
@@ -277,6 +285,8 @@ class StandIns:
         if card and found[2] and method == "POST":
             return self.note(card, fields["body"])
         if card and not found[2] and method == "PUT":
+            if fields.keys() & {"add_labels", "remove_labels"}:
+                self.fail("labelling")
             if fields.get("state_event") == "close":
                 card["state"] = "closed"
             card["description"] = fields.get("description", card["description"])
@@ -371,7 +381,8 @@ class StandIns:
         running = ended == "running"
         check = {"status": "IN_PROGRESS" if running else "COMPLETED"}
         check["conclusion"] = None if running else ended.upper()
-        contexts = {"nodes": [check], "pageInfo": {"hasNextPage": False}}
+        nodes = [check | {"name": name} for name in CHECKS]
+        contexts = {"nodes": nodes, "pageInfo": {"hasNextPage": False}}
         rollup = None if ended == "none" else {"contexts": contexts}
         threads = [{"isResolved": r["resolved"]} for r in self.lines(pull)]
         merging = pull["mergeable_state"].upper()
@@ -391,6 +402,7 @@ class StandIns:
             "headRefName": pull["head"]["ref"],
             "headRefOid": pull["head"]["sha"],
             "isCrossRepository": False,
+            **self.size(pull["head"]["sha"]),
             "mergeable": "MERGEABLE" if pull["mergeable"] else "CONFLICTING",
             "mergeStateStatus": merging,
             "isDraft": False,
@@ -399,6 +411,15 @@ class StandIns:
             "reviewThreads": {"nodes": threads},
             "commits": {"nodes": [{"commit": {"statusCheckRollup": rollup}}]},
         }
+
+    def size(self, sha: str) -> dict[str, int]:
+        """How much a commit changes, as GitHub counts it."""
+        found = [
+            x.split("\t")
+            for x in git(self.remote, "diff", "--numstat", f"main...{sha}").splitlines()
+        ]
+        added, deleted = (sum(int(x[i]) for x in found if x[i] != "-") for i in (0, 1))
+        return {"additions": added, "deletions": deleted, "changedFiles": len(found)}
 
     def lines(self, pull: dict[str, Any]) -> list[dict[str, Any]]:
         """The comments on a pull request's lines, each a thread of its own."""
@@ -1220,7 +1241,8 @@ def system(name: str, folder: Path, args: list[str]) -> str:
     return "started"
 
 
-FAILING = ("glab", "labels", "gh", "git", "t3", "send", "launch", "renewal")
+FAILING = ("glab", "labels", "labelling", "create", "created", "gh", "git", "t3", "send")
+FAILING += ("launch", "renewal")
 SERVICE_VERBS = ("start", "stop", "restart")
 
 

@@ -2,6 +2,7 @@
 through `gh`."""
 
 import re
+from collections.abc import Iterator
 from dataclasses import replace
 from functools import partial
 from typing import Any
@@ -11,11 +12,13 @@ from t3rig.services import forge
 from t3rig.services.boards import (
     BoardConfig,
     Card,
+    Check,
     Comment,
     MergeRequest,
     Missing,
     Service,
     TrackerError,
+    same_text,
 )
 
 # What GitHub's check runs and commit statuses end with. The rest, such as "cancelled", is neither.
@@ -36,21 +39,33 @@ def verdict(results: list[str | None]) -> str | None:
     return "unclear" if results else None
 
 
-def rollup(commits: list[dict[str, Any]]) -> str | None:
-    """The `verdict` on the checks of a pull request's newest commit, as GraphQL gives them."""
+def called(name: str, result: str | None) -> Check:
+    """A check by its name. `result` is as in `verdict`."""
+    if result == "skipped":
+        return Check(name, result)
+    found = {"failed": "failed", "running": "running", "success": "passed"}
+    return Check(name, found.get(verdict([result]) or "", "unclear"))
+
+
+def rollup(commits: list[dict[str, Any]]) -> tuple[str | None, tuple[Check, ...]]:
+    """The `verdict` on the checks of a pull request's newest commit, as GraphQL gives them, and
+    each of them."""
     checks = commits[0]["commit"]["statusCheckRollup"] if commits else None
     if not checks:
-        return None
+        return None, ()
     results: list[str | None] = []
+    names = []
     for check in checks["contexts"]["nodes"]:
         if "state" in check:
             unfinished, ended = check["state"] in {"PENDING", "EXPECTED"}, check["state"]
         else:
             unfinished, ended = check["status"] != "COMPLETED", check["conclusion"]
         results.append(None if unfinished else (ended or "").lower())
+        names.append(check.get("name") or check.get("context") or "a check without a name")
     if checks["contexts"]["pageInfo"]["hasNextPage"]:
         results.append("not listed")  # So it never counts as passed.
-    return verdict(results)
+        names.append("more that aren't listed")
+    return verdict(results), tuple(map(called, names, results))
 
 
 # There's no order by the time of the merge or the close, so more are asked for than are listed.
@@ -74,8 +89,8 @@ query($owner:String!, $name:String!, $cursor:String) {
         commits(last:1) { nodes { commit { statusCheckRollup { contexts(first:100) {
           pageInfo { hasNextPage }
           nodes {
-            ... on CheckRun { status conclusion }
-            ... on StatusContext { state }
+            ... on CheckRun { name status conclusion }
+            ... on StatusContext { context state }
           }
         } } } } }
       }
@@ -101,23 +116,39 @@ class GitHub(forge.Forge):
         super().__init__(config, "gh", f"repos/{config.repo}")
 
     def cards(self) -> list[Card]:
-        cards = []
-        for row in self.pages("/issues?state=open"):
-            if "pull_request" in row:
-                continue
-            card_id = str(row["number"])
-            labels = frozenset(label["name"] for label in row["labels"])
-            body, place = row.get("body") or "", self.place(labels)
-            cards.append(Card(card_id, row["title"], body, row["html_url"], labels, *place))
-        return cards
+        cards = [self.read(row) for row in self.issues()]
+        return [self.placed(card) for card in cards]
+
+    def issues(self) -> Iterator[dict[str, Any]]:
+        """The open ones. GitHub lists pull requests with them."""
+        return (row for row in self.pages("/issues?state=open") if "pull_request" not in row)
+
+    def read(self, row: dict[str, Any]) -> Card:
+        """An issue as a card, without where it is."""
+        labels = frozenset(label["name"] for label in row["labels"])
+        body = row.get("body") or ""
+        return Card(str(row["number"]), row["title"], body, row["html_url"], labels, None)
+
+    def placed(self, card: Card) -> Card:
+        state, conflict = self.place(card.labels)
+        return replace(card, state=state, conflict=conflict)
 
     def card(self, card_id: str) -> Card:
         row = forge.run_json([*self.cli, f"{self.base}/issues/{quote(card_id, safe='')}"])
         if "pull_request" in row:
             raise Missing(f"{card_id} is a pull request")
-        labels = frozenset(label["name"] for label in row["labels"])
-        body = row.get("body") or ""
-        return Card(str(row["number"]), row["title"], body, row["html_url"], labels, None)
+        return self.read(row)
+
+    def create(self, title: str, body: str, label: str | None, again: bool) -> Card:
+        return self.placed(self.read(self.issue(title, body, label, again)))
+
+    def issue(self, title: str, body: str, label: str | None, again: bool) -> dict[str, Any]:
+        """The new issue, or the one that's there already. See `Board.create`."""
+        for row in self.issues() if again else ():
+            if same_text(row["title"], title) and same_text(row.get("body") or "", body):
+                return row
+        fields = {"title": title, "body": body} | ({"labels[]": label} if label else {})
+        return self.post("/issues", **fields)
 
     def comments(self, card_id: str) -> list[tuple[int, str]]:
         rows = list(self.pages(f"/issues/{card_id}/comments"))
@@ -140,6 +171,9 @@ class GitHub(forge.Forge):
 
     def commit_url(self, sha: str) -> str:
         return f"https://{self.config.host or SERVICE.host}/{self.config.repo}/commit/{sha}"
+
+    def changes_url(self, request_url: str) -> str:
+        return f"{request_url}/files"
 
     def merge_request(self, branch: str) -> MergeRequest | None:
         owner = self.config.repo.partition("/")[0]
@@ -220,7 +254,7 @@ class GitHub(forge.Forge):
         if about.state != "opened":
             return about
         state = row["mergeStateStatus"]
-        pipeline = rollup(row["commits"]["nodes"])
+        pipeline, checks = rollup(row["commits"]["nodes"])
         base = row["baseRef"] or {}
         rules = [rule["parameters"] or {} for rule in (base.get("rules") or {}).get("nodes", [])]
         resolving = (base.get("branchProtectionRule") or {}).get(
@@ -243,6 +277,7 @@ class GitHub(forge.Forge):
             behind=behind or state == "BEHIND",
             conflict=row["mergeable"] == "CONFLICTING" or state == "DIRTY",
             pipeline=pipeline,
+            checks=checks,
             comments=bool(resolving)
             and not all(thread["isResolved"] for thread in row["reviewThreads"]["nodes"]),
             refused=refused,
@@ -386,6 +421,11 @@ mutation($id:ID!, $item:ID!, $field:ID!, $option:String!) {
   }) { projectV2Item { id } }
 }
 """
+ADD = """
+mutation($id:ID!, $issue:ID!) {
+  addProjectV2ItemById(input:{projectId:$id, contentId:$issue}) { item { id } }
+}
+"""
 
 
 class GitHubProject(GitHub):
@@ -431,6 +471,15 @@ class GitHubProject(GitHub):
             if not page["hasNextPage"]:
                 return cards
             cursor = {"cursor": page["endCursor"]}
+
+    def create(self, title: str, body: str, label: str | None, again: bool) -> Card:
+        there = {card.id: card for card in self.cards()}  # It's also what `move` needs.
+        row = self.issue(title, body, label, again)
+        card = self.read(row)
+        if card.id not in there:  # Also if an earlier try got only as far as the issue.
+            added = self.graphql(ADD, issue=row["node_id"])["addProjectV2ItemById"]["item"]
+            self.items[card.id] = added["id"]
+        return there.get(card.id, card)
 
     def move(self, card: Card, state: str | None) -> None:
         if state is None:

@@ -2,20 +2,26 @@
    keeps the form with what's written in it when the page updates. #}
 {% macro unreviewed(about) %}{% if about.unreviewed %}<p><b>{{ about.unreviewed }}</b></p>{% endif %}
 {% for name, why in about.skipped.items() %}<p><b>{{ name }} was skipped.</b> {{ why|in_line }}</p>{% endfor %}{% endmacro %}
-{% macro answer(card, ready, panel=false) %}
-{% set kind = card.stop.kind %}
-<form class="answer"{% if panel and kind == "spec" %} id="approve-spec"{% endif %} data-answer="{{ card.id }}" data-key="{{ card.stop.key }}" autocomplete="off">
-  {% if kind == "spec" %}
-  <p class="fact">Approving moves the card to {{ ready }}, and the build starts. For changes, comment in the tracker, change the label back to <code>{{ card.stop.workflow }}</code>, then move the card to {{ ready }}.</p>
-  {% if not panel %}<button type="button" data-accept>Approve this spec</button>{% endif %}
-  {% else %}
-  <label>{{ {"approve": "What should change", "live": "Your comment, if you want to leave one"}.get(kind, "Your answer") }}
+{% macro answer(card, ready) %}
+{% set live = card.stop.kind == "live" %}
+<form class="answer" data-answer="{{ card.id }}" data-key="{{ card.stop.key }}" autocomplete="off">
+  <label>{{ "Your comment, if you want to leave one" if live else "Your answer" }}
     <textarea name="text" rows="4" autocomplete="off"></textarea></label>
-  {% if kind == "live" %}<p class="fact">This only tries to go live again. No agent reads the comment.</p>
-  {% elif kind == "approve" %}<p class="fact">It’s posted on the card, which goes back to its builder. To approve, merge the merge request.</p>
+  {% if live %}<p class="fact">This only tries to go live again. No agent reads the comment.</p>
   {% else %}<p class="fact">It’s posted on the card, which moves to {{ ready }}.</p>{% endif %}
-  <button>{{ {"approve": "Send back with changes", "live": "Try again"}.get(kind, "Send answer") }}</button>
+  <button>{{ "Try again" if live else "Send answer" }}</button>
+  <output role="status"></output>
+</form>
+{% endmacro %}
+{# A spec or a merge request goes back with what should change. In the panel, "Approve" is at the top. #}
+{% macro back(card, ready, panel=false) %}
+<form class="answer back"{% if panel and card.to_approve %} id="approve-spec"{% endif %} data-answer="{{ card.id }}" data-key="{{ card.stop.key }}" autocomplete="off">
+  {% if card.to_approve and not panel %}
+  <p class="fact">Approving moves the card to {{ ready }}, and the build starts.</p>
+  <button type="button" class="main" data-accept>Approve this spec</button>
   {% endif %}
+  <label>What should change<textarea name="text" rows="{{ 1 if panel else 4 }}" autocomplete="off"></textarea></label>
+  <p><span class="fact">{{ "It goes back to the spec’s author. Nothing gets built." if card.spec else "It goes back to its builder." }}</span><button>Send back with changes</button></p>
   <output role="status"></output>
 </form>
 {% endmacro %}

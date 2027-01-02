@@ -4,9 +4,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 from t3rig.pages.app import create_app
+from t3rig.pages.moves import MAX_ANSWER
 from t3rig.pages.page import BoardServer
+from t3rig.pages.snapshot import what_runs
 from t3rig.services.boards import TrackerError
-from tests.work.test_scheduler import reply, runner, speccing  # noqa: F401
+from t3rig.store import decisions
+from tests.work.test_scheduler import checked, reply, runner, speccing  # noqa: F401
 
 HEADERS = {"X-T3rig": "1"}
 
@@ -160,3 +163,107 @@ def test_the_board_escapes_what_others_wrote(server, client):
     put(server, title="<script>x</script>", labels=frozenset({'workflow::"><b>'}))
     html = move(client, "ready", "done").text
     assert "<script>" not in html and "<b>" not in html
+
+
+# A new card.
+
+
+def write(client, **card):
+    about = {"title": "Paint the fence", "text": "Green.\n\nDone when: it's green."}
+    return client.post("/api/cards", json=about | card)
+
+
+def made(server):
+    (card,) = [card for i, card in server.scheduler.board.rows.items() if i != "1"]
+    return card
+
+
+def test_a_card_written_on_the_board_starts_from_ready(server, client):
+    response = write(client, title=" Paint\n the fence ", choice="task::research", to="ready")
+    assert response.json() == {"id": "2", "ref": "#2", "problem": ""}
+    card = made(server)
+    assert (card.title, card.labels) == ("Paint the fence", {"task::research"})
+    assert card.body == "Green.\n\nDone when: it's green." and card.state == "ready"
+    assert "Paint the fence" in server.fragment("panel", "2")  # At once, before a poll.
+    (decision,) = decisions.read(server.scheduler.path, "2")
+    assert (decision["what"], decision["about"]) == ("Approved", "Paint the fence")
+    server.scheduler.project = replace(server.scheduler.project, parallel=2)
+    server.scheduler.tick()
+    assert server.scheduler.runs["2"]["choice"] == "task::research"
+    assert any("Done when: it's green." in text for _, text in server.scheduler.t3.sent)
+
+
+def test_a_card_created_in_not_started_is_no_yes(server, client):
+    assert write(client).json()["problem"] == ""
+    assert made(server).state is None and not made(server).labels
+    assert not decisions.read(server.scheduler.path, "2")
+    server.scheduler.tick()
+    assert "2" not in server.scheduler.runs
+
+
+@pytest.mark.parametrize(
+    "wrong",
+    [
+        {"title": " \n"},
+        {"title": "x" * 256},
+        {"text": "x" * (MAX_ANSWER + 1)},
+        {"choice": "workflow::nowhere"},
+        {"to": "done"},
+    ],
+)
+def test_a_card_that_cant_be_created_is_refused(server, client, wrong):
+    assert write(client, **wrong).status_code == 400 and len(server.scheduler.board.rows) == 1
+
+
+def test_without_a_default_workflow_a_card_in_ready_needs_one(server, client):
+    server.scheduler.project = replace(server.scheduler.project, default=None)
+    response = write(client, to="ready")
+    assert response.status_code == 400 and "Choose a workflow" in response.json()["detail"]
+    assert write(client).status_code == 200 and "no default workflow" in client.get("/board").text
+
+
+def test_only_t3rigs_own_page_creates_cards(server, client):
+    del client.headers["X-T3rig"]
+    assert write(client).status_code == 403 and len(server.scheduler.board.rows) == 1
+
+
+def test_a_card_is_never_created_twice(server, client, monkeypatch):
+    board = server.scheduler.board
+    create = board.create
+
+    def lost(*args):
+        create(*args)
+        raise TrackerError("timed out")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(board, "create", lost)
+        response = write(client, choice="task::plan", to="ready")
+    said = response.json()["detail"]
+    assert response.status_code == 502 and "timed out" in said and "never created twice" in said
+    assert made(server).state is None
+    # Another workflow was chosen meanwhile.
+    found = write(client, choice="task::research", to="ready", again=True).json()
+    assert found == {"id": "2", "ref": "#2", "problem": ""}
+    assert (made(server).state, made(server).labels) == ("ready", {"task::research"})
+    # Only the answer was lost, and its agent has started since: it's left alone.
+    board.rows["2"] = replace(board.rows["2"], state="running")
+    assert write(client, choice="task::plan", to="ready", again=True).json()["id"] == "2"
+    assert (made(server).state, made(server).labels) == ("running", {"task::research"})
+    assert len(decisions.read(server.scheduler.path, "2")) == 1
+
+
+def test_a_card_that_couldnt_be_moved_to_ready_says_so(server, client):
+    server.scheduler.board.fail = True
+    found = write(client, to="ready").json()
+    assert found["id"] == "2" and "couldn't be moved to" in found["problem"]
+    assert "offline" in found["problem"] and made(server).state is None
+    assert not decisions.read(server.scheduler.path, "2")
+
+
+def test_a_workflow_is_told_in_words(server):
+    project = server.scheduler.project = checked()
+    assert what_runs(project, "") == "implement, then review"
+    assert what_runs(project, "workflow::spec") == (
+        "an agent asks you and writes a spec. You approve it before anything is built"
+    )
+    assert what_runs(project, "task::implement") == "implement, without a review"

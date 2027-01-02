@@ -71,6 +71,10 @@ SCHEMA = (
     card TEXT, branch TEXT, state TEXT, opened TEXT, ended TEXT, live INTEGER, wanted INTEGER,
     changed REAL)""",
     "CREATE INDEX IF NOT EXISTS merge_requests_by_card ON merge_requests (card)",
+    # An open merge request's checks and size, as the code host last listed them. They stay once it
+    # has ended. `checks` and `size` are JSON, as in `MergeRequest`.
+    """CREATE TABLE IF NOT EXISTS request_states
+    (url TEXT PRIMARY KEY, pipeline TEXT, checks TEXT NOT NULL, size TEXT)""",
     # What was so when a step ran and a changed tasks.yaml no longer tells: see `Scheduler.facts`.
     "CREATE TABLE IF NOT EXISTS step_facts (step INTEGER PRIMARY KEY, facts TEXT NOT NULL)",
     # How far the merge requests from before were read, by code host.

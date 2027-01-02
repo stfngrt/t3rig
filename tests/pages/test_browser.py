@@ -1050,6 +1050,149 @@ def test_a_questions_pictures_are_shown_fit_and_open_in_full_size(go, run, page,
     expect(question(page, "Which roof?").get_by_label("Your answer")).to_be_visible()
 
 
+def test_a_card_is_written_with_the_keyboard_alone_and_never_twice(go, run, page):  # noqa: F811
+    address = run()
+    page.goto(f"{address}/board")
+    page.get_by_role("button", name="New card").press("Enter")
+    assert page.url == f"{address}/board?new"
+    title, text = page.get_by_label("Title"), page.get_by_label("What do you want, and why?")
+    expect(title).to_be_focused()
+    page.keyboard.press("Enter")  # It needs a title.
+    expect(title).to_be_focused()
+    page.keyboard.type("A green door")
+    page.keyboard.press("Tab")
+    page.keyboard.type("So people find it.\n\n/close")
+    page.keyboard.press("Tab")
+    flow = page.get_by_role("combobox", name="Workflow")
+    expect(flow).to_be_focused()
+    page.keyboard.type("build")
+    expect(page.locator("[data-flow]")).to_have_text("implement, then review")
+
+    page.keyboard.press("Escape")  # Playwright dismisses the confirmation.
+    expect(text).to_have_value("So people find it.\n\n/close")
+    go("fail", "one", "create", "1")
+    page.get_by_role("button", name="Create in Ready").press("Enter")
+    said = page.locator(".new-card output")
+    expect(said).to_contain_text("Your text is still here.")
+    expect(title).to_have_value("A green door")
+    expect(text).to_have_value("So people find it.\n\n/close")
+    go("fail", "one", "created", "1")  # The tracker has it, but says it failed.
+    page.get_by_role("button", name="Create in Ready").press("Enter")
+    expect(said).to_contain_text("never created twice")
+    expect(page.locator(".card")).to_have_count(1)
+    page.get_by_role("button", name="Create in Ready").press("Enter")
+    panel = page.locator(".panel")
+    expect(panel.get_by_role("heading", name="A green door")).to_be_visible()
+    assert page.url == f"{address}/board?card=1"
+    go("wait", "one", "1", "implement")
+    expect(page.locator(".card")).to_have_count(1)
+    shown = go("show", "one", "1", "--full")
+    assert "So people find it." in shown and "workflow::build" in shown
+    page.keyboard.press("Escape")
+    expect(panel).to_be_hidden()
+
+    # What's typed is asked about before another card opens, and the address alone opens it too.
+    page.goto(f"{address}/board?new")
+    title.fill("Another")
+    page.locator(".card h3 a").click()
+    expect(title).to_have_value("Another")
+    go("fail", "one", "labelling", "1")  # So it's created, but can't be moved.
+    page.get_by_role("button", name="Create in Ready").click()
+    expect(panel.get_by_role("heading", name="Another")).to_be_visible()
+    expect(page.locator(".message")).to_contain_text("couldn't be moved to Ready")
+    expect(page.get_by_role("region", name="Not started")).to_contain_text("Another")
+
+
+def test_a_spec_goes_back_to_its_author_from_a_paired_phone(go, phone):  # noqa: F811
+    go("start", "one")
+    local = re.search(r"Pages: (\S+)/", go("t3rig", "one", "run", "--host", "127.0.0.2"))[1]
+    go("add", "one", "1", "--title", "Plan it", "--label", "workflow::spec")
+    go("wait", "one", "1", "spec")
+    go("end", "one", "1", "## Summary\nA red shed.")
+    go("wait", "one", "1", "challenge")
+    go("end", "one", "1", "Looks right.")
+    go("wait", "one", "1", "Needs answer")
+    phone.goto(f"{local.replace('127.0.0.1', '127.0.0.2')}/board?card=1")
+    pair(go, phone)
+    box, send = phone.get_by_label("What should change"), "Send back with changes"
+    for tab in ("Now", "Comments", "The spec"):
+        phone.get_by_role("tab", name=tab).tap()
+        expect(box).to_be_in_viewport()
+    assert fits(phone)
+    phone.get_by_role("button", name=send).tap()  # Nothing is written yet.
+    expect(box).to_be_focused()
+    box.fill("Make it green.")
+    phone.locator(".panel").get_by_role("button", name="Approve").tap()
+    expect(phone.locator(".message")).to_contain_text("Approving doesn’t send your text.")
+    expect(box).to_have_value("Make it green.")
+    phone.locator(".message button").first.tap()
+
+    go("fail", "one", "labelling", "1")
+    phone.get_by_role("button", name=send).tap()
+    expect(phone.locator(".back output")).to_contain_text("Your text is still in the box")
+    expect(box).to_have_value("Make it green.")
+    phone.get_by_role("button", name=send).tap()
+    go("wait", "one", "1", "spec")
+    shown = go("show", "one", "1", "--full")
+    assert shown.count("Make it green.") >= 1 and "implement" not in shown
+
+
+REPORT = """## What's different
+The shed is {}.
+
+![The shed]({}wide.svg)
+
+## Findings
+The door was too low. It's higher now.
+
+## Still open
+Not tried in the rain."""
+
+
+def test_a_card_shows_its_result_also_when_it_finishes_while_open(go, run, page):  # noqa: F811
+    page.route(
+        "https://gitlab.com/**",
+        lambda route: route.fulfill(body=drawing(1600, 400), content_type="image/svg+xml"),
+    )
+    address = run()
+    go("add", "one", "1", "--title", "Paint it", "--label", "workflow::build")
+    go("wait", "one", "1", "implement")
+    go("push", "one", "1")
+    go("end", "one", "1", REPORT.format("red", PICTURE))
+    go("wait", "one", "1", "review")
+    go("end", "one", "1", "The door is too low.", "--line", "T3RIG CHANGES")
+    go("wait", "one", "1", "implement")
+    go("push", "one", "1")
+    go("end", "one", "1", REPORT.format("green", PICTURE))
+    go("wait", "one", "1", "Approve")
+    page.goto(f"{address}/board?card=1")
+    result = page.locator(".panel .result")
+    for part in (
+        "The shed is green.",
+        "All 2 passed: lint, test",
+        "Sent it back once. What was done about it:",
+        "It's higher now.",
+        "Not checked again",
+        "Not tried in the rain.",
+        "See the changes",
+    ):
+        expect(result).to_contain_text(part)
+    expect(result).not_to_contain_text("red")
+    expect(result.get_by_role("img", name="The shed")).to_be_visible()
+    go("merge", "one", "1")
+    away = page.locator(".panel").get_by_role("link", name="See what came of it")
+    expect(away).to_be_visible()
+    expect(result).to_contain_text("The shed is green.")
+    expect(result).to_contain_text("All 2 passed: lint, test")
+    away.click()
+    expect(page).to_have_url(f"{address}/cards/1")
+    expect(page.locator(".result")).to_contain_text("The shed is green.")
+    go("halt", "one")
+    assert run() == address
+    page.reload()
+    expect(page.locator(".result")).to_contain_text("All 2 passed: lint, test")
+
+
 def test_the_lead_asks_to_merge_and_a_paired_phone_says_yes(go, phone):  # noqa: F811
     go("start", "one")
     local = re.search(r"Pages: (\S+)/", go("t3rig", "one", "run", "--host", "127.0.0.2"))[1]

@@ -97,7 +97,9 @@ def create_app(server: BoardServer, host: str | None = None) -> FastAPI:
 
     @app.get("/board", response_class=HTMLResponse)
     def board_page() -> str:
-        return server.page("board", parallel=server.scheduler.project.parallel)
+        project = server.scheduler.project
+        about = {"parallel": project.parallel, "choices": project.selectors}
+        return server.page("board", ready=project.tracker.states["ready"], **about)
 
     @app.get("/cards/{card_id}", response_class=HTMLResponse)
     def card_page(card_id: str) -> HTMLResponse:

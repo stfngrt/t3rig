@@ -41,8 +41,8 @@
 {% set thread = card.steps|selectattr("result", "equalto", "current")|selectattr("link")|first %}
 {% if state == "conflict" %}
 <a class="{{ look }}" href="{{ card.url }}" draggable="false">Open in the tracker</a>
-{% elif card.asks or (state == "blocked" and not card.to_approve and not card.needs_input) %}
-{% if not panel %}<a class="{{ look }}" href="/cards/{{ card.id|urlencode }}" data-open="{{ card.id }}" draggable="false">{{ "Try again" if card.stop and card.stop.kind == "live" else "Answer" }}</a>{% endif %}
+{% elif card.asks or (state == "blocked" and card.need and not card.to_approve and not card.needs_input) %}
+{% if not panel %}<a class="{{ look }}" href="/cards/{{ card.id|urlencode }}" data-open="{{ card.id }}" data-show="now" draggable="false">{{ "Try again" if card.stop and card.stop.kind == "live" else "Answer" }}</a>{% endif %}
 {% elif card.to_approve %}
 <button type="button" class="{{ look }}" {% if panel %}form="approve-spec" data-accept{% else %}data-approve{% endif %} aria-label="Approve {{ card.ref }}">Approve</button>
 {% elif not state %}

@@ -243,6 +243,15 @@ def test_the_size_is_on_the_card_only_when_the_host_gives_it(approve, monkeypatc
                 assert "Open merge request" in html
 
 
+def test_the_state_and_size_are_of_the_merge_request_that_the_card_links_to(approve):
+    says(approve, request("2", "issue-1", pipeline="running", size=(148, 12, 6)))
+    server = BoardServer(approve, 30)
+    server.look_up()
+    html = server.fragment("board")
+    assert approve.runs["1"]["mr"]["url"] in html
+    assert "Tests running" not in html and "+148" not in html
+
+
 def test_each_state_is_shown_for_each_hosts_answer(approve, monkeypatch):
     for kind, fields, missing, label, then in ANSWERS:
         row = {"gitlab": GITLAB, "github": GITHUB}[kind] | fields

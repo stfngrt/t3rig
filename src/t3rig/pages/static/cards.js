@@ -4,7 +4,7 @@
 {
   const region = document.querySelector("[data-units]");
   const sent = document.querySelector("[data-sent]");
-  let pending = 0; // Answers on their way.
+  const sending = new Set(); // Forms with an answer on its way.
   let composing = false; // A character is being put together with several keys.
   let held = null; // The newest update that came meanwhile.
 
@@ -100,6 +100,8 @@
   };
 
   const settle = () => {
+    // A form that's gone was in the panel, which shows another card now.
+    const pending = [...sending].some((form) => form.isConnected);
     if (held === null || pending || composing || rounds.busy() || region.querySelector("select:focus")) return;
     const html = held;
     held = null;
@@ -140,7 +142,7 @@
       output.textContent = "Accepting doesn't send your text. Send it, or empty the box first.";
       return;
     }
-    pending++;
+    sending.add(form);
     lock(form, true);
     output.textContent = "";
     sent.textContent = "";
@@ -161,7 +163,7 @@
       output.textContent = "Can't reach t3rig, so it may not have been sent. Try again: it's never posted twice.";
     }
     lock(form, false);
-    pending--;
+    sending.delete(form);
     settle();
   };
 

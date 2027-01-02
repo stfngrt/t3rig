@@ -190,6 +190,78 @@ def test_the_panel_keeps_an_answer_and_the_board_in_place(go, asked, page):  # n
     expect(page.locator(".message")).to_have_count(0)
 
 
+def test_the_panel_shows_what_a_card_needs_and_switches_while_sending(go, asked, page):  # noqa: F811
+    go("add", "one", "2", "--title", "Plan it", "--label", "workflow::spec")
+    go("wait", "one", "2", "spec")
+    held = []
+    page.goto(f"{asked}/board?card=1")
+    panel = page.locator(".panel")
+    panel.get_by_role("tab", name="Comments").click()
+    expect(question(page, "Which colour?")).to_be_hidden()
+    page.locator(".board .does a", has_text="Answer").click()
+    question(page, "Which colour?").get_by_text("Green").click()
+
+    # Another card shows while an answer is on its way.
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.route("**/api/questions/answers", held.append)
+    panel.get_by_role("button", name="Send 1 answer").click()
+    page.locator('.card[data-id="2"] h3 a').click()
+    expect(panel.get_by_role("heading", name="Plan it")).to_be_visible()
+    held.pop().continue_()
+
+    # The card that's open gets a spec to approve, which is shown.
+    panel.get_by_role("tab", name="Comments").click()
+    go("end", "one", "2", "## Intent\nA green fence")
+    go("wait", "one", "2", "challenge")
+    go("end", "one", "2", "Clear.")
+    expect(panel.get_by_role("tab", name="The spec")).to_be_focused()
+    expect(panel.get_by_text("A green fence")).to_be_visible()
+    expect(page.locator(".message")).to_have_count(0)
+
+    page.route("**/api/cards/2/answer", held.append)
+    panel.get_by_role("button", name="Approve").click()
+    page.locator('.card[data-id="1"] h3 a').click()
+    expect(question(page, "How many posts?")).to_be_visible()
+    held.pop().continue_()
+    go("wait", "one", "2", "implement")
+
+
+def test_a_message_in_use_stays_when_more_become_one(run, page):
+    page.goto(f"{run()}/board")
+    expect(page.locator("[data-notices]")).to_be_attached()
+
+    def need(*cards):
+        page.evaluate(
+            """ids => {
+              const list = document.querySelector("[data-notices]");
+              list.replaceChildren(...ids.map((id) => {
+                const item = document.createElement("span");
+                Object.assign(item.dataset, { open: id, need: "Needs you" });
+                item.textContent = `Card ${id}`;
+                return item;
+              }));
+              list.parentElement.append(""); // As an update does.
+            }""",
+            [str(card) for card in cards],
+        )
+
+    message = page.locator(".message")
+    need(1, 2, 3)
+    expect(message).to_have_count(3)
+    message.filter(has_text="Card 1").get_by_role("link").focus()
+    message.filter(has_text="Card 2").hover()
+    need(1, 2, 3, 4)
+    expect(message).to_have_count(3)
+    expect(message.last).to_contain_text("2 more need you")
+    expect(message.filter(has_text="Card 1").get_by_role("link")).to_be_focused()
+    page.mouse.move(0, 0)
+    message.last.get_by_role("link").focus()
+    need(1, 2, 3, 4, 5)
+    expect(message).to_have_count(1)
+    expect(message).to_contain_text("5 need you")
+    expect(message.get_by_role("link")).to_be_focused()
+
+
 def test_the_bar_saves_once_and_only_new_needs_bring_a_message(go, run, page, tmp_path):  # noqa: F811
     address = run()
     go("add", "one", "1", "--column", "none")

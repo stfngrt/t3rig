@@ -1,4 +1,4 @@
-// Answering a card on its own page and on "Needs you". Both update by themselves, so what's written in
+// Answering a card on the board, its own page and "Needs you". They update by themselves, so what's written in
 // a box is kept, together with the round it's meant for. Questions one by one are in questions.js.
 // `post` comes from app.js.
 {
@@ -14,7 +14,7 @@
     form.elements.text?.value || form.querySelector("output").textContent || form.contains(document.activeElement);
 
   const lock = (form, locked) => {
-    for (const button of form.querySelectorAll("button")) button.disabled = locked;
+    for (const control of form.elements) if (control.matches("button")) control.disabled = locked;
     if (form.elements.text) form.elements.text.readOnly = locked;
   };
 
@@ -37,6 +37,7 @@
     next.innerHTML = html;
     const focused = region.contains(document.activeElement) ? document.activeElement : null;
     const selection = focused?.name === "text" ? [focused.selectionStart, focused.selectionEnd, focused.scrollTop] : null;
+    region.dispatchEvent(new CustomEvent("cards:before", { detail: next }));
     const gone = [];
     const folds = new Map([...region.querySelectorAll("details[data-fold]")].map((details) => [details.dataset.fold, details.open]));
     for (const details of next.querySelectorAll("details[data-fold]")) details.open = folds.get(details.dataset.fold) ?? details.open;
@@ -53,14 +54,14 @@
           same.replaceWith(form);
         } else if (form.elements.text?.value || form.querySelector("output").textContent) {
           retire(form);
-          if (unit) unit.append(form);
+          if (unit) (unit.querySelector("#in-now") ?? unit).append(form);
           else keep = true;
         }
       }
       const lost = rounds.keepRound(old, unit, next);
       const act = unit?.querySelector(".act"); // On a card's page, a long description follows.
       if (lost.length && act) act.append(...lost);
-      else if (lost.length && unit) unit.append(...lost);
+      else if (lost.length && unit) (unit.querySelector("#in-now") ?? unit).append(...lost);
       else if (lost.length) {
         const [title, rest] = [old.querySelector("h1, h2, h3"), document.createElement("li")];
         rest.dataset.unit = old.dataset.unit;
@@ -84,6 +85,7 @@
     next.querySelectorAll("form.round").forEach(rounds.tally);
     const again = focused && rounds.placeOf(focused);
     region.replaceChildren(...next.childNodes);
+    region.dispatchEvent(new Event("cards:shown"));
     if (focused?.isConnected) {
       focused.focus({ preventScroll: true });
       if (selection) {
@@ -98,12 +100,18 @@
   };
 
   const settle = () => {
-    if (held === null || pending || composing || rounds.busy()) return;
+    if (held === null || pending || composing || rounds.busy() || region.querySelector("select:focus")) return;
     const html = held;
     held = null;
     show(html);
   };
 
+  region.addEventListener("cards:clear", () => { held = null; });
+  region.addEventListener("cards:update", (event) => {
+    held = event.detail;
+    settle();
+  });
+  region.addEventListener("focusout", () => setTimeout(settle));
   document.addEventListener("htmx:sseBeforeMessage", (event) => {
     if (event.target !== region) return;
     event.preventDefault();
@@ -140,10 +148,11 @@
     try {
       const response = await post(`/api/cards/${encodeURIComponent(form.dataset.answer)}/answer`, body);
       if (response.ok) {
-        sent.textContent = await response.text();
+        const text = await response.text();
+        if (form.isConnected) sent.textContent = text;
         if (box) box.value = "";
         const comments = document.querySelector("[data-comments]");
-        if (comments) htmx.trigger(comments, "reload");
+        if (comments && form.isConnected) htmx.trigger(comments, "reload");
       } else {
         const { detail } = await response.json().catch(() => ({}));
         output.textContent = typeof detail === "string" ? detail : `t3rig answered ${response.status}`;
@@ -164,6 +173,9 @@
   });
   document.addEventListener("click", (event) => {
     const button = event.target.closest("[data-accept]");
-    if (button) send(button.form, true);
+    if (button) {
+      document.querySelector("#tab-now")?.click(); // Any refusal appears with the form here.
+      send(button.form, true);
+    }
   });
 }

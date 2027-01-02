@@ -1,0 +1,57 @@
+{# The same targets as in moves.py, which refuses any other. #}
+{% set targets = ["", "ready", "blocked", "done"] %}
+{% macro controls(card, state) %}
+{% if state != "conflict" %}
+<div class="controls" hidden>
+  <select name="move" autocomplete="off" aria-label="Move {{ card.ref }} to">
+    <option selected disabled hidden>Move to</option>
+    {% for target in board.columns if target.state in targets and target.state != state %}
+    <option value="{{ target.state }}">{{ target.name }}</option>
+    {% endfor %}
+  </select>
+  {% if not card.started_here %}
+  <select name="workflow" autocomplete="off" aria-label="Workflow of {{ card.ref }}">
+    <option value=""{% if not card.workflow %} selected{% endif %}>Default</option>
+    {% if card.workflow and card.workflow not in choices %}
+    <option selected disabled>{{ card.workflow }} (unknown)</option>
+    {% endif %}
+    {% for kind, label in [("workflow::", "Workflows"), ("task::", "Single tasks")] %}
+    <optgroup label="{{ label }}">
+      {% for choice in choices if choice[:kind|length] == kind %}
+      <option value="{{ choice }}"{% if choice == card.workflow %} selected{% endif %}>{{ choice[kind|length:] }}</option>
+      {% endfor %}
+    </optgroup>
+    {% endfor %}
+  </select>
+  {% endif %}
+</div>
+{% endif %}
+{% endmacro %}
+{% macro dots(card, state) %}
+{% if state != "conflict" %}
+<button type="button" class="dots" aria-expanded="false" aria-label="Move {{ card.ref }}{% if not card.started_here %} or choose its workflow{% endif %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></button>
+{% endif %}
+{% endmacro %}
+{% macro size(stats) %}
+<span class="size" title="Lines added and removed, and files changed"><span class="plus">+{{ stats[0] }}</span> <span class="minus">−{{ stats[1] }}</span> · {{ stats[2] }} file{{ "s" if stats[2] != 1 }}</span>
+{% endmacro %}
+{% macro action(card, state) %}
+{% set ready = board.columns|selectattr("state", "equalto", "ready")|map(attribute="name")|first %}
+{% set look = "main" if card.need and not card.waits else "" %}
+{% set thread = card.steps|selectattr("result", "equalto", "current")|selectattr("link")|first %}
+{% if state == "conflict" %}
+<a class="{{ look }}" href="{{ card.url }}" draggable="false">Open in the tracker</a>
+{% elif card.asks or (state == "blocked" and not card.to_approve and not card.needs_input) %}
+{% if not panel %}<a class="{{ look }}" href="/cards/{{ card.id|urlencode }}" data-open="{{ card.id }}" draggable="false">{{ "Try again" if card.stop and card.stop.kind == "live" else "Answer" }}</a>{% endif %}
+{% elif card.to_approve %}
+<button type="button" class="{{ look }}" {% if panel %}form="approve-spec" data-accept{% else %}data-approve{% endif %} aria-label="Approve {{ card.ref }}">Approve</button>
+{% elif not state %}
+<button type="button" data-ready>Move to {{ ready }}</button>
+{% elif state == "approve" and (card.merge_request or card.request_url) %}
+<a class="{{ look }}" href="{{ card.merge_request or card.request_url }}" draggable="false">Open merge request</a>
+{% endif %}
+{% set working = state in ["running", "review"] or (state == "blocked" and card.needs_input) %}
+{% if thread and (panel or (working and not card.asks)) %}
+<a class="{{ 'main' if card.needs_input and not card.asks else '' }}" href="{{ thread.link }}" draggable="false">Open in T3</a>
+{% endif %}
+{% endmacro %}

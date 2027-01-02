@@ -1,0 +1,146 @@
+// The board keeps its stream. Only the open card gets a second subscription, using cards.js
+// for the same draft, focus and question handling as on its own page.
+const panelView = (() => {
+  const panel = document.querySelector(".panel");
+  const board = document.querySelector(".board");
+  const region = panel.querySelector("[data-units]");
+  const phone = matchMedia("(max-width: 900px)");
+  let opened = null;
+  let source;
+  let selected;
+  const current = () => board.querySelector(".card.open");
+
+  const reach = () => {
+    const across = board.scrollLeft;
+    board.classList.remove("beside");
+    if (opened && !phone.matches) {
+      board.style.setProperty("--reach", `${board.scrollWidth + panel.offsetWidth}px`);
+      board.classList.add("beside");
+      board.scrollLeft = across;
+    }
+    for (const part of document.querySelectorAll(".rail, main > :not(.panel, .messages)")) {
+      part.inert = !!opened && phone.matches;
+    }
+  };
+  const refresh = (reveal = false) => {
+    for (const card of board.querySelectorAll(".card")) card.classList.toggle("open", card.dataset.id === opened);
+    reach();
+    if (reveal && current() && !phone.matches) {
+      const covered = current().getBoundingClientRect().right - panel.getBoundingClientRect().left;
+      if (covered > 0) board.scrollLeft += covered + 12;
+    }
+  };
+  window.addEventListener("resize", reach);
+
+  const select = (name) => {
+    selected = name;
+    for (const tab of panel.querySelectorAll("[data-tab]")) {
+      const active = name === tab.dataset.tab;
+      tab.setAttribute("aria-selected", active);
+      tab.tabIndex = active ? 0 : -1;
+      document.getElementById(tab.getAttribute("aria-controls")).hidden = !active;
+    }
+    const comments = region.querySelector("[data-comments]");
+    if (comments && name === "comments") htmx.process(comments);
+  };
+  const positions = new Map();
+  let focused;
+  region.addEventListener("cards:before", ({ detail: next }) => {
+    const header = region.querySelector(".panel-top");
+    focused = header?.contains(document.activeElement) ? document.activeElement : null;
+    for (const tab of region.querySelectorAll(".tab:not([hidden])")) positions.set(tab.id, tab.scrollTop);
+    const comments = region.querySelector("[data-comments]");
+    if (comments) next.querySelector("[data-comments]")?.replaceWith(comments);
+    if (region.querySelector('.dots[aria-expanded="true"]') && next.querySelector(".dots")) {
+      next.querySelector(".dots").setAttribute("aria-expanded", true);
+      next.querySelector(".controls").hidden = false;
+    }
+  });
+  region.addEventListener("cards:shown", () => {
+    panel.dataset.state = region.querySelector("[data-unit]").dataset.state;
+    const tabs = panel.querySelector(".tabs");
+    select(tabs ? selected ?? tabs.dataset.first : null);
+    if (focused) {
+      const match = focused.id ? document.getElementById(focused.id)
+        : [...region.querySelectorAll(".panel-top a, .panel-top button")].find((x) =>
+            x.className === focused.className && x.textContent === focused.textContent);
+      (match ?? panel).focus({ preventScroll: true });
+    }
+    for (const tab of region.querySelectorAll(".tab")) tab.scrollTop = positions.get(tab.id) ?? 0;
+  });
+  const follow = (id) => {
+    const last = current();
+    source?.close();
+    region.dispatchEvent(new Event("cards:clear"));
+    region.replaceChildren();
+    positions.clear();
+    selected = null;
+    panel.querySelector("[data-sent]").textContent = "";
+    opened = id;
+    panel.hidden = !id;
+    refresh(true);
+    if (!id) {
+      last?.querySelector("h3 a").focus({ preventScroll: true });
+      return;
+    }
+    panel.focus({ preventScroll: true });
+    region.innerHTML = '<header class="panel-top"><button class="close" type="button">Close</button><p>Loading…</p></header>';
+    source = new EventSource("/api/stream?" + new URLSearchParams({ card: id, panel: "true" }));
+    source.addEventListener("panel", (event) => {
+      if (event.target === source) region.dispatchEvent(new CustomEvent("cards:update", { detail: event.data }));
+    });
+    source.onerror = () => {
+      const loading = region.querySelector(":scope > header p");
+      if (loading) loading.textContent = "Can’t load the card. Trying again…";
+    };
+  };
+  const unsent = () => [...region.querySelectorAll("textarea")].some((x) => x.value.trim()) ||
+    region.querySelector("fieldset:not([data-taken]) input:checked");
+  const leave = () => !unsent() || confirm("What you wrote isn’t sent yet. Leave it?");
+  const address = (id) => id ? "/board?" + new URLSearchParams({ card: id }) : "/board";
+  const go = (id) => {
+    if (id === opened || !leave()) return;
+    if (opened) history.replaceState({ panel: !!id }, "", address(id));
+    else history.pushState({ panel: true }, "", address(id));
+    follow(id);
+  };
+  const requested = () => new URLSearchParams(location.search).get("card") || null;
+  window.addEventListener("popstate", () => {
+    if (requested() === opened) return;
+    if (leave()) follow(requested());
+    else history.pushState({ panel: true }, "", address(opened));
+  });
+  window.addEventListener("beforeunload", (event) => {
+    if (unsent()) event.preventDefault();
+  });
+  document.addEventListener("click", (event) => {
+    const link = event.target.closest("a[data-open]");
+    if (link && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
+      event.preventDefault();
+      go(link.dataset.open);
+      link.closest(".message")?.remove();
+    }
+    if (event.target.closest(".panel .close")) go(null);
+    const tab = event.target.closest("[data-tab]");
+    if (tab) select(tab.dataset.tab);
+  });
+  document.addEventListener("keydown", (event) => {
+    if (!opened) return;
+    if (event.key === "Escape" && !event.target.matches("select")) go(null);
+    if (!event.target.matches("[data-tab]")) return;
+    const tabs = [...panel.querySelectorAll("[data-tab]")];
+    const index = tabs.indexOf(event.target);
+    const to = { ArrowLeft: index - 1, ArrowRight: (index + 1) % tabs.length, Home: 0, End: -1 }[event.key];
+    if (to === undefined) return;
+    event.preventDefault();
+    tabs.at(to).click();
+    tabs.at(to).focus();
+  });
+  const initial = requested();
+  if (initial && history.state?.panel) follow(initial);
+  else if (initial) {
+    history.replaceState(null, "", "/board");
+    go(initial);
+  }
+  return { refresh, current, opened: () => opened };
+})();

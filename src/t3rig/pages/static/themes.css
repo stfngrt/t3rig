@@ -110,11 +110,30 @@
   --rail-text: light-dark(#d6c4cb, #bda9b0);
   --rail-on: light-dark(#52303e, #382530);
 }
+:root[data-theme="onyx"] {
+  --bg: light-dark(#f8f8fa, #0b0b0e);
+  --surface: light-dark(#ffffff, #111115);
+  --card: light-dark(#ffffff, #18181d);
+  --raised: light-dark(#ededf2, #232329);
+  --text: light-dark(#1b1b21, #ededf1);
+  --muted: light-dark(#595964, #a1a1ac);
+  --line: light-dark(#dedee6, #2b2b33);
+  --accent: light-dark(#4842c0, #aaa8fb);
+  --accent-fill: light-dark(#4f49cb, #5f59dc);
+  --accent-ink: #ffffff;
+  --rail: light-dark(#f0f0f4, #08080a);
+  --rail-text: light-dark(#595964, #a1a1ac);
+  --rail-on: light-dark(#dfdfe8, #212127);
+  --rail-strong: light-dark(#1b1b21, #ffffff); /* page.css sets this on `:root`, which is weaker. */
+  --round: 10px;
+}
 /* The operator's own main colour, as --own on <html>: its hue stays, and its lightness is set so that text can be read. */
 :root[data-own] {
   --accent: light-dark(oklch(from var(--own) .42 min(c, .12) h), oklch(from var(--own) .82 min(c, .09) h));
   --accent-fill: light-dark(oklch(from var(--own) .36 min(c, .1) h), oklch(from var(--own) .82 min(c, .09) h));
   --accent-ink: light-dark(#fff, oklch(from var(--own) .2 min(c, .04) h));
+}
+:root[data-own]:not([data-theme="onyx"]) {
   --rail: light-dark(oklch(from var(--own) .27 min(c, .05) h), oklch(from var(--own) .15 min(c, .02) h));
   --rail-on: light-dark(oklch(from var(--own) .37 min(c, .06) h), oklch(from var(--own) .29 min(c, .04) h));
 }

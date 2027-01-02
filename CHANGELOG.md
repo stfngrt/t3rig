@@ -5,6 +5,9 @@ the version is 0.x, a minor version can change behaviour.
 
 ## 0.1.0 (not yet released)
 
+- **A more compact board.** Cards show the next action and open beside the board. Change how many run
+  at once in the bar, and see a message when something needs you. Onyx joins the six themes.
+
 - **The board is the interface:** t3rig works a GitLab or GitHub issue board, one T3 thread per
   step of a card. Commands: `login`, `check`, `setup`, `preview` and `run`.
 - **`setup`** creates the GitLab board, its columns and labels.

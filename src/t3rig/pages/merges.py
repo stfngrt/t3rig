@@ -108,6 +108,8 @@ def view(
             or (column == APPROVE and state in {"comments", "refused"})
         )
         row |= {"passed": passed(request)}
+        if request.size:
+            row["size"] = request.size
         decides = card if column == APPROVE else None
         row |= {"unreviewed": decides["unreviewed"] if decides else ""}
         row |= {"skipped": decides["skipped"] if decides else {}}
@@ -116,9 +118,14 @@ def view(
     merged.sort(key=lambda row: (not row["merged"], row["merged"]), reverse=True)
     by_url = {row["url"]: row for row in opened}
     gone = {row["url"] for row in merged}
+    by_card = {row["ref"]: row for row in opened if row["ref"]}
 
     def shown(card: dict[str, Any]) -> dict[str, Any]:
         url = card["merge_request"]
+        if request_row := by_url.get(url) or by_card.get(card["ref"]):
+            card = card | {"request_label": request_row["label"], "request_url": request_row["url"]}
+            if "size" in request_row:
+                card["size"] = request_row["size"]
         if not url or card["going_live"]:
             return card
         if row := by_url.get(url):

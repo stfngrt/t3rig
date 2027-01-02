@@ -192,6 +192,7 @@ class MergeRequest:
     comments: bool = False  # Open ones that the host wants resolved before a merge.
     refused: str = ""  # Another reason why the host doesn't allow the merge, for a person.
     mergeable: bool = False  # The host says that nothing is in the way.
+    size: tuple[int, int, int] | None = None  # Lines added and removed, files changed.
 
     def card(self, known: Collection[str]) -> str | None:
         """The card whose branch this is from, by id, also if that card is gone from the board."""

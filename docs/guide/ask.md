@@ -22,14 +22,14 @@ You write cards in GitLab or GitHub, as ordinary issues. t3rig has no button for
 
 ## Ready is your yes
 
-On the board page, choose "Ready" in the card's "Move to" list, or drag it there. Moving it in GitLab does the same.
+On the board page, press "Move to Ready" on the card, or drag it there. Moving it in GitLab does the same.
 
 The cards in Ready are the {term}`queue`. They start from the top, so put the most urgent one first in GitLab. The
 first one says what it waits for.
 
 ## Which workflow for which work
 
-A {term}`workflow` is the list of steps that a card goes through. Before a card starts, choose one in the list on the card, beside
+A {term}`workflow` is the list of steps that a card goes through. Before a card starts, press "⋯" on the card and choose one beside
 "Move to". Without a choice, it gets the default. The [example for a first project](start.md) has these:
 
 | Workflow | For | What happens |

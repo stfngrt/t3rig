@@ -293,7 +293,7 @@ def day(camera: Camera) -> None:
     camera.take("done", "/done", ".rows li")
     camera.take("finished", "/cards/12", ".outcome", parts=["header.top", ".read"])
     do("t3rig", "pause")
-    camera.take("paused", "/board", ".paused", parts=[".paused", "header.top .summary"])
+    camera.take("paused", "/board", ".paused", parts=[".paused", ".bar"])
 
 
 def settle() -> None:

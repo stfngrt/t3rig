@@ -2,12 +2,12 @@
    keeps the form with what's written in it when the page updates. #}
 {% macro unreviewed(about) %}{% if about.unreviewed %}<p><b>{{ about.unreviewed }}</b></p>{% endif %}
 {% for name, why in about.skipped.items() %}<p><b>{{ name }} was skipped.</b> {{ why|in_line }}</p>{% endfor %}{% endmacro %}
-{% macro answer(card, ready) %}
+{% macro answer(card, ready, panel=false) %}
 {% set kind = card.stop.kind %}
-<form class="answer" data-answer="{{ card.id }}" data-key="{{ card.stop.key }}" autocomplete="off">
+<form class="answer"{% if panel and kind == "spec" %} id="approve-spec"{% endif %} data-answer="{{ card.id }}" data-key="{{ card.stop.key }}" autocomplete="off">
   {% if kind == "spec" %}
   <p class="fact">Approving moves the card to {{ ready }}, and the build starts. For changes, comment in the tracker, change the label back to <code>{{ card.stop.workflow }}</code>, then move the card to {{ ready }}.</p>
-  <button type="button" data-accept>Approve this spec</button>
+  {% if not panel %}<button type="button" data-accept>Approve this spec</button>{% endif %}
   {% else %}
   <label>{{ {"approve": "What should change", "live": "Your comment, if you want to leave one"}.get(kind, "Your answer") }}
     <textarea name="text" rows="4" autocomplete="off"></textarea></label>

@@ -214,6 +214,9 @@ def test_the_pages_format_texts_and_stay_whole(runner, desk, place):  # noqa: F8
             reply(runner, f"{text}\nT3RIG BLOCKED")
             runner.tick()
             server, path = BoardServer(runner, 30), f"/{place}"
+            if place == "board":
+                assert "Why it stopped" not in server.fragment("board")
+                return server.fragment("panel", "1")
         return TestClient(create_app(server), base_url="http://127.0.0.1").get(path).text
 
     html = page(f"{REPLY}\n{HOSTILE}")
@@ -221,8 +224,8 @@ def test_the_pages_format_texts_and_stay_whole(runner, desk, place):  # noqa: F8
     assert f'<div class="said"><{below}>What I did</{below}>' in html
     assert "<strong>bold</strong>" in html
     said = html.partition('<div class="said">')[2]
-    inside, _, after = said.partition("</div></details>" if place != "paper" else "</div>\n")
+    inside, _, after = said.partition("</div></details>" if place == "needs" else "</div>\n")
     assert Seen(inside).balanced and {tag for tag, _ in Seen(inside).tags} <= TAGS
     assert "still code" in inside
-    assert "</main>" in after and "still code" not in after
+    assert ("in-comments" if place == "board" else "</main>") in after and "still code" not in after
     assert "<script>alert" not in html and "<button data-approve hx-post" not in html

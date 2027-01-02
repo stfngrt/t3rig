@@ -108,6 +108,7 @@ class GitLab(forge.Forge):
         ]
 
     def described(self, row: dict[str, Any]) -> MergeRequest:
+        stats = row.get("diffStatsSummary") or {}
         status = row["detailedMergeStatus"]
         pipeline = ((row["headPipeline"] or {}).get("status") or "").lower() or None
         if pipeline in UNDERWAY or status == "CI_STILL_RUNNING":
@@ -117,6 +118,9 @@ class GitLab(forge.Forge):
             row["webUrl"],
             row["state"],
             row["diffHeadSha"] or "",
+            size=(stats["additions"], stats["deletions"], stats["fileCount"])
+            if all(stats.get(key) is not None for key in ("additions", "deletions", "fileCount"))
+            else None,
             behind=status == "NEED_REBASE",
             conflict=row["conflicts"] or status == "CONFLICT",
             pipeline=pipeline,
@@ -268,6 +272,7 @@ fragment facts on MergeRequest {
   iid title webUrl state createdAt mergedAt closedAt diffHeadSha conflicts detailedMergeStatus
   mergeableDiscussionsState sourceBranch sourceProject { id } targetProject { id }
   headPipeline { status }
+  diffStatsSummary { additions deletions fileCount }
 }
 """
 

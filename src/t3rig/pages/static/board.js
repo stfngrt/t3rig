@@ -2,10 +2,102 @@
 // the document. `post` comes from app.js.
 {
   const board = document.querySelector('[sse-swap="board"]');
-  const status = document.createElement("div");
-  status.className = "board-status";
-  status.setAttribute("role", "status");
-  document.body.append(status);
+  const messages = document.querySelector(".messages");
+  const tell = (title, line = "", href = "", id = "") => {
+    const message = document.createElement("div");
+    message.className = "message";
+    message.innerHTML = '<div><b></b><span></span></div><button type="button" aria-label="Close this message"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>';
+    message.querySelector("b").textContent = title;
+    message.querySelector("span").textContent = line;
+    const close = message.querySelector("button");
+    close.onclick = () => message.remove();
+    if (href) {
+      const open = document.createElement("a");
+      open.href = href;
+      if (id) open.dataset.open = id;
+      open.textContent = "Open";
+      close.before(open);
+    }
+    messages.append(message);
+    const end = () => message.matches(":hover, :focus-within") ? setTimeout(end, 2000) : message.remove();
+    setTimeout(end, 10000);
+    return message;
+  };
+  let status;
+  const say = (text) => {
+    status?.remove();
+    if (text) {
+      status = tell(text);
+      status.classList.add("board-status");
+    }
+  };
+
+  let noted;
+  const notice = () => {
+    const list = document.querySelector("[data-notices]");
+    if (!list) return; // No successful poll yet.
+    const all = [...list.children];
+    const key = (item) => item.dataset.ask ?? item.dataset.open;
+    const fresh = all.filter((x) => noted && !noted.has(key(x)) && x.dataset.open !== panelView.opened());
+    noted = new Set(all.map(key));
+    if (!fresh.length) return;
+    const visible = [...messages.querySelectorAll("[data-count]")];
+    const count = visible.reduce((n, item) => n + Number(item.dataset.count), fresh.length);
+    if (count > 3) {
+      visible.forEach((item) => item.remove());
+      tell(`${count} need you`, "", "/needs").dataset.count = count;
+    } else for (const item of fresh) {
+      const id = item.dataset.open;
+      const href = id ? `/cards/${encodeURIComponent(id)}` : "/needs";
+      tell(item.dataset.need, item.textContent, href, id).dataset.count = 1;
+    }
+  };
+
+  // Several clicks edit one value. Keep the value we saw at the first click for the settings check.
+  const stepper = document.querySelector(".stepper");
+  const output = stepper.querySelector("output");
+  const summary = document.querySelector('[sse-swap="summary"]');
+  const parallel = () => Number(summary.querySelector("[data-parallel]").dataset.parallel);
+  let saved = Number(output.value);
+  let timer;
+  let saving = false;
+  const display = (number) => {
+    output.value = number;
+    stepper.querySelector('[data-step="-1"]').disabled = saving || number <= 1;
+    stepper.querySelector('[data-step="1"]').disabled = saving;
+  };
+  const save = async () => {
+    timer = null;
+    const value = Number(output.value);
+    if (value === saved) return update();
+    const before = parallel();
+    saving = true;
+    display(value);
+    const response = await post("/api/settings", {
+      changes: { max_parallel: value }, seen: { max_parallel: saved },
+    }).catch(() => null);
+    if (response?.ok) saved = value;
+    else say(`At once wasn’t saved: ${await refusal(response)}`);
+    saving = false;
+    if (!response?.ok || before !== parallel()) saved = parallel();
+    display(saved);
+  };
+  stepper.addEventListener("click", (event) => {
+    const step = event.target.dataset.step;
+    if (!step || saving) return;
+    display(Math.max(1, Number(output.value) + Number(step)));
+    clearTimeout(timer);
+    timer = setTimeout(save, 350);
+  });
+  const update = () => {
+    if (!timer && !saving) {
+      saved = parallel();
+      display(saved);
+    }
+    notice();
+  };
+  new MutationObserver(update).observe(summary, { childList: true });
+  update();
 
   let dragged = null; // The card being dragged,
   let dropped = null; // and the column it was dropped on.
@@ -14,32 +106,31 @@
   let typed = null; // The select being changed with the keyboard.
   let refocus = null; // The card that gets the focus back, by id.
 
-  const say = (text) => { status.textContent = text; };
-  const cardOf = (element) => element.closest(".card");
-  const boardSelect = (event) => event.target.closest?.(".board select");
-  const busy = () => dragged || pending || board.contains(document.activeElement?.closest("select"));
+  const cardOf = (element) => element.closest(".panel") ? panelView.current() : element.closest(".card");
+  const boardSelect = (event) => event.target.closest?.(".controls select");
+  const busy = () => dragged || pending || document.activeElement?.matches(".controls select");
 
   const reset = (select) => {
     for (const option of select.options) option.selected = option.defaultSelected;
   };
 
-  // Replace the board, keeping its scroll positions, open details and focus.
+  // Replace the board, keeping its scroll positions, open menus and focus.
   const show = (html) => {
     const cards = () => [...board.querySelectorAll(".card")];
     const lists = () => [...board.querySelectorAll(".cards")];
     const across = board.scrollLeft;
     const scrolled = lists().map((list) => list.scrollTop);
-    const open = cards().filter((card) => card.querySelector("details[open]")).map((card) => card.dataset.id);
+    const open = cards().filter((card) => card.querySelector('.dots[aria-expanded="true"]')).map((card) => card.dataset.id);
     const focused = refocus ?? (board.contains(document.activeElement) && cardOf(document.activeElement)?.dataset.id);
     refocus = null;
     board.innerHTML = html;
+    panelView.refresh();
     board.scrollLeft = across;
     lists().forEach((list, index) => { list.scrollTop = scrolled[index]; });
     for (const card of cards()) {
-      const details = card.querySelector("details");
-      if (details) details.open = open.includes(card.dataset.id);
+      if (open.includes(card.dataset.id)) card.querySelector(".dots")?.click();
       // The title, not the select: a focused select would hold up the next update.
-      if (card.dataset.id === focused) card.querySelector("h3 a").focus({ preventScroll: true });
+      if (card.dataset.id === focused && !document.activeElement.closest(".panel")) card.querySelector("h3 a").focus({ preventScroll: true });
     }
   };
 
@@ -90,7 +181,10 @@
   };
 
   const change = async (card, action, body, to) => {
-    const controls = card.querySelectorAll("select, button");
+    const controls = [...card.querySelectorAll("select, button")];
+    if (card === panelView.current()) {
+      controls.push(...document.querySelectorAll(".panel-top select, .panel-top [data-ready]"));
+    }
     const lock = (locked) => {
       card.setAttribute("aria-busy", locked);
       card.draggable = !locked;
@@ -116,16 +210,18 @@
       problem = "Can't reach t3rig, so nothing may have changed";
     }
     pending--;
+    // The panel has its own stream. Its controls may still be the originals.
+    for (const control of controls) if (control.closest(".panel")) control.disabled = false;
     if (problem) {
       undo();
       lock(false);
-      card.querySelectorAll("select").forEach(reset);
+      controls.filter((x) => x.matches("select")).forEach(reset);
       say(problem);
       if (link) {
         const to = document.createElement("a");
         to.href = link;
         to.textContent = "Answer them on its page";
-        status.append(". ", to);
+        status.querySelector("div").append(". ", to);
       }
     } else if (!held && !busy()) {
       show(html);
@@ -145,9 +241,10 @@
 
   const choose = (select) => {
     const card = cardOf(select);
-    if (card.ariaBusy === "true") return;
+    if (!card || card.ariaBusy === "true") return;
     typed = null;
-    refocus = card.dataset.id;
+    if (select.closest(".panel")) select.closest(".panel-top").querySelector(".dots").focus();
+    else refocus = card.dataset.id;
     if (select.name === "workflow") change(card, "workflow", { choice: select.value });
     else if (!move(card, select.value)) {
       refocus = null;
@@ -194,10 +291,18 @@
   });
 
   document.addEventListener("click", (event) => {
-    const button = event.target.closest("[data-approve]");
+    const dots = event.target.closest(".dots");
+    if (dots) {
+      const controls = dots.closest(".card, .panel-top").querySelector(".controls");
+      controls.hidden = !controls.hidden;
+      dots.setAttribute("aria-expanded", !controls.hidden);
+    }
+    const button = event.target.closest("[data-approve], [data-ready]");
     if (!button) return;
-    refocus = cardOf(button).dataset.id;
-    move(cardOf(button), "ready");
+    const card = cardOf(button);
+    if (!card || card.ariaBusy === "true") return;
+    if (!button.closest(".panel")) refocus = card.dataset.id;
+    move(card, "ready");
   });
 
   const target = (event) => {
@@ -219,8 +324,9 @@
   };
   const steer = (x) => {
     const { left, right } = board.getBoundingClientRect();
+    const edge = document.querySelector(".panel:not([hidden])")?.getBoundingClientRect().left ?? right;
     const near = (distance) => Math.min(1, Math.max(0, 1 - distance / 70));
-    speed = Math.round(16 * (near(right - x) - near(x - left)));
+    speed = Math.round(16 * (near(edge - x) - near(x - left)));
   };
 
   document.addEventListener("dragstart", (event) => {

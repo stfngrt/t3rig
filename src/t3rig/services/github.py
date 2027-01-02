@@ -63,7 +63,7 @@ query($owner:String!, $name:String!, $cursor:String) {
       pageInfo { hasNextPage endCursor }
       nodes {
         ...facts
-        mergeable mergeStateStatus isDraft reviewDecision
+        mergeable mergeStateStatus isDraft reviewDecision additions deletions changedFiles
         baseRef {
           branchProtectionRule { requiresConversationResolution }
           rules(first:100) { nodes { parameters {
@@ -209,6 +209,9 @@ class GitHub(forge.Forge):
             {"OPEN": "opened"}.get(row["state"], row["state"].lower()),
             row["headRefOid"],
             title=row["title"],
+            size=(row["additions"], row["deletions"], row["changedFiles"])
+            if all(row.get(key) is not None for key in ("additions", "deletions", "changedFiles"))
+            else None,
             branch=None if row["isCrossRepository"] else row["headRefName"],
             opened=row["createdAt"],
             merged=row["mergedAt"] or "",

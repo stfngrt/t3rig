@@ -1,12 +1,21 @@
 {% extends "shared/base.html" %}
 {% block head %}
 <link rel="stylesheet" href="/static/board.css">
+<link rel="stylesheet" href="/static/decisions.css">
+<script src="/static/questions.js" defer></script>
+<script src="/static/cards.js" defer></script>
+<script src="/static/panel.js" defer></script>
 <script src="/static/board.js" defer></script>
 {% endblock %}
 {% block main %}
-<header class="top">
+<header class="bar">
   <h1>{{ project }}</h1>
-  <button type="button" class="pause" data-post="/api/pause" title="Agents that are working finish their step, and nothing new starts">Pause</button>
+  <button type="button" class="pause" data-post="/api/pause" title="Agents that are working finish their step, and nothing new starts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6v12M15 6v12"/></svg><span>Pause</span></button>
+  <div class="places"><span id="at-once">At once</span>
+    <div class="stepper" role="group" aria-labelledby="at-once" title="How many cards are worked on at once. It's written into tasks.yaml">
+      <button type="button" data-step="-1" aria-label="One card fewer at once">−</button><output>{{ parallel }}</output><button type="button" data-step="1" aria-label="One card more at once">+</button>
+    </div>
+  </div>
   <div sse-swap="summary" aria-live="polite">{{ summary|safe }}</div>
 </header>
 <div class="board" sse-swap="board">{{ board|safe }}</div>
@@ -15,4 +24,9 @@
   <summary>Activity</summary>
   <ol sse-swap="log">{{ log|safe }}</ol>
 </details>
+<aside class="panel" aria-label="Card" tabindex="-1" hidden>
+  <p class="sent" role="status" data-sent></p>
+  <div data-units></div>
+</aside>
+<div class="messages" role="status"></div>
 {% endblock %}

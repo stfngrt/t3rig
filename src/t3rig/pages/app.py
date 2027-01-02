@@ -97,7 +97,7 @@ def create_app(server: BoardServer, host: str | None = None) -> FastAPI:
 
     @app.get("/board", response_class=HTMLResponse)
     def board_page() -> str:
-        return server.page("board")
+        return server.page("board", parallel=server.scheduler.project.parallel)
 
     @app.get("/cards/{card_id}", response_class=HTMLResponse)
     def card_page(card_id: str) -> HTMLResponse:
@@ -226,7 +226,7 @@ def create_app(server: BoardServer, host: str | None = None) -> FastAPI:
         return board | {"checked": server.checked, "error": server.error, "paused": paused}
 
     @app.get("/api/stream")
-    def stream(request: Request, card: str | None = None) -> StreamingResponse:
+    def stream(request: Request, card: str | None = None, panel: bool = False) -> StreamingResponse:
         device, began = request.scope.get("device"), monotonic()
 
         async def ended() -> bool:
@@ -238,7 +238,7 @@ def create_app(server: BoardServer, host: str | None = None) -> FastAPI:
             return await request.is_disconnected()
 
         return StreamingResponse(
-            server.stream(ended, card),
+            server.stream(ended, card, panel),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache"},
         )

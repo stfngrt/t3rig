@@ -690,8 +690,8 @@ All of these can be left out. They count for every device, and an open page take
 
 | In `tasks.yaml` | Values, the first by default | What it does |
 |---|---|---|
-| `theme` | `harbour`, `pine`, `plum`, `graphite`, `clay`, `rosewood` | The colours, each in light and dark |
-| `main_color` | the theme's own, or a colour such as `"#2b4c80"`, in quotes | Colours links, buttons and the bar on the left. Its hue counts, and its lightness is set so that text stays readable |
+| `theme` | `harbour`, `pine`, `plum`, `graphite`, `clay`, `rosewood`, `onyx` | The colours, each in light and dark |
+| `main_color` | the theme's own, or a colour such as `"#2b4c80"`, in quotes | Colours links and buttons, and the bar on the left except in Onyx. Its hue counts, and its lightness is set so that text stays readable |
 | `light_or_dark` | `device`, `light`, `dark` | `device` follows what each device is set to |
 | `board_layout` | `row`, `band` | `band` puts Needs answer and Approve above the other columns, except on a phone |
 | `text_size` | `normal`, `large`, `larger` | The size of all text |
@@ -796,8 +796,19 @@ stays changed.
 `t3rig run` serves the paper, the board, what needs you, with `merge_requests` the [merge
 requests](#merge-request-states), the [decisions](#decisions), the [finished cards](#finished-cards), a [page for each card](#card-pages), the archive and the [settings](#settings) at
 <http://127.0.0.1:8765/>. They update by themselves, except the settings, which show how they were when the
-page was loaded. The board page shows failed polls from the first one, with their error. "Needs you" and the paper don't. Each card on the board shows what the tracker can't: its steps, with links
-to their threads. The Ready column is the queue in its order, and its first card says what it waits for,
+page was loaded. The board page shows failed polls from the first one, with their error. "Needs you" and the paper don't.
+
+The board's bar lets you pause and change `max_parallel` with "At once". "Running" counts In progress and In review.
+"Needs you" has the same number as in the navigation. While the board is open, a message appears when a card or
+a question round of the lead's starts to need you, except for the card open beside it.
+
+Each card shows its next action, its steps with links to their threads, and the lines added and removed and
+files changed if the code host gives them for an open merge request. "⋯" has "Move to" and the workflow.
+Choose the title or "Answer" to open the card beside the board, or over it on a phone. "Now" has what it needs,
+its steps and decisions. "Description" becomes "The spec" and opens first for a spec to approve. "Comments" includes earlier questions.
+The address, such as `/board?card=12`, opens it again. Escape or Back returns to the board.
+
+The Ready column is the queue in its order, and its first card says what it waits for,
 such as "Starts when #29 is merged". So does a spec or plan further down that starts before it. `/api/board` has the same data as JSON, with the merge requests. Its `paused` is `null`, or
 says `since` when t3rig is [paused](#pausing) and where that came from (`by`). Both are empty if the
 pause file can't be read.
@@ -807,7 +818,7 @@ columns" section of its own until you remove one of them in the tracker.
 
 "Needs you" starts with the [T3 sign-in](permissions.md) from three days before it ends, with a button to renew
 it, or with what's wrong if it can't be used. It counts in the number beside "Needs you", and the board page's
-summary names it. It goes away once the sign-in is renewed, also from the terminal.
+bar names it. It goes away once the sign-in is renewed, also from the terminal.
 
 Then come the cards that hold up others: those that keep the {term}`place` another card waits
 for. Then come the rest, and last those that only have to wait, such as for running tests. In each part,
@@ -816,7 +827,7 @@ doesn't know that, no time is shown.
 
 **Questions** are asked one by one, [as described above](#questions), under their card. The number at the top of the page counts the
 questions that are with you, and the one beside "Needs you" counts cards. A round of the [lead's own](#lead-asks) that's about no card
-counts there as one, and the board's summary and the paper name it too. A card whose questions are all with the
+counts as one there and on the board. The paper names it too. A card whose questions are all with the
 lead is in neither. Below the cards is a folded list, "With the lead", where you can answer without waiting. What's answered is on
 the page [Decisions](#decisions).
 
@@ -875,8 +886,8 @@ Then run `systemctl --user restart t3rig`. The service doesn't have to wait for 
 ### A card's page
 
 `/cards/<id>` has everything about one card: what it needs from you, its description, its steps with their
-results and threads, what comes next, and its comments. The card's title on the board, in "Needs you" and in
-the paper leads there, and so does "Card #12" in "Merge requests". The page stays when the card has
+results and threads, what comes next, and its comments. "Own page" in the panel, Ctrl-click or Cmd-click on a card’s title on the board, and the card's
+title in "Needs you" and in the paper lead there, and so does "Card #12" in "Merge requests". The page stays when the card has
 [finished](#finished-cards).
 
 The comments are those from [people with access](permissions.md#who-reaches-agents). They're loaded when you

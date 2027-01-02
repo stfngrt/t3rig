@@ -151,6 +151,9 @@ def test_a_finished_spec_can_be_approved(speccing):  # noqa: F811
     reply(speccing, "clear\nT3RIG DONE")
     server.refresh()
     assert "data-approve" in server.fragment("board")
+    panel = server.fragment("panel", "1")
+    assert 'data-first="text"' in panel and ">The spec<" in panel
+    assert 'form="approve-spec" data-accept' in panel and 'id="approve-spec"' in panel
 
 
 def test_the_board_escapes_what_others_wrote(server, client):

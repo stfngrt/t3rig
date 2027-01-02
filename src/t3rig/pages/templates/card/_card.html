@@ -3,11 +3,18 @@
 {% from "shared/_round.html" import ask, current, earlier as rounds %}
 {% set ready = board.columns|selectattr("state", "equalto", "ready")|map(attribute="name")|first %}
 {% set results = {"done": "done", "changes": "sent the card back", "blocked": "stopped", "waiting": "waits for other cards", "withdrawn": "withdrawn", "current": ("waits for your answer" if card.need and (not card.round or card.round.mine or card.needs_input) else "waits for an answer") if card and card.talking else "at work", "next": "comes next"} %}
-<div data-unit="{{ ref }}" class="open-card" data-state="{{ board.columns|selectattr("name","equalto",column)|map(attribute="state")|first if card else "" }}">
+{% set state = board.columns|selectattr("name","equalto",column)|map(attribute="state")|first if card else "" %}
+<div data-unit="{{ ref }}" class="{{ 'panel-card' if panel else 'open-card' }}" data-state="{{ state }}">
+{% if panel %}
+{% include "board/_panel.html" %}
+<div class="tab" id="in-now" role="tabpanel" aria-labelledby="tab-now" tabindex="0">
+{% endif %}
 {% if not card %}
 <header class="top"><h1>{{ ref }} isn’t on the board any more</h1></header>
-{% if finished %}<p><a href="">See what came of it</a></p>{% endif %}
+{% if finished %}<p><a href="/cards/{{ card_id|urlencode }}">See what came of it</a></p>{% endif %}
+{% if panel %}</div>{% endif %}
 {% else %}
+{% if not panel %}
 <header class="top">
   <p class="fact"><b class="pill">{{ column }}</b> {{ card.ref }} · {{ card.workflow or ("workflow::" ~ default ~ " (default)" if default else "no workflow") }}</p>
   <h1>{{ card.title }}</h1>
@@ -17,14 +24,15 @@
     {% for step in card.steps if step.result == "current" and step.link %}<a href="{{ step.link }}">Its thread</a>{% endfor %}
   </p>
 </header>
-{% if finished %}<p><a href="">It’s finished: see what came of it</a></p>{% endif %}
+{% endif %}
+{% if finished %}<p><a href="/cards/{{ card_id|urlencode }}">It’s finished: see what came of it</a></p>{% endif %}
 <div class="act">
 {% if card.need %}<p class="need{% if card.waits %} waits{% endif %}">{{ card.need_here if card.stop and card.need_here else card.need }}</p>
 {% elif card.waiting_for %}<p>Waiting for {{ card.waiting_for|join(", ") }}</p>
 {% elif card.starts %}<p>{{ card.starts }}</p>{% endif %}
 {{ unreviewed(card) }}
 {% if card.need and card.stop and card.stop.since %}<p class="fact">{{ card.stop.since|waited }}</p>{% endif %}
-{% if card.reason %}<div class="said">{{ card.reason|markdown(3) }}</div>{% endif %}
+{% if card.reason %}{% if panel %}<h3>Why it stopped</h3>{% endif %}<div class="said">{{ card.reason|markdown(4 if panel else 3) }}</div>{% endif %}
 {% if card.asks %}<section>{% for each in card.asks %}{{ current(each, "mine") }}{% endfor %}</section>{% endif %}
 {% if card.round %}
 <section id="round">
@@ -36,7 +44,7 @@
 {% endif %}
 </section>
 {% endif %}
-{% if card.stop and not card.round %}{{ answer(card, ready) }}{% endif %}
+{% if card.stop and not card.round %}{{ answer(card, ready, panel) }}{% endif %}
 </div>
 <aside class="facts">{% if card.steps %}
 <h2 class="part">Steps</h2>
@@ -46,13 +54,26 @@
     {%- if step.round > 1 %} (round {{ step.round }}){% endif %} <span>{{ "later" if step.result == "next" and loop.previtem and loop.previtem.result == "next" else results.get(step.result, step.result) }}</span></li>
   {% endfor %}
 </ol>
-{% endif %}{{ of_card(decisions) }}</aside>
+{% endif %}
+{% if panel and card.size %}{% from "board/_actions.html" import size %}{{ size(card.size) }}{% endif %}
+{{ of_card(decisions) }}</aside>
+{% if panel %}
+</div>
+<div class="tab" id="in-comments" role="tabpanel" aria-labelledby="tab-comments" tabindex="0" hidden>
+{% else %}
 <div class="read">
+{% endif %}
 {% if earlier %}
 <h2 class="part">Earlier questions</h2>
 {{ rounds(earlier) }}
 {% endif %}
+{% if panel %}
+{% include "card/_load_comments.html" %}
+</div>
+<div class="tab" id="in-text" role="tabpanel" aria-labelledby="tab-text" tabindex="0" hidden>
+{% else %}
 <h2 class="part">{{ "The spec" if card.to_approve else "Description" }}</h2>
+{% endif %}
 {% if body.strip() %}<div class="said">{{ body|unmarked|markdown(3) }}</div>{% else %}<p class="fact">It has none.</p>{% endif %}
 </div>
 {% endif %}

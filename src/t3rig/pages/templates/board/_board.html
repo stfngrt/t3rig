@@ -1,5 +1,4 @@
-{# The same targets as in moves.py, which refuses any other. #}
-{% set targets = ["", "ready", "blocked", "done"] %}
+{% from "board/_actions.html" import targets, dots, controls, action, size with context %}
 {% macro lane(column) %}
 {# A card in two columns can only be put right in the tracker. #}
 {% set movable = column.state != "conflict" %}
@@ -10,51 +9,34 @@
     <article class="card{% if card.need and not card.waits %} needs-you{% endif %}" data-id="{{ card.id }}" data-ref="{{ card.ref }}"
       {%- if movable %} draggable="true"{% endif %}
       {%- if card.started_here and column.state in ["running", "review"] %} data-working{% endif %}>
-      <h3><a href="/cards/{{ card.id }}" draggable="false"><span class="ref">{{ card.ref }}</span> {{ card.title }}</a></h3>
+      <header><h3><a href="/cards/{{ card.id|urlencode }}" data-open="{{ card.id }}" draggable="false"><span class="ref">{{ card.ref }}</span> {{ card.title }}</a></h3>{{ dots(card, column.state) }}</header>
+      {{ controls(card, column.state) }}
+      {% set turn = card.steps|map(attribute="round")|max if card.steps else 1 %}
+      {% if card.workflow or turn > 1 or card.size %}
+      <ul class="tags">
+        {% if card.workflow %}<li>{{ card.workflow.split("::")[-1] }}</li>{% endif %}
+        {% if turn > 1 %}<li>round {{ turn }}</li>{% endif %}
+        {% if card.size %}<li>{{ size(card.size) }}</li>{% endif %}
+      </ul>
+      {% endif %}
       {% if card.steps %}
       <ol class="steps">
         {% for step in card.steps %}
-        <li class="{{ step.result }}">
-          {%- if step.link %}<a href="{{ step.link }}" draggable="false">{{ step.task }}</a>{% else %}{{ step.task }}{% endif %}
-          {%- if step.round > 1 %} (round {{ step.round }}){% endif %}
-          {%- if step.result in marks %} <span title="{{ step.result }}">{{ marks[step.result] }}</span>{% endif -%}
+        <li class="{{ step.result }}" title="{{ step.task }}: {{ step.result }}">
+          {% if step.link %}<a href="{{ step.link }}" draggable="false">{{ step.task }}</a>{% else %}<span>{{ step.task }}</span>{% endif %}
         </li>
         {% endfor %}
       </ol>
       {% endif %}
-      {% if card.need %}<p class="note">{{ card.need }}{% if card.merge_request %}: <a href="{{ card.merge_request }}" draggable="false">open the merge request</a>{% endif %}</p>
+      {% if card.asks or card.needs_input %}<p class="note">{{ card.need }}</p>
+      {% elif column.state == "approve" and card.request_label %}<p class="note">{{ card.request_label }}</p>
+      {% elif card.to_approve %}<p class="note">Its spec is ready</p>
+      {% elif card.need %}<p class="note">{{ card.need }}</p>
       {% elif card.waiting_for %}<p class="note">Waiting for {{ card.waiting_for|join(", ") }}</p>
       {% elif card.starts %}<p class="note">{{ card.starts }}</p>
       {% endif %}
-      {% if card.reason %}
-      <details class="reason"><summary>Why it stopped</summary><div class="said">{{ card.reason|markdown(4) }}</div></details>
-      {% endif %}
-      {% if movable %}
-      <div class="controls">
-        {% if card.to_approve %}<button type="button" data-approve aria-label="Approve {{ card.ref }}">Approve</button>{% endif %}
-        <select name="move" autocomplete="off" aria-label="Move {{ card.ref }} to">
-          <option selected disabled hidden>Move to</option>
-          {% for target in board.columns if target.state in targets and target.state != column.state %}
-          <option value="{{ target.state }}">{{ target.name }}</option>
-          {% endfor %}
-        </select>
-        {% if not card.started_here %}
-        <select name="workflow" autocomplete="off" aria-label="Workflow of {{ card.ref }}">
-          <option value=""{% if not card.workflow %} selected{% endif %}>Default</option>
-          {% if card.workflow and card.workflow not in choices %}
-          <option selected disabled>{{ card.workflow }} (unknown)</option>
-          {% endif %}
-          {% for kind, label in [("workflow::", "Workflows"), ("task::", "Single tasks")] %}
-          <optgroup label="{{ label }}">
-            {% for choice in choices if choice[:kind|length] == kind %}
-            <option value="{{ choice }}"{% if choice == card.workflow %} selected{% endif %}>{{ choice[kind|length:] }}</option>
-            {% endfor %}
-          </optgroup>
-          {% endfor %}
-        </select>
-        {% endif %}
-      </div>
-      {% endif %}
+      {% set next = action(card, column.state)|trim %}
+      {% if next %}<div class="does">{{ next }}</div>{% endif %}
     </article>
     {% endfor %}
   </div>

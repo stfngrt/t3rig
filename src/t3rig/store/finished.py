@@ -232,10 +232,7 @@ def keep_requests(scheduler: "Scheduler", requests: list[MergeRequest]) -> None:
         write_requests(scheduler, db, requests)
         for request in requests:
             if request.state == "opened":
-                state = {"url": request.url, "pipeline": request.pipeline}
-                state["checks"] = json.dumps([asdict(check) for check in request.checks])
-                state["size"] = json.dumps(request.size) if request.size else None
-                put(db, "request_states", "url", state)
+                keep_state(db, request, [asdict(check) for check in request.checks])
         listed = json.dumps([request.url for request in requests])
         db.execute(
             """UPDATE merge_requests SET wanted = 1 WHERE state = 'opened' AND NOT wanted
@@ -244,14 +241,38 @@ def keep_requests(scheduler: "Scheduler", requests: list[MergeRequest]) -> None:
         )
 
 
-def last_state(state: Path, url: str) -> dict[str, Any] | None:
-    """The checks and the size of this merge request while it was last open, or None."""
+def keep_state(db: sqlite3.Connection, request: MergeRequest, checks: list[Any] | None) -> None:
+    """Keep the checks and the size of this merge request's newest commit."""
+    about = {"url": request.url, "sha": request.sha, "ended": request.state != "opened"}
+    about |= {
+        "pipeline": request.pipeline,
+        "checks": None if checks is None else json.dumps(checks),
+    }
+    put(db, "request_states", "url", about | {"size": request.size and json.dumps(request.size)})
+
+
+def end_state(db: sqlite3.Connection, request: MergeRequest) -> None:
+    """This merge request has ended. What was kept of it stays only if it's of the same commit: it
+    can have got another one since it was last listed as open."""
+    was = rows(db, "SELECT * FROM request_states WHERE url = ?", (request.url,))
+    if was and was[0]["ended"] or not was and not request.size:
+        return
+    if was and was[0]["sha"] == request.sha and not request.pipeline:
+        db.execute("UPDATE request_states SET ended = 1 WHERE url = ?", (request.url,))
+    elif was and was[0]["sha"] == request.sha:  # It can have finished since.
+        keep_state(db, request, json.loads(was[0]["checks"]))
+    else:
+        keep_state(db, request, [] if request.pipeline else None)
+
+
+def last_state(state: Path, url: str, merged: bool) -> dict[str, Any] | None:
+    """The checks and the size of this merge request, or None. Once it was `merged`, what was kept
+    counts only when the code host has said which commit that was."""
     with database(state) as db:
         found = rows(db, "SELECT * FROM request_states WHERE url = ?", (url,))
-    if not found:
+    if not found or merged and not found[0]["ended"]:
         return None
-    size = json.loads(found[0]["size"] or "null")
-    return found[0] | {"checks": json.loads(found[0]["checks"]), "size": size}
+    return found[0] | {key: json.loads(found[0][key] or "null") for key in ("checks", "size")}
 
 
 def write_requests(
@@ -273,6 +294,8 @@ def write_requests(
             "ended": utc(ended) if ended else None,
             "wanted": 0,
         }
+        if request.state != "opened":
+            end_state(db, request)
         was = rows(db, "SELECT * FROM merge_requests WHERE url = ?", (request.url,))
         if not was or found.items() - was[0].items():
             put(db, "merge_requests", "url", found | {"changed": changed()})

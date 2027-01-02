@@ -423,6 +423,9 @@ def test_a_card_whose_creation_seemed_to_fail_isnt_created_twice(tracker):
     tracker.board.move(first, "ready")  # It can be moved, also in a GitHub Project.
     assert tracker.board.create("Paint", "Green\n/close", None, True).state == "ready"
     other = tracker.board.create("Paint", "Blue", None, True)  # Another text is another card.
+    spaced = tracker.board.create("Paint", "Green\n\n/close", None, True)  # So is another space.
+    assert spaced.id != first.id
+    tracker.board.close(spaced)
     tracker.board.close(other)
     assert tracker.board.create("Paint", "Blue", None, True).id != other.id  # Only open ones.
     assert len(tracker.board.cards()) == 2

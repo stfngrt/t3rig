@@ -817,7 +817,7 @@ The address, such as `/board?card=12`, opens it again. Escape or Back returns to
 
 - **Your text stays** if creating fails, and leaving with an unsent text asks first.
 - **A card is never created twice.** If t3rig can't tell whether it worked, trying again first looks for an open card with the same title and
-  text. If the card is there but couldn't be moved to Ready, the board says so.
+  text, also after you closed the panel or the page. If the card is there but couldn't be moved to Ready, the board says so.
 - **Nothing in the text acts as a command** to GitLab, as in [replies](#how-a-step-ends).
 
 The Ready column is the queue in its order, and its first card says what it waits for,
@@ -930,7 +930,7 @@ keeps all earlier rounds, with who answered each question: "You", with the name 
 | Code | The code host, with a link to the changes |
 
 If the last report doesn't have the headings, its beginning is shown instead. Nothing is guessed or taken from an older report. A finished
-card shows the checks as t3rig last saw them, and leaves the line out if it never did.
+card shows the checks as t3rig last saw them, of the very commit that was merged, and leaves the line out if it never saw those.
 
 **For other stopped cards** there's a box, for most also in "Needs you". Beside the board, the one for changes is below every tab. t3rig
 posts your text as a comment, as you wrote it, and moves the card to Ready:
@@ -944,7 +944,8 @@ posts your text as a comment, as you wrote it, and moves the card to Ready:
 
 - **An outdated answer is refused.** If there's a newer question, or the card was answered or has moved on,
   nothing is posted. The page says so, and your text stays in the box.
-- **Nothing is posted twice.** If the comment is posted but the card can't be moved, the page says so. Try
+- **Nothing is posted twice.** If the move worked and only its answer got lost, t3rig sees that on the board. If the comment is posted
+  but the card can't be moved, the page says so. Try
   again with the same text: t3rig first looks for it among the comments.
 - **A spec that goes back gets its author's label first,** then your comment, and moves last. If something fails halfway, it's still in
   Needs answer. As long as it has that label, also if someone set it in the tracker, it can't be approved. To approve it after all, give it

@@ -198,6 +198,7 @@ body:has(.paused) .pause { display: none; }
 .answer :is(label, p, output:not(:empty)) { flex: 1 0 100%; }
 .answer label { font-size: .875rem; font-weight: 600; }
 :is(.answer, .write) textarea { display: block; width: 100%; margin-top: 4px; padding: 8px 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 4px; font-weight: 400; font-size: 1rem; resize: vertical; }
+.answer [data-yes] { display: contents; }
 .answer button { min-height: 38px; }
 .answer output { color: var(--alarm); overflow-wrap: anywhere; }
 

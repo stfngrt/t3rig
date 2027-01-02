@@ -101,6 +101,11 @@ def test_a_finished_card_keeps_its_result_after_a_restart(rig):  # noqa: F811
     for _ in range(3):
         rig.tick()
     assert "1" not in rig.board.rows
+    pages.server.step()
+    assert "All 2 passed" not in pages.get()  # Nobody has said yet which commit was merged.
+    request = rig.board.requests["issue-1"]
+    rig.board.requests["issue-1"] = replace(request, state="merged", checks=(), pipeline=None)
+    pages.server.look_up()
     for now in (pages, Pages(replace_scheduler(rig))):
         now.server.step()
         for html in (panel(now), now.get().partition('class="result">')[2]):
@@ -110,6 +115,34 @@ def test_a_finished_card_keeps_its_result_after_a_restart(rig):  # noqa: F811
         assert 'href="/cards/1">See what came of it' in whole and ">Title</h2>" in whole
         text = now.get()
         assert text.index('class="result"') < text.index("Steps")
+
+
+def test_a_finished_card_shows_nothing_of_another_commit_or_merge_request(rig):  # noqa: F811
+    pages = built(rig, REPORTED, "Fine.\nT3RIG DONE")
+    merge(rig)
+    for _ in range(3):
+        rig.tick()
+    was = rig.board.requests["issue-1"]
+    ended = {"state": "merged", "sha": "f" * 40, "checks": (), "pipeline": None}
+    later = replace(was, iid="2", url=f"{URL}2", state="opened", opened="2999-01-01T10:00:00Z")
+    rig.board.requests |= {"issue-1": replace(was, **ended, size=(7, 1, 1)), "later": later}
+    pages.server.look_up()
+    pages.server.step()
+    for html in (panel(pages), pages.get().partition('class="result">')[2]):
+        assert "<dt>Checks" not in html and "+7" in html and "+134" not in html
+        assert f'href="{URL}/changes"' in html and f"{URL}2/changes" not in html
+
+
+def test_only_what_the_result_has_already_is_folded(rig):  # noqa: F811
+    pages = built(rig, REPORTED, "A long look.\nT3RIG DONE")
+    merge(rig)
+    for _ in range(3):
+        rig.tick()
+    pages.server.step()
+    html = pages.get()
+    assert "What review said last" in html and "What the steps before said" in html
+    last = html.partition('id="last"')[2].partition("Description")[0]
+    assert "A long look." in last and "<details" not in last
 
 
 @pytest.mark.parametrize("long", [False, True])
@@ -151,6 +184,13 @@ def test_the_builder_is_told_how_to_report(rig):  # noqa: F811
     steps = ["ready-check", "implement", "review", "implement", "review"]
     told = [REPORT in text for thread, text in rig.t3.sent if thread != "lead"]
     assert told == [step == "implement" for step in steps]
+
+
+def test_a_picture_can_have_its_address_below_another_heading(rig):  # noqa: F811
+    report = "## What's different\n![The fence][f]\n## Findings\nNone\n## Still open\nNo"
+    report += f"\n\n[f]: {PICTURE}"
+    pages = built(rig, f"{report}\nT3RIG DONE", "Ok\nT3RIG DONE")
+    assert f'src="{PICTURE}"' in panel(pages) and "[f]" not in panel(pages)
 
 
 @pytest.mark.parametrize(

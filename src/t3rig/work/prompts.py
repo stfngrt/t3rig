@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from t3rig.config.project import Project, Template
-from t3rig.services.boards import Card, same_text
+from t3rig.services.boards import Card
 from t3rig.t3.threads import MAX_MESSAGE, TooLongError, cut, length
 from t3rig.work import questions
 
@@ -101,8 +101,13 @@ def answers(comments: list[tuple[int, str]]) -> list[tuple[int, str]]:
 
 
 def is_there(text: str, comments: list[tuple[int, str]]) -> bool:
-    """Whether one of these comments is this text, as the tracker shows it."""
-    return any(same_text(body, text) for _, body in comments)
+    """Whether one of these comments is this text. A tracker can change the spaces, and escape a
+    line that it would take for a command, such as `/close`."""
+
+    def plain(body: str) -> list[str]:
+        return re.sub(r"(?m)^\\/", "/", body.replace("\r", "")).split()
+
+    return any(plain(body) == plain(text) for _, body in comments)
 
 
 def newest(comments: list[tuple[int, str]]) -> int:

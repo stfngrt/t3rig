@@ -67,11 +67,12 @@ class Comment:
 
 
 def same_text(one: str, other: str) -> bool:
-    """Whether a tracker shows one of these texts for the other. It can change the spaces, and
-    escape a line that it would take for a command, such as `/close`."""
+    """Whether a tracker shows one of these texts for the other. It can change the spaces at
+    both ends, and escape a line that it would take for a command, such as `/close`. Any other
+    space counts, since Markdown gives it a meaning."""
 
-    def plain(body: str) -> list[str]:
-        return re.sub(r"(?m)^\\/", "/", body.replace("\r", "")).split()
+    def plain(body: str) -> str:
+        return re.sub(r"(?m)^\\/", "/", body.replace("\r", "")).strip()
 
     return plain(one) == plain(other)
 

@@ -118,7 +118,7 @@ def test_one_that_goes_live_is_kept_and_stays_readable(lives):  # noqa: F811
     page = client.get("/cards/1")
     assert page.status_code == 200
     text = page.text.partition("<main>")[2]
-    order = ["Live</b>", "Merge request on GitLab", "Built.", "Requirements", "Looks right."]
+    order = ["Live</b>", "Merge request on GitLab", "Built.", "Looks right.", "Requirements"]
     places = [text.index(part) for part in [*order, "user comment"]]
     assert places == sorted(places)
     assert "<form" not in text and "http://b/1#note_" in text and 'href="http://b/1"' in text

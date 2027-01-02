@@ -33,7 +33,7 @@ from t3rig.pages.snapshot import (
     with_lead,
 )
 from t3rig.services import CODE_HOSTS, uploads
-from t3rig.services.boards import card_ref
+from t3rig.services.boards import Card, card_ref
 from t3rig.store import decisions as kept_decisions
 from t3rig.store import finished
 from t3rig.store.state import load_state, save_state
@@ -140,6 +140,9 @@ class BoardServer:
         self.t3 = t3 or scheduler.t3  # For the paper, whose writing runs beside the polls.
         self.options = scheduler.path.with_suffix(".paper.json")
         self.every: str = load_state(self.options).get("at", "")  # When the paper is due, "07:00".
+        # Cards whose move to Ready failed and may have worked all the same, by id: each as it was
+        # before, and what keeps the decision behind it.
+        self.unsure: dict[str, tuple[Card, Callable[[], None]]] = {}
         self.tried: date | None = None  # The last day the paper was started because it was due.
         self.writing = False
         self.written = ""
@@ -211,6 +214,7 @@ class BoardServer:
                 return
             try:
                 self.scheduler.tick()
+                self.settle()
                 self.error = ""
                 self.checked = now()
             except Exception as error:  # A dead loop would leave the page up with no work done.
@@ -222,6 +226,16 @@ class BoardServer:
         if self.is_due(moment) and not self.scheduler.paused():
             self.tried = moment.date()
             self.start_paper()
+
+    def settle(self) -> None:
+        """Keep the person's decisions whose move the tracker carried out without saying so."""
+        for card_id, (before, keep) in list(self.unsure.items()):
+            card = self.scheduler.cards.get(card_id)
+            if card and card.conflict:
+                continue
+            del self.unsure[card_id]
+            if card and card.state not in (before.state, None, "done"):
+                keep()
 
     def look_up(self) -> None:
         """Ask the code host for the merge requests. Blocking: run it in a thread. It runs beside
@@ -421,11 +435,16 @@ class BoardServer:
         return None if open_ else done.card(self.scheduler, card_id)
 
     def result(self, card_id: str, copy: dict[str, Any] | None, request: str | None) -> dict | None:
-        """What came of a card, with the link to its merge request, if it isn't in its `copy`."""
-        if copy and not request:
-            request = next((r["url"] for r in copy["merge_requests"]), None)
+        """What came of a card, with the link to its merge request. A finished one's is
+        in its `copy`: its branch can have got another one since."""
+        if copy:
+            before = [
+                r["url"] for r in copy["merge_requests"] if (r.get("opened") or "") <= copy["ended"]
+            ]
+            request = copy["request"] or next(iter(before), None)
         over = self.columns().get(card_id) != APPROVE
-        return result.of(self.scheduler, card_id, request, over)
+        merged = bool(copy) and copy["how"] in {"live", "merged"}
+        return result.of(self.scheduler, card_id, request, over, merged)
 
     def rounds(self, card_id: str, but: list[Any] | None = None) -> list[list[dict[str, Any]]]:
         """A card's question rounds, the newest first, without the one its agent waits at (`but`)

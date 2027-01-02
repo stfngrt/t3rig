@@ -30,7 +30,12 @@ PARTS = {_plain(x): x for x in (WHATS_DIFFERENT, FINDINGS, OPEN)}
 def parts(report: str) -> dict[str, str]:
     """What the report has below each of `PARTS`, up to its next heading of that level or a higher
     one. A heading in a list, a quote or code doesn't count, and only the first of each does."""
-    lines, tokens = report.replace("\r\n", "\n").split("\n"), _PARSER.parse(report)
+    report, about = report.replace("\r\n", "\n"), {}
+    lines, tokens = report.split("\n"), _PARSER.parse(report, about)
+    # A link or a picture can have its address anywhere in the report, such as `[shed]: https://…`.
+    named = "".join(
+        f"[{name}]: <{to['href']}>\n" for name, to in about.get("references", {}).items()
+    )
     headings = [
         (int(token.tag[1]), token.map, PARTS.get(_plain(tokens[i + 1].content)))
         for i, token in enumerate(tokens)
@@ -40,7 +45,8 @@ def parts(report: str) -> dict[str, str]:
     for n, (level, (_, start), name) in enumerate(headings):
         if name and name not in found:
             after = (at[0] for to, at, other in headings[n + 1 :] if to <= level or other)
-            found[name] = "\n".join(lines[start : next(after, len(lines))]).strip()
+            part = "\n".join(lines[start : next(after, len(lines))]).strip()
+            found[name] = f"{named}\n{part}" if named and part else part
     return found
 
 
@@ -105,9 +111,11 @@ def checks(state: dict[str, Any], over: bool) -> tuple[str, bool]:
     return ". ".join(told), good
 
 
-def of(scheduler: Scheduler, card_id: str, request: str | None, over: bool) -> dict | None:
+def of(
+    scheduler: Scheduler, card_id: str, request: str | None, over: bool, merged: bool
+) -> dict | None:
     """The result of a card, or None if nobody built anything. `request` is the link to its merge
-    request, and `over` as in `checks`."""
+    request, which was `merged`, and `over` as in `checks`."""
     steps = scheduler.history.read(cards=[card_id])
     built = next((s for s in reversed(steps) if is_build(scheduler.project, s)), None)
     if built is None:
@@ -119,15 +127,16 @@ def of(scheduler: Scheduler, card_id: str, request: str | None, over: bool) -> d
     missing = "Its builder’s report doesn’t say."
     if len(text) >= MAX_REPLY:
         missing = "It isn’t known: the report was too long for t3rig to keep all of it."
-    state = last_state(scheduler.path, request) if request else None
+    state = last_state(scheduler.path, request, merged) if request else None
     return {
         "by": built["task"],
+        "ended": built["ended"],  # With `by`, which step it is.
         "different": different,
         "report": None if different else folded(report),  # Its beginning is shown instead.
         "findings": found.get(FINDINGS) if different else None,
         "open": (found.get(OPEN) or missing) if different else None,
         "review": review(scheduler.project, steps, built["workflow"]),
-        "checks": checks(state, over) if state else None,
+        "checks": checks(state, over) if state and state["checks"] is not None else None,
         "size": state["size"] if state else None,
         "changes": scheduler.code.changes_url(request) if request else None,
     }

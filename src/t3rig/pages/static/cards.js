@@ -59,6 +59,10 @@
         const same = [...(unit?.querySelectorAll("form[data-answer]") ?? [])].find((x) => x.dataset.key === form.dataset.key);
         if (same) {
           bringBack(form);
+          // Whether it can be approved changes with its labels, and the rest of the form doesn't.
+          form.id = same.id;
+          const [yes, now] = [form, same].map((x) => x.querySelector("[data-yes]"));
+          if (yes && !yes.querySelector("button") !== !now.querySelector("button")) yes.replaceWith(now);
           same.replaceWith(form);
         } else if (form.elements.text?.value || form.querySelector("output").textContent) {
           retire(form);

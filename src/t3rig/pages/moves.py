@@ -62,7 +62,7 @@ def failure(name: str | None, then: str, error: Exception) -> HTTPException:
 def moves(server: "BoardServer") -> APIRouter:
     router = APIRouter(default_response_class=HTMLResponse)
     scheduler = server.scheduler
-    # The last answer to each card that was to move it, with what its page is told once it has.
+    # The last answer to each card whose move failed, with what its page is told if it worked.
     answered: dict[str, tuple[str, str, bool, str]] = {}
 
     @contextmanager
@@ -364,10 +364,11 @@ def moves(server: "BoardServer") -> APIRouter:
                 done = f"Sent: {card.ref} is in {ready}, for the spec’s author"
             elif kind == "approve":
                 done = f"Sent: {card.ref} goes on"
-            answered[card_id] = (*asked, done)
+            answered.pop(card_id, None)
             try:
                 to_ready(request, card, before, text)
             except TrackerError as error:
+                answered[card_id] = (*asked, done)
                 posted = f"Your comment is on {card.ref}, but it" if text else card.ref
                 again = "Try again: it isn't posted twice." if text else "Try again."
                 then = f"{posted} couldn't be moved to {ready}.{kept} {again}"

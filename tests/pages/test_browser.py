@@ -1190,7 +1190,7 @@ def test_a_card_shows_its_result_also_when_it_finishes_while_open(go, run, page)
     go("wait", "one", "1", "review")
     go("end", "one", "1", "The door is too low.", "--line", "T3RIG CHANGES")
     go("wait", "one", "1", "implement")
-    go("push", "one", "1")
+    go("push", "one", "1", "--file", "door.txt")
     go("end", "one", "1", REPORT.format("green", PICTURE))
     go("wait", "one", "1", "Approve")
     page.goto(f"{address}/board?card=1")
@@ -1202,6 +1202,7 @@ def test_a_card_shows_its_result_also_when_it_finishes_while_open(go, run, page)
         "It's higher now.",
         "Not checked again",
         "Not tried in the rain.",
+        "2 files",  # The newest commit was listed: a merge before that leaves its checks unknown.
         "See the changes",
     ):
         expect(result).to_contain_text(part)
@@ -1212,6 +1213,7 @@ def test_a_card_shows_its_result_also_when_it_finishes_while_open(go, run, page)
     expect(away).to_be_visible()
     expect(result).to_contain_text("The shed is green.")
     expect(result).to_contain_text("All 2 passed: lint, test")
+    expect(result).to_contain_text("2 files")
     away.click()
     expect(page).to_have_url(f"{address}/cards/1")
     expect(page.locator(".result")).to_contain_text("The shed is green.")

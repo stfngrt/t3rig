@@ -402,7 +402,7 @@ class StandIns:
             "headRefName": pull["head"]["ref"],
             "headRefOid": pull["head"]["sha"],
             "isCrossRepository": False,
-            **self.size(pull["head"]["sha"]),
+            **(pull.get("size") or self.size(pull["head"]["sha"])),
             "mergeable": "MERGEABLE" if pull["mergeable"] else "CONFLICTING",
             "mergeStateStatus": merging,
             "isDraft": False,
@@ -744,9 +744,10 @@ class StandIns:
         author = ("-c", "user.name=Try-out", "-c", "user.email=tryout@example.invalid")
         words = ("-p", "main", "-p", sha, "-m", f"Merge {pull['branch']}")
         commit = git(self.remote, *author, "commit-tree", self.merged(sha), *words)
-        git(self.remote, "update-ref", "refs/heads/main", commit)
         at = datetime.now(UTC).isoformat()
-        self.pulls[card].update(state="closed", merged_at=at, closed_at=at, sha=sha)
+        size = self.size(sha)  # It keeps the one it had.
+        git(self.remote, "update-ref", "refs/heads/main", commit)
+        self.pulls[card].update(state="closed", merged_at=at, closed_at=at, sha=sha, size=size)
         return f"merged {pull['html_url']}"
 
     def close(self, card: str, pull: bool) -> str:

@@ -51,6 +51,7 @@ LOOKS = {  # What the values of the look are called.
         "graphite": "Graphite, grey",
         "clay": "Clay, brown",
         "rosewood": "Rosewood, wine red",
+        "onyx": "Onyx, near-black",
     },
     "light_or_dark": {"device": "as the device is set", "light": "light", "dark": "dark"},
     "board_layout": {"row": "all columns in a row", "band": "what needs you on top"},

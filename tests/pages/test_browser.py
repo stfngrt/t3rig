@@ -155,8 +155,101 @@ def test_a_half_written_answer_stays_when_t3rig_restarts(go, run, asked, page): 
     assert "Green" in go("show", "one", "1", "--full")
 
 
+def test_the_panel_keeps_an_answer_and_the_board_in_place(go, asked, page):  # noqa: F811
+    page.goto(f"{asked}/board")
+    title = page.locator(".card h3 a").first
+    widths = "() => [...document.querySelectorAll('.column')].map(x => x.offsetWidth)"
+    before = page.evaluate(widths)
+    title.press("Enter")
+    panel = page.locator(".panel")
+    expect(panel.locator("fieldset").first).to_be_visible()
+    assert page.evaluate(widths) == before
+    assert page.url == f"{asked}/board?card=1"
+    page.reload()
+    expect(panel.locator("fieldset").first).to_be_visible()
+    page.go_back()
+    expect(panel).to_be_hidden()
+    expect(title).to_be_focused()
+    page.locator(".does a", has_text="Answer").click()
+    panel.get_by_role("tab", name="Now").press("ArrowLeft")
+    expect(panel.locator(".comments")).to_be_visible()
+    panel.get_by_role("tab", name="Now").click()
+    box = write(page)
+    go("t3rig", "one", "pass-on", "1", "3")
+    expect(question(page, "Which brush?")).to_be_visible()
+    expect(box).to_have_value("Gren")
+    expect(box).to_be_focused()
+    page.keyboard.press("Escape")  # Playwright dismisses the confirmation.
+    expect(panel).to_be_visible()
+    page.keyboard.type("e")
+    expect(box).to_have_value("Green")
+    panel.get_by_role("button", name="Send 1 answer").click()
+    expect(panel.locator("[data-sent]")).to_contain_text("Sent 1 answer")
+    page.keyboard.press("Escape")
+    expect(title).to_be_focused()
+    expect(page.locator(".message")).to_have_count(0)
+
+
+def test_the_bar_saves_once_and_only_new_needs_bring_a_message(go, run, page, tmp_path):  # noqa: F811
+    address = run()
+    go("add", "one", "1", "--column", "none")
+    page.goto(f"{address}/board")
+    card = page.locator(".card").first
+    expect(card).to_be_visible()
+    value = int(page.locator(".stepper output").inner_text())
+    sent = []
+    page.on(
+        "request",
+        lambda r: sent.append(r.post_data_json) if r.url.endswith("/api/settings") else None,
+    )
+    more = page.locator('[data-step="1"]')
+    with page.expect_response("**/api/settings") as saved:
+        more.dblclick()
+    assert saved.value.ok and sent == [
+        {"changes": {"max_parallel": value + 2}, "seen": {"max_parallel": value}}
+    ]
+    assert load_project(tmp_path / "one/app/tasks.yaml").parallel == value + 2
+    card.get_by_role("button", name="Move to Ready").click()
+    go("wait", "one", "1", "ready-check")
+    go("end", "one", "1", ROUND, "--line", "")
+    go("wait", "one", "1", "Needs answer")
+    go("t3rig", "one", "pass-on", "1", "1")
+    expect(page.locator(".message")).to_have_count(1)
+    page.locator(".message a").click()
+    expect(question(page, "Which colour?")).to_be_visible()
+    page.reload()
+    expect(question(page, "Which colour?")).to_be_visible()
+    expect(page.locator(".message")).to_have_count(0)
+    go("t3rig", "one", "ask", typed=MERGE)
+    expect(page.locator(".message")).to_contain_text("The lead asks you")
+    expect(page.locator(".message a")).to_have_attribute("href", "/needs")
+    go("close", "one", "1")
+    expect(page.locator(".panel")).to_contain_text("isn’t on the board any more")
+    page.goto(f"{address}/settings")
+    expect(page.get_by_label("Cards worked on at once")).to_have_value(str(value + 2))
+
+
+def test_the_bar_follows_changes_and_explains_a_refused_save(run, page, tmp_path):
+    address = run()
+    page.goto(f"{address}/board")
+    output = page.locator(".stepper output")
+    for value in (2, 1):
+        assert page.evaluate(
+            'async n => (await post("/api/settings", {changes:{max_parallel:n}})).ok', value
+        )
+        expect(output).to_have_text(str(value))
+    expect(page.locator('[data-step="-1"]')).to_be_disabled()
+    tasks = tmp_path / "one/app/tasks.yaml"
+    tasks.write_text(tasks.read_text().replace("max_parallel: 1", "max_parallel: 5"))
+    page.locator('[data-step="1"]').click()
+    expect(page.locator(".board-status")).to_contain_text("max_parallel is 5 there")
+    expect(output).to_have_text("1")
+    assert load_project(tasks).parallel == 5
+
+
 def test_the_links_to_the_questions_and_an_answer_that_isnt_sent_at_once(go, asked, page):  # noqa: F811
     page.goto(f"{asked}/board")
+    page.locator(".card .dots").first.click()
     page.get_by_label("Move #1 to").select_option("Ready")
     page.get_by_role("link", name="Answer them on its page").click()
     expect(question(page, "Which colour?")).to_be_in_viewport()
@@ -690,7 +783,12 @@ def test_a_paired_phone_does_what_the_page_here_does(go, away, phone):  # noqa: 
     go("add", "one", "2", "--title", "A shed " + "with-a-long-name-" * 9, "--column", "none")
     phone.goto(f"{away}/board")
     empty = phone.get_by_role("region", name="Done", exact=True)
-    expect(empty).to_have_css("width", "46px")  # A strip, so the cards have the room.
+    expect(empty).to_have_css("width", "36px")  # A strip, so the cards have the room.
+    shed = phone.locator('.card[data-id="2"]')
+    shed.locator("h3 a").tap()
+    expect(phone.locator(".panel")).to_have_css("width", "390px")
+    phone.locator(".panel .close").tap()
+    shed.locator(".dots").tap()
     phone.get_by_label("Move #2 to").select_option("Ready")
     expect(phone.get_by_role("region", name="Ready", exact=True)).to_contain_text("A shed")
     go("wait", "one", "2", "Ready")
@@ -949,6 +1047,11 @@ def test_the_look_is_chosen_on_its_page_and_cards_are_dragged_in_the_band(go, ru
     page.goto(f"{address}/board")
     expect(root).to_have_attribute("data-theme", "plum")
     card = page.locator('.card[data-id="1"]')
+    card.locator("h3 a").click()
+    expect(page.locator(".panel .title")).to_be_visible()
+    page.locator(".panel .dots").click()
+    expect(page.locator(".panel select[name=move]")).to_be_visible()
+    page.locator(".panel .close").click()
     for name in ("Needs answer", "Done"):  # Both are empty: one above in the band, one a strip.
         column = page.get_by_role("region", name=name, exact=True)
         card.drag_to(column, source_position={"x": 4, "y": 4})
@@ -965,13 +1068,16 @@ def test_the_menus_of_a_card_cover_none_of_its_text(go, asked, page, text):  # n
     page.evaluate("text => { document.documentElement.dataset.text = text; }", text)
     for id in ("1", "2"):
         card = page.locator(f'.card[data-id="{id}"]')
-        card.hover()
-        expect(card.locator(".controls")).to_have_css("opacity", "1")
+        card.locator(".dots").click()
+        expect(card.locator(".controls")).to_be_visible()
         covered = card.evaluate("""card => {
           const menus = card.querySelector(".controls"), box = menus.getBoundingClientRect(), found = [];
           const texts = document.createTreeWalker(card, NodeFilter.SHOW_TEXT), range = new Range();
           while (texts.nextNode()) {
             if (menus.contains(texts.currentNode) || !texts.currentNode.data.trim()) continue;
+            // A range includes even the title lines hidden by line-clamp.
+            const title = texts.currentNode.parentElement.closest("h3 a");
+            if (title && title.getBoundingClientRect().bottom <= box.top) continue;
             range.selectNodeContents(texts.currentNode);
             if ([...range.getClientRects()].some((x) =>
               x.left < box.right && x.right > box.left && x.top < box.bottom && x.bottom > box.top)) found.push(texts.currentNode.data);
@@ -1095,6 +1201,9 @@ def test_every_theme_can_be_read_with_any_main_colour(go, asked, page, tmp_path)
     paths = ["/", "/board", "/needs", "/cards/1", "/cards/7", "/decisions", "/settings"]
     for path in [*paths, "/settings/workflow?name=change"]:
         page.goto(f"{asked}{path}")
+        if path == "/board":
+            page.locator(".card h3 a").first.click()
+            expect(page.locator(".panel .round").first).to_be_visible()
         if "workflow" in path:
             expect(page.locator(".diagram .step").first).to_be_visible()
         if path == "/decisions":

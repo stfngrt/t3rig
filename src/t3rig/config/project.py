@@ -49,7 +49,7 @@ REVIEWS = 2  # What a workflow has that says nothing.
 # How the pages look: what each setting can be, the first by default. `main_color` can also be any
 # color, and None is the theme's own.
 LOOK = {
-    "theme": ("harbour", "pine", "plum", "graphite", "clay", "rosewood"),
+    "theme": ("harbour", "pine", "plum", "graphite", "clay", "rosewood", "onyx"),
     "main_color": (None,),
     "light_or_dark": ("device", "light", "dark"),
     "board_layout": ("row", "band"),

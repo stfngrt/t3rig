@@ -223,6 +223,26 @@ ANSWERS = [
 ]
 
 
+def test_the_size_is_on_the_card_only_when_the_host_gives_it(approve, monkeypatch):
+    for kind, row, fields in (
+        (
+            "gitlab",
+            GITLAB,
+            {"diffStatsSummary": {"additions": 148, "deletions": 0, "fileCount": 6}},
+        ),
+        ("github", GITHUB, {"additions": 148, "deletions": 0, "changedFiles": 6}),
+    ):
+        for stats in (fields, {}):
+            host = Host(monkeypatch, kind, row | stats)
+            approve.code = host.adapter
+            approve.project = replace(approve.project, code=host.config)
+            server = BoardServer(approve, 30)
+            server.look_up()
+            for html in (server.fragment("board"), server.fragment("panel", "1")):
+                assert ("+148" in html and "−0" in html and "6 files" in html) == bool(stats)
+                assert "Open merge request" in html
+
+
 def test_each_state_is_shown_for_each_hosts_answer(approve, monkeypatch):
     for kind, fields, missing, label, then in ANSWERS:
         row = {"gitlab": GITLAB, "github": GITHUB}[kind] | fields

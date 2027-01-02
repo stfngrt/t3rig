@@ -445,7 +445,7 @@ class BoardServer:
         }
 
     def fragment(self, name: str, card_id: str | None = None) -> str:
-        """`card_id` is for the fragment "card" alone, the part of its page that updates."""
+        """A card id selects the updating part of its own page or the board panel."""
         today = date.today().isoformat()
         board, paused = self.shown()
         sign_in = read_sign_in()
@@ -455,7 +455,12 @@ class BoardServer:
             for i in self.scheduler.working()
         ]
         folder = FRAGMENTS.get(name, "card")
-        return self.templates.get_template(f"{folder}/_{name}.html").render(
+        template = "card" if name == "panel" else name
+        return self.templates.get_template(f"{folder}/_{template}.html").render(
+            panel=name == "panel",
+            parallel=self.scheduler.project.parallel,
+            loaded=self.has_board(),
+            card_id=card_id,
             board=board,
             paused=paused,
             working=working,
@@ -470,7 +475,6 @@ class BoardServer:
             events=list(self.events),
             checked=self.checked,
             error=self.error,
-            marks=MARKS,
             choices=self.scheduler.project.selectors,
             writing=self.writing,
             written=self.written,
@@ -593,11 +597,12 @@ class BoardServer:
         return self.page("archive", **values, months=list(months.items()))
 
     async def stream(
-        self, ended: Callable[[], Awaitable[bool]], card_id: str | None = None
+        self, ended: Callable[[], Awaitable[bool]], card_id: str | None = None, panel: bool = False
     ) -> AsyncIterator[str]:
         """Server-sent events: each fragment that changed, and a keepalive when nothing did. With
         `card_id`, that card's page gets its own one too."""
-        names = [*FRAGMENTS, *(["card"] if card_id else [])]
+        # The board already has its stream. Only subscribe to the open card alongside it.
+        names = ["panel"] if panel and card_id else [*FRAGMENTS, *(["card"] if card_id else [])]
         seen = None
         sent: dict[str, str] = {}
         while not self.closing and not await ended():
@@ -606,9 +611,9 @@ class BoardServer:
                 for name in names:
                     if await ended():
                         return
-                    if name in ("card", "needs") and not self.has_board():
+                    if name in ("card", "panel", "needs") and not self.has_board():
                         continue  # An open page keeps its cards, and what's written to them.
-                    html = self.fragment(name, card_id if name == "card" else None)
+                    html = self.fragment(name, card_id if name in ("card", "panel") else None)
                     if sent.get(name) != html:
                         sent[name] = html
                         yield sse_message(name, html)

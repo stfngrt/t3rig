@@ -43,7 +43,7 @@ With "+ New role" and "+ New workflow" you make your own, such as a check that o
 
 ## Make it look the way you like
 
-Under "Look" you choose one of six quiet themes or your own main colour, light or dark, and the size of the text. "Board" can put what
+Under "Look" you choose one of seven quiet themes or your own main colour, light or dark, and the size of the text. "Board" can put what
 needs you above the other columns. Once saved, it counts on all your devices.
 
 ## Good to know

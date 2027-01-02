@@ -1,0 +1,23 @@
+{% from "board/_actions.html" import dots, controls, action with context %}
+<header class="panel-top">
+  <div class="where">
+    {% if card %}<b class="pill">{{ column }}</b>{% endif %}
+    <span>{{ ref }}</span>
+    {% if card %}<span>{{ card.workflow.split("::")[-1] or default or "no workflow" }}</span>{% endif %}
+    <a href="/cards/{{ card_id|urlencode }}" title="The card's own page, for links">Own page</a>
+    <button type="button" class="close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+  {% if card %}
+  <h2 class="title">{{ card.title }}</h2>
+  <div class="actions does">
+    {{ action(card, state) }}
+    {% if state != "conflict" %}<a class="plain" href="{{ card.url }}">Tracker</a>{{ dots(card, state) }}{% endif %}
+  </div>
+  {{ controls(card, state) }}
+  <div class="tabs" role="tablist" data-first="{{ 'text' if card.to_approve else 'now' }}">
+    {% for key, label in [("now", "Now"), ("text", "The spec" if card.to_approve else "Description"), ("comments", "Comments")] %}
+    <button type="button" role="tab" id="tab-{{ key }}" aria-controls="in-{{ key }}" data-tab="{{ key }}">{{ label }}</button>
+    {% endfor %}
+  </div>
+  {% endif %}
+</header>

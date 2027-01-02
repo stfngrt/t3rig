@@ -1,2 +1,11 @@
-<p class="summary">{{ summary|join(" · ") }}</p>
+{% set count = urgent|length + board.asks|length + (1 if about_sign_in else 0) %}
+<span data-parallel="{{ parallel }}">Running <b>{{ board.columns|selectattr("state", "in", ["running", "review"])|map(attribute="cards")|map("length")|sum }}</b></span>
+<a class="yours" href="/needs" title="{{ summary|join(' · ') }}">Needs you <b>{{ count }}</b></a>
+{% if about_sign_in %}<a class="error" href="/needs">{{ about_sign_in }}</a>{% endif %}
 {% if error %}<p class="error">Can't update the board, retrying: {{ error }}</p>{% endif %}
+{% if loaded %}
+<div hidden data-notices>
+{% for card in urgent %}<span data-open="{{ card.id }}" data-need="{{ card.need }}">{{ card.ref }} {{ card.title }}</span>{% endfor %}
+{% for ask in board.asks %}<span data-ask="{{ ask.id }}" data-need="The lead asks you {{ ask.round.mine|length|many }}">{{ ask.round.mine[0].title }}</span>{% endfor %}
+</div>
+{% endif %}

@@ -59,8 +59,8 @@ Now open <http://127.0.0.1:8765/board>. This is where you see and steer everythi
 
 1. **Create an issue in GitLab** for something small, such as "Say in the README who to ask for help". Write in a sentence
    or two what you want.
-2. **Move it to Ready.** Within half a minute it's on the board page, under "Not started". Choose "Ready" in its "Move to"
-   list, or drag it there. That's your yes, and the first agent starts.
+2. **Move it to Ready.** Within half a minute it's on the board page, under "Not started". Press "Move to Ready",
+   or drag it there. That's your yes, and the first agent starts.
 3. **Watch it, or don't.** The card moves by itself through In progress and In review.
 4. **Look at "Needs you"** when a number appears there. It's [a question](questions.md), or the finished result.
 5. **Merge the merge request** in GitLab if you like the result. If not, [say what should change](approve.md).

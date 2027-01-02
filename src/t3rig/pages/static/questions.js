@@ -1,4 +1,4 @@
-// Agents' questions, one by one: on "Needs you", on a card's own page and on a finished one's. What's
+// Agents' questions, one by one: on "Needs you", in the panel and on card pages. What's
 // chosen and written stays when the page updates: see `keepRound`, which cards.js calls. `post` and
 // `refusal` come from app.js.
 const rounds = (() => {
@@ -127,6 +127,7 @@ const rounds = (() => {
     const response = await post("/api/questions/answers", { answers }).catch(() => null);
     const found = response?.ok ? await response.json().catch(() => null) : null;
     sending--;
+    if (!form.isConnected) return; // The panel has switched to another card.
     for (const set of picked) set.toggleAttribute("inert", false);
     button.disabled = false;
     if (!found) {

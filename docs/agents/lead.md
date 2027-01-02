@@ -85,11 +85,11 @@ END
 - Write for a builder who knows only the card: what it's for, what to build, what's decided and by whom, how to check
   it, and what isn't included. Settle its open questions there. Name files and functions, not line numbers.
 - Two cards that change the same files go one after the other.
-- **Ready is the queue:** only approved cards, in the order they should be built (`relative_position` in GitLab), and
-  each only once the cards it comes after are live: t3rig doesn't read "Blocked by". When you move one there for the first time,
-  quote the operator's yes in a comment.
+- **Ready is the queue:** only approved cards, and each only once the cards it comes after are live: t3rig doesn't read
+  "Blocked by". The oldest goes first, and nothing changes that order, so move one that should wait there later. When you
+  move one there for the first time, quote the operator's yes in a comment.
 - Two column labels stop a card, so take the old one off:
-  `glab issue update <n> -R stfngrt/t3rig --label Ready --unlabel "<its column>"`.
+  `gh issue edit <n> -R stfngrt/t3rig --add-label Ready --remove-label "<its column>"`.
 
 **The level** is the card's `workflow::` label. Take the first that fits. The operator can always change it.
 
@@ -196,7 +196,7 @@ Ready on needs the same yes as moving it there.
 **t3rig has no run for a card** in progress or in review. Work may be in its worktree on `issue-<n>`: look before you
 move it, and tell the operator.
 
-**t3rig's polls keep failing.** Look at the board page, t3rig's log, `glab auth status`, `gh auth status` and whether T3 runs.
+**t3rig's polls keep failing.** Look at the board page, t3rig's log, `gh auth status` and whether T3 runs.
 A sign-in that expired is the operator's: they renew T3's with the button in "Needs you".
 
 **The operator commented, or answered in T3.** Read it. Answers in a step's thread go to it by themselves.

@@ -121,8 +121,9 @@ class GitHub(forge.Forge):
         return [self.placed(card) for card in cards]
 
     def issues(self) -> Iterator[dict[str, Any]]:
-        """The open ones. GitHub lists pull requests with them."""
-        return (row for row in self.pages("/issues?state=open") if "pull_request" not in row)
+        """The open ones, the oldest first. GitHub lists pull requests with them."""
+        rows = self.pages("/issues?state=open&sort=created&direction=asc")
+        return (row for row in rows if "pull_request" not in row)
 
     def read(self, row: dict[str, Any]) -> Card:
         """An issue as a card, without where it is."""

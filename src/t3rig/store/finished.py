@@ -212,6 +212,17 @@ def changed() -> float:
     return datetime.now(UTC).timestamp()
 
 
+def former(state: Path, card_id: str) -> dict[str, Any] | None:
+    """The `title` and the `comments` of a card from the tracker before this one, None and empty
+    without a copy of it. None if it isn't one. Today's tracker can have something else with its
+    number, so it's never asked about such a card."""
+    with database(state) as db:
+        query = """SELECT title, comments FROM former_cards LEFT JOIN finished_cards USING (card)
+            WHERE card = ?"""
+        found = rows(db, query, (card_id,))
+    return found[0] | {"comments": json.loads(found[0]["comments"] or "[]")} if found else None
+
+
 # The merge requests. Their `iid` is as `named` gives it.
 
 

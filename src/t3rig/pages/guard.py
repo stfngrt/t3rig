@@ -14,6 +14,7 @@ from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, R
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from t3rig.pages.devices import UNUSED_SECONDS, Devices, describe
+from t3rig.store.state import database
 
 HOST = "127.0.0.1"
 LOCAL = (HOST, "::1")  # Only this computer reaches these.
@@ -28,8 +29,11 @@ BODY_SECONDS = 10  # For all of it, as anyone on the network can send one.
 
 
 def cookie_name(state: Path) -> str:
-    """Of its own for each project, since a browser sends cookies to every port of an address."""
-    return f"t3rig-{state.stem}"
+    """Of its own for each project, since a browser sends cookies to every port of an address. It
+    stays when the project's tracker changes, so that paired devices do."""
+    with database(state) as db:
+        former = db.execute("SELECT name FROM former_state").fetchone()
+    return f"t3rig-{former[0] if former else state.stem}"
 
 
 class Guard:

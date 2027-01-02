@@ -20,6 +20,7 @@ from t3rig.services.gitlab import GitLab
 from t3rig.store.state import save_state
 from t3rig.t3.threads import TaskError
 from t3rig.work.pause import pause, resume
+from t3rig.work.prompts import OUTSIDE
 from t3rig.work.scheduler import Scheduler, lead_file, poll, poll_file
 from tests.helpers.memory_t3 import MemoryT3
 from tests.work.test_scheduler import FakeBoard
@@ -347,8 +348,10 @@ def test_a_waiting_plan_judges_a_reopened_child_by_its_column(rig):
     rig.tick()
     assert rig.runs["1"]["children"] and "Child #2" not in rig.t3.sent[-1][1]
     rows["2"] = replace(rows["2"], state="done")
+    rig.board.notes["2"] = ["Found it.", f"A visitor's words {OUTSIDE}"]
     rig.tick()
     assert "Child #2 reached Done" in rig.t3.sent[-1][1]
+    assert "Found it." in rig.t3.sent[-1][1] and "visitor" not in rig.t3.sent[-1][1]
 
 
 def test_check_refuses_merge_requests_on_other_trackers(tmp_path):

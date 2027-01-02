@@ -107,6 +107,10 @@ SCHEMA = (
     about TEXT, question INTEGER UNIQUE, objection INTEGER UNIQUE, replaces INTEGER,
     what TEXT, said TEXT, because TEXT, written TEXT, command TEXT, removed TEXT, changed REAL)""",
     "CREATE INDEX IF NOT EXISTS decisions_by_replaced ON decisions (replaces)",
+    # Only after scripts/move_tracker.py: the cards of the tracker before this one, see
+    # `finished.former`, and the name of its state file, which paired devices' cookies still have.
+    "CREATE TABLE IF NOT EXISTS former_cards (card TEXT PRIMARY KEY)",
+    "CREATE TABLE IF NOT EXISTS former_state (name TEXT NOT NULL)",
 )
 # A database that has these tables says so with this number, so that they're only looked for once.
 SCHEMA_ID = crc32("".join(SCHEMA).encode()) >> 1  # SQLite takes 31 bits.

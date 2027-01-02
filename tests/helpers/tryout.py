@@ -131,6 +131,13 @@ print(json.dumps(said["result"]))
 """
 
 
+GH_FLAGS = {  # Of `gh issue edit`, as GitLab calls the same.
+    "--body": "description",
+    "--add-label": "add_labels",
+    "--remove-label": "remove_labels",
+}
+
+
 class Hangs(Exception):
     """This call never gets an answer, as the tester asked."""
 
@@ -228,9 +235,7 @@ class StandIns:
 
     def program(self, program: str, args: list[str], stdin: str) -> Any:
         self.fail(program)
-        moves = program == "glab" and any(
-            x.startswith(("add_labels", "remove_labels")) for x in args
-        )
+        moves = any(x.startswith(("add_labels", "remove_labels", "--add-label")) for x in args)
         for what in (program, *(["move"] if moves else [])):
             if self.hanging.get(what):
                 self.hanging[what] -= 1
@@ -239,6 +244,10 @@ class StandIns:
             return None
         if program == "t3":
             return self.t3(args, stdin)
+        if args[:2] == ["issue", "edit"]:
+            flags = dict(zip(args[5::2], args[6::2], strict=True))
+            fields = {GH_FLAGS[flag]: value for flag, value in flags.items()}
+            return self.glab("PUT", f"/issues/{args[2]}", {}, fields)
         if args[0] != "api":
             raise Refused(f"the stand-in for {program} doesn't know {args}")
         url = urllib.parse.urlparse(args[1])
@@ -327,6 +336,10 @@ class StandIns:
 
     def gh(self, method: str, path: str, query: dict[str, Any], fields: dict[str, str]) -> Any:
         path = path.removeprefix(f"repos/{REPO}")
+        if path.startswith("/labels"):
+            return self.glab_labels({"PATCH": "PUT"}.get(method, method), path, fields)
+        if (found := self.gh_issues(method, path, query, fields)) is not None:
+            return found
         if method != "GET":
             raise Refused(f"the stand-in for gh doesn't know {method} {path}")
         if path == "/collaborators":
@@ -356,6 +369,54 @@ class StandIns:
         if found := re.fullmatch(r"/compare/(.+)\.\.\.(\w+)", path):
             return {"behind_by": self.behind(found[2])}
         raise Refused(f"the stand-in for gh doesn't know {method} {path}")
+
+    def gh_issues(
+        self, method: str, path: str, query: dict[str, Any], fields: dict[str, str]
+    ) -> Any:
+        """The cards of a try-out whose board is on GitHub, or None if it's about something else."""
+        if (method, path) == ("GET", "/issues"):
+            pulls = [x | {"body": "", "labels": []} for x in map(self.pull, self.pulls)]
+            rows = [self.issue(key) for key in self.cards] + [
+                pull | {"pull_request": {"url": pull["html_url"]}} for pull in pulls
+            ]
+            state, newest_first = query["state"][0], query.get("direction") != ["asc"]
+            rows = [row for row in rows if state in ("all", row["state"])]
+            return sorted(rows, key=lambda row: row["number"], reverse=newest_first)
+        if (method, path) == ("POST", "/issues"):
+            self.fail("create")
+            numbers = [*map(int, self.cards), *(pull["number"] for pull in self.pulls.values())]
+            key, label = str(max(numbers, default=0) + 1), fields.get("labels[]")
+            self.add(key, fields["title"], fields["body"], [label] if label else [], "none")
+            self.fail("created")
+            return self.issue(key)
+        if (method, path) == ("GET", "/issues/comments"):
+            return [self.issue_comment(note) for note in reversed(self.notes)]
+        found = re.fullmatch(r"/issues/(\d+)(/comments)?", path)
+        if not found or found[1] not in self.cards:
+            return None
+        card = self.card(found[1])
+        if found[2] and method == "POST":
+            return self.issue_comment(self.note(card, fields["body"]))
+        if found[2]:
+            notes = [note for note in self.notes if note["noteable_iid"] == card["iid"]]
+            return [self.issue_comment(note) for note in notes]
+        if method == "PATCH" and fields == {"state": "closed"}:
+            card["state"] = "closed"
+        return self.issue(found[1])
+
+    def issue(self, key: str) -> dict[str, Any]:
+        """A card as GitHub gives it."""
+        card = self.cards[key]
+        about = {"number": card["iid"], "title": card["title"], "body": card["description"]}
+        about |= {"state": "closed" if card["state"] == "closed" else "open"}
+        about["user"] = {"id": card.get("author", 1)}
+        labels = [{"name": label} for label in card["labels"]]
+        return about | {"html_url": card["web_url"], "labels": labels}
+
+    def issue_comment(self, note: dict[str, Any]) -> dict[str, Any]:
+        url = self.card(str(note["noteable_iid"]))["web_url"]
+        about = {key: note[key] for key in ("id", "body", "created_at")} | {"user": {"id": 1}}
+        return about | {"html_url": f"{url}#issuecomment-{note['id']}", "issue_url": url}
 
     def graphql(self, query: str) -> dict[str, Any]:
         """The two queries that list the pull requests, with only the fields they ask for."""
@@ -552,7 +613,8 @@ class StandIns:
         return self.cards[key]
 
     def note(self, card: dict[str, Any], body: str) -> dict[str, Any]:
-        note = {"id": self.next(), "body": body, "author": {"id": 1}}
+        note = {"id": self.next(), "body": body, "author": {"id": 1, "name": "The operator"}}
+        note["created_at"] = datetime.now(UTC).isoformat()
         note |= {"noteable_type": "Issue", "noteable_iid": card["iid"]}
         self.notes.append(note)
         return note
@@ -613,7 +675,9 @@ class StandIns:
         if not card.isdigit() or card in self.cards:
             raise Refused(f"{card} isn't a new card's number")
         fields = {"title": title or f"Card {card}", "description": body, "labels": label}
+        on_github = load(self.app / "tasks.yaml").tracker.kind == "github"
         url = f"https://gitlab.invalid/{REPO}/-/work_items/{card}"
+        url = f"https://github.invalid/{REPO}/issues/{card}" if on_github else url
         self.cards[card] = {"iid": int(card), "web_url": url, "state": "opened", **fields}
         return self.move(card, column or self.columns()[0])
 
@@ -994,13 +1058,11 @@ def check_tasks(tasks: Path, folder: Path | None = None) -> None:
     """Refuse a tasks.yaml that's for anything but the stand-ins, such as this repository's."""
     project = load(tasks)
     code = project.code
-    if (repo_address(project.tracker), code and repo_address(code)) != (
-        f"gitlab.com/{REPO}",
-        f"github.com/{REPO}",
-    ):
+    known = (f"gitlab.com/{REPO}", f"github.com/{REPO}")
+    if repo_address(project.tracker) not in known or not code or repo_address(code) != known[1]:
         raise Refused(
-            f"{tasks} isn't for a try-out: `tracker` must be gitlab {REPO}, and `code` github "
-            f"{REPO}, the only ones the stand-ins know"
+            f"{tasks} isn't for a try-out: `tracker` must be gitlab or github {REPO}, and `code` "
+            f"github {REPO}, the only ones the stand-ins know"
         )
     if folder and project.cwd != folder / "app":
         raise Refused(f"{tasks}: `cwd` must stay in the try-out's own folder")

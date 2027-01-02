@@ -109,6 +109,7 @@ class Project:
     code: BoardConfig | None = None  # Where the code is, if `tasks.yaml` says. It has no states.
     look: Mapping[str, str | None] = field(default_factory=USUAL_LOOK.copy)  # By name, as `LOOK`.
     source: Path | None = None  # Its tasks.yaml, which the Settings page writes.
+    uploads: tuple[BoardConfig, ...] = ()  # More hosts whose pictures the pages show. No `repo`.
 
     @property
     def code_host(self) -> BoardConfig | None:
@@ -386,6 +387,21 @@ def board_config(raw: Any) -> BoardConfig:
     return replace(config, states=states)
 
 
+def upload_hosts(raw: Any) -> tuple[BoardConfig, ...]:
+    """`uploads`: services that keep pictures the pages show, besides the tracker and the code."""
+    if not isinstance(raw, list):
+        raise TaskError("uploads must list hosts, each with its kind")
+    found = []
+    for entry in raw:
+        data, kinds = mapping(entry, "uploads", {"kind", "host"}), {*TRACKERS, *CODE_HOSTS}
+        kind = string(data.get("kind"), "uploads.kind")
+        if kind not in kinds:
+            raise TaskError(f"unknown uploads {kind}, choose from {sorted(kinds)}")
+        host = string(data["host"], "uploads.host") if "host" in data else None
+        found.append(BoardConfig(kind, "", {}, host=host))
+    return tuple(found)
+
+
 def load_project(path: Path) -> Project:
     try:
         return parse_project(path.read_bytes().decode(), path)
@@ -415,6 +431,7 @@ def parse_project(text: str, path: Path, there: Callable[[Path], bool] = Path.ex
             "merge_requests",
             "go_live",
             "wake_lead_minutes",
+            "uploads",
             *LOOK,
         },
     )
@@ -503,4 +520,5 @@ def parse_project(text: str, path: Path, there: Callable[[Path], bool] = Path.ex
         code_config(data["code"]) if "code" in data else None,
         USUAL_LOOK | {name: look_field(name, data[name]) for name in LOOK if name in data},
         path.absolute(),
+        upload_hosts(data["uploads"]) if "uploads" in data else (),
     )

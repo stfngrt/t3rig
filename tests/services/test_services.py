@@ -189,7 +189,8 @@ class Cards(Paged):
         if path == "/issues":
             if method == "POST":
                 return self.create(fields["title"], fields["body"], fields.get("labels[]"))
-            return [self.issue(i) for i, _ in self.listed()]
+            rows = [self.issue(i) for i, _ in self.listed()]
+            return rows if query.get("direction") == ["asc"] else rows[::-1]  # As GitHub does.
         return self.labelled(method, path, fields) or super().github(method, path, query, fields)
 
     def talk(self, method, card_id, fields):

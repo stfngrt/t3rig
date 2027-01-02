@@ -2,8 +2,9 @@
 
 The pages can move and approve cards, so nothing in a text may act on them: HTML is shown as text,
 and only web and mail addresses become links. Opening a page may load pictures only from where the
-project's own tracker and code host keep uploads: any other address could tell its owner who reads
-the page, or carry something out. So all other images are links."""
+project's own tracker and code host keep uploads, and from the hosts that `uploads` in `tasks.yaml`
+names: any other address could tell its owner who reads the page, or carry something out. So all
+other images are links."""
 
 import re
 from collections.abc import Callable

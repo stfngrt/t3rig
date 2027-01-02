@@ -13,7 +13,7 @@ from t3rig.config.project import Project
 from t3rig.pages.done import folded
 from t3rig.store.finished import last_state
 from t3rig.work.prompts import FINDINGS, OPEN, WHATS_DIFFERENT
-from t3rig.work.scheduler import MAX_REPLY, Scheduler, planned, unreviewed
+from t3rig.work.scheduler import Scheduler, planned, unreviewed
 
 _PARSER = MarkdownIt("commonmark")
 ENDING = re.compile(r"\n?T3RIG [A-Z]+[^\n]*\s*\Z")  # The line that ends a reply.
@@ -123,10 +123,8 @@ def of(
     text = built["text"] or ""
     report = ENDING.sub("", text).strip()
     found = parts(report)
-    different = found.get(WHATS_DIFFERENT)
-    missing = "Its builder’s report doesn’t say."
-    if len(text) >= MAX_REPLY:
-        missing = "It isn’t known: the report was too long for t3rig to keep all of it."
+    # Without all of them, nothing is taken apart: the report can say the rest anywhere.
+    different = found[WHATS_DIFFERENT] if found.keys() == set(PARTS.values()) else None
     state = last_state(scheduler.path, request, merged) if request else None
     return {
         "by": built["task"],
@@ -134,7 +132,7 @@ def of(
         "different": different,
         "report": None if different else folded(report),  # Its beginning is shown instead.
         "findings": found.get(FINDINGS) if different else None,
-        "open": (found.get(OPEN) or missing) if different else None,
+        "open": (found[OPEN] or "Its builder’s report doesn’t say.") if different else None,
         "review": review(scheduler.project, steps, built["workflow"]),
         "checks": checks(state, over) if state and state["checks"] is not None else None,
         "size": state["size"] if state else None,

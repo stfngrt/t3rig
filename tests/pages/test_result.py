@@ -8,6 +8,8 @@ from t3rig.pages.done import LONG
 from t3rig.pages.result import checks, parts
 from t3rig.services import CODE_HOSTS
 from t3rig.services.boards import BoardConfig, Check, MergeRequest
+from t3rig.services.github import GITHUB_REQUESTS
+from t3rig.store.finished import last_state
 from t3rig.work.prompts import REPORT
 from tests.pages.test_cards import Pages
 from tests.pages.test_markdown import HOSTILE, TAGS, Seen
@@ -133,6 +135,25 @@ def test_a_finished_card_shows_nothing_of_another_commit_or_merge_request(rig): 
         assert f'href="{URL}/changes"' in html and f"{URL}2/changes" not in html
 
 
+def test_what_one_list_lacks_of_an_ended_request_comes_with_a_later_one(rig):  # noqa: F811
+    pages = built(rig, REPORTED, "Ok\nT3RIG DONE", checks=(), pipeline="running", size=None)
+    was = rig.board.requests["issue-1"]
+    ended = replace(was, state="merged", pipeline=None)
+    for now, pipeline, size in (
+        (ended, "running", None),
+        (replace(ended, pipeline="success", size=(7, 1, 1)), "success", [7, 1, 1]),
+        (ended, "success", [7, 1, 1]),
+    ):
+        rig.board.requests["issue-1"] = now
+        pages.server.look_up()
+        state = last_state(rig.path, URL, True)
+        assert (state["pipeline"], state["size"], state["checks"]) == (pipeline, size, [])
+
+
+def test_github_lists_the_size_of_ended_requests_too():
+    assert "additions deletions changedFiles" in GITHUB_REQUESTS.partition("fragment facts")[2]
+
+
 def test_only_what_the_result_has_already_is_folded(rig):  # noqa: F811
     pages = built(rig, REPORTED, "A long look.\nT3RIG DONE")
     merge(rig)
@@ -146,14 +167,16 @@ def test_only_what_the_result_has_already_is_folded(rig):  # noqa: F811
 
 
 @pytest.mark.parametrize("long", [False, True])
-def test_a_report_without_the_headings_shows_its_beginning(rig, long):  # noqa: F811
-    text = "I built it. " * (LONG // 10 if long else 1)
+@pytest.mark.parametrize("heading", ["", "\n## What's different\nNew."])
+def test_a_report_without_the_headings_shows_its_beginning(rig, long, heading):  # noqa: F811
+    text = "I built it. " * (LONG // 10 if long else 1) + heading
     pages = built(rig, REPORTED, "Too red\nT3RIG CHANGES", f"{text}\nT3RIG DONE", "Ok\nT3RIG DONE")
     html = panel(pages)
     assert "I built it." in html and ("Show all of it" in html) == long
     # Nothing comes from the older report.
     assert "green" not in html and "Two coats" not in html and "Still open" not in html
     assert "Sent it back once." in html and "What’s different" not in html
+    assert "What implement said last" in html and ("New." in html) == bool(heading)
 
 
 def test_a_card_nobody_built_has_no_result(rig):  # noqa: F811

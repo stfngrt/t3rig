@@ -281,6 +281,7 @@ def test_a_comment_that_arrived_after_all_isnt_posted_again(stopped, monkeypatch
         post(card_id, without_quick_actions(body))
         raise TrackerError("timed out")
 
+    monkeypatch.setattr(board, "stored", without_quick_actions)
     monkeypatch.setattr(board, "comment", late)
     refused(stopped.send(text), 502, "may not have been posted", "never posted twice")
     assert stopped.state() == "blocked"
@@ -448,6 +449,26 @@ def test_a_move_that_worked_unheard_is_decided_once_the_board_can_be_read(
     assert decided(spec) == [("The spec: Title", "", "Make it green")]
     assert spec.notes().count("Make it green") == 1
     refused(spec.send("Make it blue", key=key), 409)
+
+
+def test_a_move_that_failed_isnt_said_to_have_worked(spec, monkeypatch):
+    key, rows = spec.card()["stop"]["key"], spec.rig.board.rows
+
+    def refusing(*_):
+        raise TrackerError("offline")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(spec.rig.board, "move", refusing)
+        refused(spec.send("Make it green"), 502)
+    rows["1"] = replace(rows["1"], state=None)  # By hand, in the tracker.
+    refused(spec.send("Make it green", key=key), 409, "has moved to Not started")
+    assert not decided(spec)
+
+
+def test_a_comment_with_the_same_words_isnt_the_same_text(spec):
+    spec.rig.board.comment("1", "- Green\n- Dry")
+    assert spec.send("- Green\n  - Dry").status_code == 200
+    assert "- Green\n  - Dry" in spec.notes()
 
 
 @pytest.mark.parametrize("labels", [{"workflow::spec"}, {"workflow::spec", "workflow::change"}])

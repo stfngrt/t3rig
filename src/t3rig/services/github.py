@@ -78,7 +78,7 @@ query($owner:String!, $name:String!, $cursor:String) {
       pageInfo { hasNextPage endCursor }
       nodes {
         ...facts
-        mergeable mergeStateStatus isDraft reviewDecision additions deletions changedFiles
+        mergeable mergeStateStatus isDraft reviewDecision
         baseRef {
           branchProtectionRule { requiresConversationResolution }
           rules(first:100) { nodes { parameters {
@@ -105,6 +105,7 @@ query($owner:String!, $name:String!, $cursor:String) {
 }
 fragment facts on PullRequest {
   number title url state createdAt mergedAt closedAt headRefName headRefOid isCrossRepository
+  additions deletions changedFiles
 }
 """
 
@@ -139,12 +140,12 @@ class GitHub(forge.Forge):
             raise Missing(f"{card_id} is a pull request")
         return self.read(row)
 
-    def create(self, title: str, body: str, label: str | None, again: bool) -> Card:
-        return self.placed(self.read(self.issue(title, body, label, again)))
+    def create(self, title: str, body: str, label: str | None) -> Card:
+        return self.placed(self.read(self.issue(title, body, label)))
 
-    def issue(self, title: str, body: str, label: str | None, again: bool) -> dict[str, Any]:
+    def issue(self, title: str, body: str, label: str | None) -> dict[str, Any]:
         """The new issue, or the one that's there already. See `Board.create`."""
-        for row in self.issues() if again else ():
+        for row in self.issues():
             if same_text(row["title"], title) and same_text(row.get("body") or "", body):
                 return row
         fields = {"title": title, "body": body} | ({"labels[]": label} if label else {})
@@ -472,9 +473,9 @@ class GitHubProject(GitHub):
                 return cards
             cursor = {"cursor": page["endCursor"]}
 
-    def create(self, title: str, body: str, label: str | None, again: bool) -> Card:
+    def create(self, title: str, body: str, label: str | None) -> Card:
         there = {card.id: card for card in self.cards()}  # It's also what `move` needs.
-        row = self.issue(title, body, label, again)
+        row = self.issue(title, body, label)
         card = self.read(row)
         if card.id not in there:  # Also if an earlier try got only as far as the issue.
             added = self.graphql(ADD, issue=row["node_id"])["addProjectV2ItemById"]["item"]

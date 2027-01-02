@@ -242,12 +242,13 @@ def test_a_card_is_never_created_twice(server, client, monkeypatch):
     assert response.status_code == 502 and "timed out" in said and "never created twice" in said
     assert made(server).state is None
     # Another workflow was chosen meanwhile.
-    found = write(client, choice="task::research", to="ready", again=True).json()
+    found = write(client, choice="task::research", to="ready").json()
     assert found == {"id": "2", "ref": "#2", "problem": ""}
     assert (made(server).state, made(server).labels) == ("ready", {"task::research"})
     # Only the answer was lost, and its agent has started since: it's left alone.
     board.rows["2"] = replace(board.rows["2"], state="running")
-    assert write(client, choice="task::plan", to="ready", again=True).json()["id"] == "2"
+    found = write(client, choice="task::plan", to="ready").json()
+    assert found["id"] == "2" and "No new card was made" in found["problem"]
     assert (made(server).state, made(server).labels) == ("running", {"task::research"})
     assert len(decisions.read(server.scheduler.path, "2")) == 1
 

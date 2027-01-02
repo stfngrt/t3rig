@@ -96,8 +96,11 @@ class MemoryBoard:
             if i > after and who == ME
         ]
 
-    def create(self, title, body, label, again):
-        for card in self.cards() if again else ():
+    def stored(self, body):
+        return body
+
+    def create(self, title, body, label):
+        for card in self.cards():
             if same_text(card.title, title) and same_text(card.body, body):
                 return card
         card_id = self.store.add(len(self.store.rows) + 1, labels=[label] if label else [])

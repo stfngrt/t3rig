@@ -401,11 +401,11 @@ def test_labels_and_the_description_change_alone(tracker):
 def test_a_new_card_is_listed_with_its_text_and_can_move(tracker):
     tracker.add(1, "ready")
     text = "Please.\n/close\n/label ~Ready\n\n- <b>äöü</b>"
-    made = tracker.board.create("Paint the fence", text, "workflow::change", False)
-    plain = tracker.board.create("Another", "", None, False)
+    made = tracker.board.create("Paint the fence", text, "workflow::change")
+    plain = tracker.board.create("Another", "", None)
     found = {card.id: card for card in tracker.board.cards()}
     assert len(found) == 3 and found[made.id] == made and found[plain.id] == plain
-    assert made.title == "Paint the fence" and same_text(made.body, text)
+    assert made.title == "Paint the fence" and same_text(made.body, tracker.board.stored(text))
     assert made.labels == {"workflow::change"} and made.state is None and made.url
     assert plain.body == "" and not plain.labels
     if tracker.config.kind == "gitlab":
@@ -414,20 +414,30 @@ def test_a_new_card_is_listed_with_its_text_and_can_move(tracker):
     assert next(c for c in tracker.board.cards() if c.id == made.id).state == "ready"
 
 
+def only_titled(tracker, body):
+    (card,) = [card for card in tracker.board.cards() if card.body == body]
+    return card
+
+
 def test_a_card_whose_creation_seemed_to_fail_isnt_created_twice(tracker):
     tracker.hides = True
     with pytest.raises(TrackerError):
-        tracker.board.create("Paint", "Green\n/close", "workflow::change", False)
-    first = tracker.board.create("Paint", "Green\n/close", "workflow::change", True)
+        tracker.board.create("Paint", "Green\n/close", "workflow::change")
+    first = tracker.board.create("Paint", "Green\n/close", "workflow::change")
     assert only(tracker) == first
     tracker.board.move(first, "ready")  # It can be moved, also in a GitHub Project.
-    assert tracker.board.create("Paint", "Green\n/close", None, True).state == "ready"
-    other = tracker.board.create("Paint", "Blue", None, True)  # Another text is another card.
-    spaced = tracker.board.create("Paint", "Green\n\n/close", None, True)  # So is another space.
+    assert tracker.board.create("Paint", "Green\n/close", None).state == "ready"
+    other = tracker.board.create("Paint", "Blue", None)  # Another text is another card.
+    spaced = tracker.board.create("Paint", "Green\n\n/close", None)  # So is another space.
     assert spaced.id != first.id
     tracker.board.close(spaced)
+    literal = tracker.board.create("Paint", "Green\n\\/shut", None)
+    if tracker.config.kind != "gitlab":  # Which has the same text for both.
+        assert tracker.board.create("Paint", "Green\n/shut", None).id != literal.id
+        tracker.board.close(only_titled(tracker, "Green\n/shut"))
+    tracker.board.close(literal)
     tracker.board.close(other)
-    assert tracker.board.create("Paint", "Blue", None, True).id != other.id  # Only open ones.
+    assert tracker.board.create("Paint", "Blue", None).id != other.id  # Only open ones.
     assert len(tracker.board.cards()) == 2
 
 

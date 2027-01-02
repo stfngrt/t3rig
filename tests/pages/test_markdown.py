@@ -139,6 +139,12 @@ def test_an_upload_to_the_projects_own_services_is_shown():
     assert "<img" not in markdown(f"![a]({UPLOAD}) ![a]({ASSET})", 4, own)
     moved = UPLOAD.replace("gitlab.com", "git.example.org:8443")
     assert "<img" in markdown(f"![a]({moved})", 4, own)
+    # A host named besides them shows its uploads too, by the same check, and none for the others.
+    github, gitlab = BoardConfig("github", "o/r", {}), BoardConfig("gitlab", "", {})
+    assert "<img" not in markdown(f"![a]({UPLOAD})", 4, uploads(github, github))
+    more = uploads(github, github, gitlab)
+    assert "<img" in markdown(f"![a]({UPLOAD})", 4, more)
+    assert "<img" not in markdown(f"![a]({UPLOAD}?x=1) ![a]({moved})", 4, more)
 
 
 def test_every_other_picture_stays_a_link():

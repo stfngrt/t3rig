@@ -116,7 +116,8 @@ place
   work than there are places.
 
 queue
-  The approved cards in Ready, taken in their order on the {term}`board`. One that builds nothing to
+  The approved cards in Ready, taken in their order on the {term}`board`, or the oldest first where the columns are
+  GitHub labels. One that builds nothing to
   merge can go past cards that wait for a {term}`place`.
 
 planning thread

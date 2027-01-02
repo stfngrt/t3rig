@@ -179,6 +179,15 @@ A workflow has `steps`, and [`reviews`](#reviews): how often each of its checks 
 it's left out. With `then`, a finished card isn't Done: it waits for your
 approval, labelled for the workflow named there.
 
+(uploads)=
+`uploads`, at the top level too, lists more hosts whose [pictures](#pictures) the pages show, each with `kind` and, for your
+own server, `host`. It's for a project that keeps pictures elsewhere, such as where its board was before:
+
+```yaml
+uploads:
+  - kind: gitlab
+```
+
 The [Settings page](#settings) changes most of these without a pull request or a restart.
 
 (reviews)=
@@ -848,12 +857,14 @@ questions, "Why it stopped" on the board, "What it said" in "Needs you", and wha
 paper's story. Nothing in such a text can act on the page. HTML is
 shown as text, and only `http`, `https` and `mailto` links work.
 
-**Pictures** are shown if they were uploaded to the project's own {term}`tracker` or {term}`code host` and the text has them as
+(pictures)=
+**Pictures** are shown if they were uploaded to the project's own {term}`tracker` or {term}`code host`, or to a host under
+[`uploads`](#uploads), and the text has them as
 Markdown with the full address, `![text](https://…)`, as agents write them. What GitLab and GitHub write
 when you drop a file into a comment isn't shown: GitLab's short address `/uploads/…` and GitHub's `<img>` stay text. Pressing a
 picture opens it in full size, in a new tab. Every other picture with a full address is a link to it, and so is
 one that your browser can't load, such as from a private project. So these are the only other servers that opening a page can
-contact: the tracker's, the code host's, and those they pass the browser on to for the file, as GitHub does. Your browser
+contact: the tracker's, the code host's, the ones under `uploads`, and those they pass the browser on to for the file, as GitHub does. Your browser
 doesn't tell them which page it was on.
 
 On the computer t3rig runs on, the pages need no login. No other device can reach that address. To use
@@ -1018,6 +1029,8 @@ t3rig never deletes a copy. The copies only feed these pages: they never start w
 - `questions` has a row per [question](#questions), with its answer and who gave it, and `lead_rounds` the lead's own
   rounds whose answers it hasn't got yet. If an update fails, a version from before the lead could ask ends the lead's open
   questions, so they have to be asked again. No question gets an answer by that.
+- `former_cards` and `former_state` are empty, unless the project's cards came from another tracker, as this repository's
+  did. They say which ones t3rig mustn't ask today's tracker about, and what paired devices know the project by.
 
 If the running-work file is lost, cards in progress are left alone until you check them and
 move them back to Ready. Each poll that handles its cards without an error writes its time to a `.poll.json`, and the
@@ -1032,7 +1045,8 @@ true, or t3rig can't go back after a failed update.
 ## Use GitHub instead
 
 Set `kind: github` under `tracker` and sign in with `gh`, with an account that can write to the
-repository. Labels are the columns. To use a GitHub Projects board,
+repository. Labels are the columns. They have no order to drag cards into, so the oldest card in Ready starts
+first. To use a GitHub Projects board, where the order is the board's,
 add its node ID as `project_id` (from `gh project view NUMBER --owner OWNER --format json`), and name
 its **Status** options in `states`; `setup` doesn't create those. With `merge_requests`, that includes
 one for `approve`. If only the code is on GitHub, see [code on another host](#code-elsewhere).

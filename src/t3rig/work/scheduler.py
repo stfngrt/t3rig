@@ -1079,10 +1079,13 @@ class Scheduler:
         latest = [text for _, text in notes[split:]]
         results = []
         for child in run.get("completed_children", []):
-            said = self.board.comments(child)
+            if before := finished.former(self.path, child):
+                said = [comment["text"] for comment in before["comments"]]
+            else:
+                said = [text for _, text in self.board.comments(child)]
             results.append(
                 f"Child {card_ref(child)} reached Done. Latest comment:\n"
-                + (said[-1][1] if said else "(none)")
+                + (said[-1] if said else "(none)")
             )
         comments = latest + results
         if run.get("brief"):
@@ -1544,16 +1547,22 @@ class Scheduler:
         agent gets it only if its conversation is still open: see `objections`."""
         for row in questions.objections(self.path):
             left, card_id = row["undelivered"], row["card"]
-            if "card" in left:
+            former = finished.former(self.path, card_id) is not None  # Nobody can comment there.
+            if "card" in left and former:
+                questions.deliver(self.path, [row["id"]], "card")
+            elif "card" in left:
                 text = f"{unmarked(questions.objected(row))}\n\n{OBJECTION}"
                 with suppress(Missing):  # The card was deleted. The lead still hears of it.
                     if not is_there(text, self.board.comments(card_id)):
                         self.board.comment(card_id, text)
                 questions.deliver(self.path, [row["id"]], "card")
             if "lead" in left:
+                where = (
+                    f"see `t3rig questions --id {row['id']}`" if former else "in a comment there"
+                )
                 self.mail[f"objection:{row['id']}"] = {
                     "text": f"t3rig: the operator sees your answer to question {row['number']} on "
-                    f"card {card_ref(card_id)} differently, in a comment there. {row['card_url']}"
+                    f"card {card_ref(card_id)} differently, {where}. {row['card_url']}"
                 }
                 self.save()
                 questions.deliver(self.path, [row["id"]], "lead")

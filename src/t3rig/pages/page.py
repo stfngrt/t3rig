@@ -160,9 +160,9 @@ class BoardServer:
         self.templates.filters["when"] = when
         self.templates.filters["on"] = on
         self.templates.filters["waited"] = waited
-        self.templates.filters["markdown"] = partial(
-            markdown, uploads=uploads(scheduler.project.tracker, scheduler.project.code_host)
-        )
+        project = scheduler.project
+        shown = uploads(project.tracker, project.code_host, *project.uploads)
+        self.templates.filters["markdown"] = partial(markdown, uploads=shown)
         self.templates.filters["in_line"] = in_line
         self.templates.filters["short"] = short
         self.templates.filters["unmarked"] = unmarked

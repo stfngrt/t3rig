@@ -1,5 +1,5 @@
-blank_issues_enabled: false
+blank_issues_enabled: true
 contact_links:
-  - name: The board, on GitLab
-    url: https://gitlab.com/stfngrt/t3rig/-/boards
-    about: Issues are tracked on GitLab. Please look there, and open new ones there too.
+  - name: Finished cards from before, on GitLab
+    url: https://gitlab.com/stfngrt/t3rig/-/issues?state=closed
+    about: Issues were tracked on GitLab at first. Please open new ones here.

@@ -110,6 +110,8 @@ tryout stop one                            # Stops all of it and removes its fol
 In a script, use a function instead of the alias: `tryout() { uv run python tests/helpers/tryout.py "$@"; }`.
 `tryout --help` lists the rest, and `tryout <command> --help` its options:
 
+- **The board on GitHub too:** it's on GitLab and the code on GitHub, unless you start it with a `--tasks` file whose
+  `tracker` has `kind: github`. Cards and pull requests then share their numbers, and the pull request of card 1 is 501.
 - **Several at once:** give each its own name, such as the card's number and a word (`45-pause`).
 - **Any t3rig command** runs with `tryout t3rig <name> …`, also one that reads stdin, such as
   `echo Green | tryout t3rig one answer 1 1 --because "the logo"`. `run --once` polls once. To see what a stop
@@ -264,8 +266,9 @@ trial version makes sure the TestPyPI build is the one tested.
 
 ## The board
 
-Work on t3rig goes through t3rig, on <https://gitlab.com/stfngrt/t3rig/-/boards>, with the
-`tasks.yaml` in this repository. {doc}`workflow` follows a card all the way.
+Work on t3rig goes through t3rig, on <https://github.com/stfngrt/t3rig/issues>, with the
+`tasks.yaml` in this repository. {doc}`workflow` follows a card all the way. Cards that ended before the move
+to GitHub are at <https://gitlab.com/stfngrt/t3rig/-/issues?state=closed> and on the page "Done".
 
 - **`t3rig run` runs in the main checkout.** Its tasks use `auto` mode, so sign in with
   `t3rig login --access auto`.
@@ -274,7 +277,7 @@ Work on t3rig goes through t3rig, on <https://gitlab.com/stfngrt/t3rig/-/boards>
   [docs/agents/lead.md](https://github.com/stfngrt/t3rig/blob/main/docs/agents/lead.md). The
   operator approves each spec and each merge. Only a simple change they asked for needs no card: the
   lead merges its small pull request itself once the checks pass.
-- **The code is on GitHub.** The builder commits, pushes and opens the merge request there,
+- **The code is there too.** The builder commits, pushes and opens the merge request there,
   and the card waits in Approve. After a merge, t3rig goes live by itself: it fast-forwards the main
   checkout and restarts the systemd user service `t3rig` through the helper `t3rig.update`, which
   brings back the previous version if the new one doesn't start or doesn't poll within a minute. Until a change is live, t3rig works with

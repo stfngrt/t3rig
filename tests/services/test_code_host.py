@@ -600,6 +600,22 @@ def test_the_code_isnt_part_of_the_state_files_name(two):
 # tasks.yaml, `check` and links.
 
 
+def test_more_hosts_whose_pictures_are_shown(tmp_path):
+    path = tmp_path / "tasks.yaml"
+    path.write_text(f"uploads: [{{kind: gitlab}}, {{kind: github, host: git.example}}]\n{TASKS}")
+    found = [(config.kind, config.host) for config in load_project(path).uploads]
+    assert found == [("gitlab", None), ("github", "git.example")]
+    for wrong, why in {
+        "{kind: gitlab}": "uploads must list hosts",
+        "[gitlab]": "uploads must be a non-empty mapping",
+        "[{kind: jira}]": "unknown uploads jira",
+        "[{kind: gitlab, repo: o/r}]": "unknown uploads keys",
+    }.items():
+        path.write_text(f"uploads: {wrong}\n{TASKS}")
+        with pytest.raises(TaskError, match=why):
+            load_project(path)
+
+
 @pytest.mark.parametrize(
     ("code", "said"),
     [

@@ -1,4 +1,4 @@
-# How t3rig develops itself. The board is https://gitlab.com/stfngrt/t3rig/-/boards
+# How t3rig develops itself. The board is https://github.com/stfngrt/t3rig/issues
 tracker:
   kind: gitlab
   repo: stfngrt/t3rig
@@ -82,15 +82,16 @@ tasks:
         --body-file <file>`
       - update: `gh api -X PATCH repos/stfngrt/t3rig/pulls/<number> -F body=@<file>`, since
         `gh pr edit` can fail in gh 2.46. For the same reason, use `gh pr view` only with `--json`.
-      Keep its description short: the card's full GitLab link on the first line, the operator's own words,
+      Keep its description short: the card as `#<n>` on the first line, the operator's own words,
       quoted, what's different for them in two or three sentences, and what shows that it works. Add what
       the lead answered instead of the operator, and what you couldn't check, if there is any.
-      The card is on GitLab, and a bare `#<n>` means something else on GitHub: write none in the pull
-      request, its comments or commit messages, and never "Closes". Commit messages have the card's full
-      GitLab link in the text.
+      Commit messages have the card's `#<n>` in the text. Never write "Closes" or the like, there or in
+      the pull request: t3rig closes the card itself, once it's live. A card from before the move to
+      GitHub is on GitLab: name it by its full link.
 
-      If a page changed, show a screenshot. Upload it to the GitLab project and don't commit it: glab 1.53
-      has no upload option, so build a multipart body by hand and send it with
+      If a page changed, show a screenshot. Upload it to the GitLab project, since GitHub has no address
+      to upload it with, and don't commit it. glab 1.53 has no upload option, so build a multipart body by
+      hand and send it with
       `glab api projects/stfngrt%2Ft3rig/uploads -X POST
       -H "Content-Type: multipart/form-data; boundary=<b>" --input <body-file>`. Use the full address, with
       the hash and file name from the `url` it returns:

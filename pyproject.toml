@@ -31,7 +31,7 @@ dependencies = [
 [project.urls]
 Repository = "https://github.com/stfngrt/t3rig"
 Documentation = "https://stfngrt.github.io/t3rig/"
-Issues = "https://gitlab.com/stfngrt/t3rig/-/issues"
+Issues = "https://github.com/stfngrt/t3rig/issues"
 Changelog = "https://github.com/stfngrt/t3rig/blob/main/CHANGELOG.md"
 
 [project.scripts]

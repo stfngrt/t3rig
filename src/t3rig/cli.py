@@ -24,7 +24,7 @@ from t3rig.pages.paper import gather, publish
 from t3rig.services import CODE_HOSTS, TRACKERS, repo_address
 from t3rig.services.boards import Board, Missing, TrackerError, card_ref
 from t3rig.store import decisions as kept_decisions
-from t3rig.store.finished import fill, keep_filling, look
+from t3rig.store.finished import fill, former, keep_filling, look
 from t3rig.store.state import load_state, running, save_state, single_runner, state_folder
 from t3rig.t3.mcp import ACCESS_LEVELS, login
 from t3rig.t3.t3 import T3Error
@@ -259,6 +259,16 @@ def _leads(path: Path) -> str:
     return lead
 
 
+def _title(path: Path, board: Board, card_id: str) -> str:
+    """The title of a card, also a closed one's. An error if there's no such card."""
+    with suppress(Missing):
+        before = former(path, card_id)
+        title = before["title"] if before else board.card(card_id).title
+        if title is not None:
+            return title
+    raise TaskError(f"there's no card {card_ref(card_id)}")
+
+
 def _ask(args: argparse.Namespace, path: Path, board: Board) -> None:
     thread, card = _leads(path), None
     asked = questions.read_own(unmarked(_typed()))
@@ -266,10 +276,7 @@ def _ask(args: argparse.Namespace, path: Path, board: Board) -> None:
         card_id = args.card.removeprefix("#")
         card = next((card for card in board.cards() if card.id == card_id), None)
         if card is None:
-            try:
-                board.card(card_id)
-            except Missing:
-                raise TaskError(f"there's no card {card_ref(card_id)}") from None
+            _title(path, board, card_id)
             raise TaskError(f"card {card_ref(card_id)} is closed")
         if card.state == "done":
             raise TaskError(f"card {card.ref} is done")
@@ -288,10 +295,7 @@ def _decide(args: argparse.Namespace, path: Path, board: Board) -> None:
         raise TaskError("--replaces needs a decision's number, such as D12")
     if args.card:
         card_id = args.card.removeprefix("#")
-        try:
-            card = card_id, board.card(card_id).title
-        except Missing:
-            raise TaskError(f"there's no card {card_ref(card_id)}") from None
+        card = card_id, _title(path, board, card_id)
     said = (unmarked(args.what), unmarked(args.said), unmarked(args.because))
     about = (card, args.thread, args.question, replaces)
     print(f"D{kept_decisions.write(path, datetime.now().astimezone(), *said, *about)}")

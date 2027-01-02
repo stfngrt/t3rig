@@ -160,6 +160,38 @@ def test_a_card_goes_from_ready_to_live(go, tmp_path):
     assert "no try-out" in go("show", "one", fails=True)
 
 
+def test_a_card_goes_live_with_the_board_on_github_too(go, tmp_path):
+    """The board and the code in one repository, whose cards and pull requests share their numbers.
+    Of two cards in Ready, the oldest goes first."""
+    tasks = tmp_path / "github.yaml"
+    tasks.write_text(tryout.TASKS.replace("kind: gitlab", "kind: github"))
+    go("start", "one", "--tasks", str(tasks))
+    go("t3rig", "one", "setup")
+    go("add", "one", "7", "--title", "Say hello", "--label", "workflow::build")
+    go("add", "one", "8", "--title", "Say goodbye", "--label", "workflow::build")
+    page = re.search(r"Pages: (\S+)", go("t3rig", "one", "run"))[1]
+    go("wait", "one", "7", "implement")
+    go("push", "one", "7", "--file", "hello.txt", "--text", "hello")
+    go("end", "one", "7", "Built it.")
+    go("wait", "one", "7", "review")
+    assert "card 8: Say goodbye [Ready" in go("show", "one")
+    go("end", "one", "7", "It's too short.", "--line", "T3RIG CHANGES")
+    go("wait", "one", "7", "implement")
+    go("push", "one", "7", "--file", "hello.txt", "--text", "hello you")
+    go("end", "one", "7", "Longer now.")
+    go("wait", "one", "7", "Approve")
+    go("comment", "one", "7", "Nice", "--on", "pull")
+    told = "on the merge request of card #7"  # Comments are only read on open ones.
+    assert tryout.until(lambda: told in go("show", "one", "--full"), 10)
+    go("merge", "one", "7")
+    go("wait", "one", "7", "closed")
+    shown = go("show", "one", "--full")
+    assert "card 7: Say hello [closed, Done, workflow::build]" in shown
+    assert "t3rig: Live." in shown
+    assert "https://github.invalid/example/app/issues/7" in read(f"{page}cards/7")
+    go("wait", "one", "8", "implement")
+
+
 def test_the_sign_in_is_renewed_on_the_page_and_in_the_terminal(go, tmp_path):
     go("start", "one")
     page = re.search(r"Pages: (\S+)", go("t3rig", "one", "run"))[1]

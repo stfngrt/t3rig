@@ -10,15 +10,16 @@ TRACKERS: dict[str, Service[Board]] = {"gitlab": gitlab.SERVICE, "github": githu
 CODE_HOSTS: dict[str, Service[Merging]] = {"gitlab": gitlab.SERVICE, "github": github.SERVICE}
 
 
+def service_of(config: BoardConfig) -> Service:
+    return TRACKERS.get(config.kind) or CODE_HOSTS[config.kind]
+
+
 def repo_address(config: BoardConfig) -> str:
     """The repository with its host, such as `github.com/owner/app`."""
-    service = TRACKERS.get(config.kind) or CODE_HOSTS[config.kind]
-    return f"{config.host or service.host}/{config.repo}"
+    return f"{config.host or service_of(config).host}/{config.repo}"
 
 
-def uploads(
-    tracker: BoardConfig, code: BoardConfig | None
-) -> tuple[tuple[str, Callable[[str], bool]], ...]:
+def uploads(*configs: BoardConfig | None) -> tuple[tuple[str, Callable[[str], bool]], ...]:
     """The hosts whose uploaded pictures the pages show, each with what tells an upload's path."""
-    found = [(TRACKERS[tracker.kind], tracker)] + ([(CODE_HOSTS[code.kind], code)] if code else [])
+    found = [(service_of(config), config) for config in configs if config]
     return tuple((config.host or service.host, service.is_upload) for service, config in found)

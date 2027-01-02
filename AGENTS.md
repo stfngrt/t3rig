@@ -16,9 +16,9 @@ applies to all of them.
 - **Finish before you report.** The end of your turn is your result, so end it only once everything
   is in your worktree and checked, with no thread of yours still running. A step that may ask
   questions (`talks`) ends a turn with them instead, and carries on when they're answered.
-- **The cards are on GitLab. The code, its merge requests and their checks are on GitHub,** which calls
-  them pull requests. In a pull request, its comments and commit messages, name a card by its full
-  GitLab link, never by a bare `#<n>`: on GitHub that's something else.
+- **The cards, the code, its merge requests and their checks are on GitHub,** which calls merge requests
+  pull requests. Name a card `#<n>`, but never with "Closes" or the like: t3rig closes it itself, once it's
+  live. Cards from before the move to GitHub stay on GitLab: name those by their full GitLab link.
 - **Read first:** `docs/glossary.md` for the words to use, the pages in `docs/` that describe what
   you're working on, and `docs/development.md` for the checks to run.
 - **When something went wrong that could happen again,** fix what let it through (a test, the task's

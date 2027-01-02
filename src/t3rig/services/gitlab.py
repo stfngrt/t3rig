@@ -173,13 +173,17 @@ class GitLab(forge.Forge):
         }
 
     def notes(self, path: str) -> list[tuple[int, str]]:
+        return [(note["id"], note["body"]) for note in self.written(path)]
+
+    def written(self, path: str) -> list[dict[str, Any]]:
+        """The comments there by people with access, as GitLab gives them, oldest first."""
         # Internal notes stay out: the agent's reply is posted where everyone can read it.
         rows = [
             note
             for note in self.pages(f"{path}/notes?order_by=created_at&sort=asc")
             if not (note.get("system") or note.get("internal") or note.get("confidential"))
         ]
-        return [(note["id"], note["body"]) for note in self.from_trusted(rows, "author")]
+        return self.from_trusted(rows, "author")
 
     def merge_request_notes(self, iid: str) -> list[tuple[int | str, str]]:
         return self.notes(f"/merge_requests/{iid}")

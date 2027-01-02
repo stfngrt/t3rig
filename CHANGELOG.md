@@ -12,6 +12,8 @@ the version is 0.x, a minor version can change behaviour.
 - **The result at a glance:** a card in Approve and a finished one say what's different, with pictures, how the checks and the
   review ended, what's still open and where the code is. t3rig asks builders for these headings in their report.
 
+- **With labels on GitHub, the oldest card in Ready starts first.** Until now it was the newest.
+- **`uploads` in `tasks.yaml`** names more hosts whose pictures the pages show, such as where a project's board was before.
 - **The board is the interface:** t3rig works a GitLab or GitHub issue board, one T3 thread per
   step of a card. Commands: `login`, `check`, `setup`, `preview` and `run`.
 - **`setup`** creates the GitLab board, its columns and labels.

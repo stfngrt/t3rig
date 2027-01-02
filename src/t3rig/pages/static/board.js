@@ -3,6 +3,7 @@
 {
   const board = document.querySelector('[sse-swap="board"]');
   const messages = document.querySelector(".messages");
+  const inUse = (message) => message.matches(":hover, :focus-within");
   const tell = (title, line = "", href = "", id = "") => {
     const message = document.createElement("div");
     message.className = "message";
@@ -19,8 +20,16 @@
       close.before(open);
     }
     messages.append(message);
-    const end = () => message.matches(":hover, :focus-within") ? setTimeout(end, 2000) : message.remove();
-    setTimeout(end, 10000);
+    let timer;
+    const end = () => {
+      if (inUse(message)) timer = setTimeout(end, 2000);
+      else message.remove();
+    };
+    message.stay = () => {
+      clearTimeout(timer);
+      timer = setTimeout(end, 10000);
+    };
+    message.stay();
     return message;
   };
   let status;
@@ -43,9 +52,18 @@
     if (!fresh.length) return;
     const visible = [...messages.querySelectorAll("[data-count]")];
     const count = visible.reduce((n, item) => n + Number(item.dataset.count), fresh.length);
-    if (count > 3) {
-      visible.forEach((item) => item.remove());
-      tell(`${count} need you`, "", "/needs").dataset.count = count;
+    const group = visible.find((item) => item.dataset.group !== undefined);
+    if (group || count > 3) {
+      // One that's pointed at or focused stays, so that its link doesn't go away under the operator.
+      const single = visible.filter((item) => item !== group);
+      const kept = single.filter(inUse);
+      for (const item of single) if (!kept.includes(item)) item.remove();
+      const number = count - kept.length;
+      const title = `${number} ${kept.length ? "more " : ""}need you`;
+      const message = group ?? tell(title, "", "/needs");
+      message.querySelector("b").textContent = title;
+      Object.assign(message.dataset, { group: "", count: number });
+      message.stay();
     } else for (const item of fresh) {
       const id = item.dataset.open;
       const href = id ? `/cards/${encodeURIComponent(id)}` : "/needs";

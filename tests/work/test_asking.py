@@ -97,6 +97,21 @@ def state(rig):
     return rig.board.rows["1"].state
 
 
+def test_only_a_card_with_questions_for_the_operator_offers_answer(talking):  # noqa: F811
+    turn(talking, "### Question 1: Blue?\nFor: lead\nRecommended: Yes\nChoices:\n- Yes\n- No")
+    pages = Pages(talking)
+
+    def offered():
+        pages.look()
+        return ">Answer</a>" in pages.server.fragment("board")
+
+    assert not offered()
+    questions.pass_on(talking.path, now(talking)[0], "", "")
+    assert offered()
+    operator_says(talking, 1)
+    assert not offered()
+
+
 def test_a_round_of_five(five):
     (told,) = to_lead(five)
     assert "asks 5 questions, and marks 4 for the operator" in told

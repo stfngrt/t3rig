@@ -8,6 +8,7 @@ const panelView = (() => {
   let opened = null;
   let source;
   let selected;
+  let first; // The tab that the card opens with.
   const current = () => board.querySelector(".card.open");
 
   const reach = () => {
@@ -45,8 +46,10 @@ const panelView = (() => {
   };
   const positions = new Map();
   let focused;
+  let within;
   region.addEventListener("cards:before", ({ detail: next }) => {
     const header = region.querySelector(".panel-top");
+    within = region.contains(document.activeElement);
     focused = header?.contains(document.activeElement) ? document.activeElement : null;
     for (const tab of region.querySelectorAll(".tab:not([hidden])")) positions.set(tab.id, tab.scrollTop);
     const comments = region.querySelector("[data-comments]");
@@ -59,7 +62,14 @@ const panelView = (() => {
   region.addEventListener("cards:shown", () => {
     panel.dataset.state = region.querySelector("[data-unit]").dataset.state;
     const tabs = panel.querySelector(".tabs");
-    select(tabs ? selected ?? tabs.dataset.first : null);
+    const before = first;
+    first = tabs?.dataset.first;
+    // There's a spec to approve now, so it's shown, unless something is being written.
+    if (before === "now" && first === "text" && !unsent()) {
+      selected = first;
+      if (within && (!focused || focused.matches("[data-tab]"))) focused = tabs.querySelector('[data-tab="text"]');
+    }
+    select(tabs ? selected ?? first : null);
     if (focused) {
       const match = focused.id ? document.getElementById(focused.id)
         : [...region.querySelectorAll(".panel-top a, .panel-top button")].find((x) =>
@@ -74,9 +84,12 @@ const panelView = (() => {
     region.dispatchEvent(new Event("cards:clear"));
     region.replaceChildren();
     positions.clear();
-    selected = null;
+    selected = first = null;
     panel.querySelector("[data-sent]").textContent = "";
     opened = id;
+    for (const link of document.querySelectorAll(".message a[data-open]")) {
+      if (link.dataset.open === id) link.closest(".message").remove();
+    }
     panel.hidden = !id;
     refresh(true);
     if (!id) {
@@ -98,11 +111,18 @@ const panelView = (() => {
     region.querySelector("fieldset:not([data-taken]) input:checked");
   const leave = () => !unsent() || confirm("What you wrote isn’t sent yet. Leave it?");
   const address = (id) => id ? "/board?" + new URLSearchParams({ card: id }) : "/board";
-  const go = (id) => {
-    if (id === opened || !leave()) return;
+  const go = (id, tab) => {
+    if (id === opened) {
+      if (!tab) return;
+      select(tab);
+      panel.focus({ preventScroll: true });
+      return;
+    }
+    if (!leave()) return;
     if (opened) history.replaceState({ panel: !!id }, "", address(id));
     else history.pushState({ panel: true }, "", address(id));
     follow(id);
+    if (tab) select(tab);
   };
   const requested = () => new URLSearchParams(location.search).get("card") || null;
   window.addEventListener("popstate", () => {
@@ -117,8 +137,7 @@ const panelView = (() => {
     const link = event.target.closest("a[data-open]");
     if (link && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
       event.preventDefault();
-      go(link.dataset.open);
-      link.closest(".message")?.remove();
+      go(link.dataset.open, link.dataset.show);
     }
     if (event.target.closest(".panel .close")) go(null);
     const tab = event.target.closest("[data-tab]");

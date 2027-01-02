@@ -2,7 +2,8 @@
 // chosen and written stays when the page updates: see `keepRound`, which cards.js calls. `post` and
 // `refusal` come from app.js.
 const rounds = (() => {
-  let sending = 0; // An update waits until it's done: see `settle` in cards.js.
+  // Forms on their way. An update waits for those still shown: see `settle` in cards.js.
+  const sending = new Set();
   const sent = () => document.querySelector("[data-sent]");
   const say = (form, text) => { form.querySelector(":scope > output").textContent = text; };
   const chosen = (set) => set.querySelector("input:checked");
@@ -123,10 +124,10 @@ const rounds = (() => {
     sent().textContent = "";
     button.disabled = true;
     for (const set of picked) set.toggleAttribute("inert", true); // What's sent is what's shown.
-    sending++;
+    sending.add(form);
     const response = await post("/api/questions/answers", { answers }).catch(() => null);
     const found = response?.ok ? await response.json().catch(() => null) : null;
-    sending--;
+    sending.delete(form);
     if (!form.isConnected) return; // The panel has switched to another card.
     for (const set of picked) set.toggleAttribute("inert", false);
     button.disabled = false;
@@ -164,9 +165,9 @@ const rounds = (() => {
     form.elements.text.readOnly = true;
     form.querySelector("button").disabled = true;
     const path = `/api/questions/${form.dataset.object}/objection`;
-    sending++;
+    sending.add(form);
     const response = await post(path, { text: form.elements.text.value }).catch(() => null);
-    sending--;
+    sending.delete(form);
     if (response?.ok) {
       const note = document.createElement("p");
       note.textContent = `${await response.text()}.`;
@@ -212,5 +213,5 @@ const rounds = (() => {
     }
   });
   document.querySelectorAll("form.round").forEach(tally);
-  return { busy: () => sending > 0, keepRound, placeOf, tally };
+  return { busy: () => [...sending].some((form) => form.isConnected), keepRound, placeOf, tally };
 })();
